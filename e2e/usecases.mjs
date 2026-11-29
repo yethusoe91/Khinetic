@@ -176,7 +176,14 @@ await uc("10 Usage in Settings and on the Floor", async () => {
   const rep = await api(`/api/projects/${ctx.pid}/usage`);
   check(today === "$" + rep.today.cost_usd.toFixed(2), `panel ${today} vs api ${rep.today.cost_usd}`);
   await shot("10-floor");
-  return `Shop today ${today} (${runs}); floor:${spent}`;
+  await go(`#/p/${ctx.pid}/settings`);
+  await waitFor("document.querySelector('[name=my_setup]')", "my setup switch");
+  const proj = async () => (await api("/api/projects")).find(x => x.id === ctx.pid);
+  check(!(await proj()).my_setup, "lean by default");
+  await ev("document.querySelector('[name=my_setup]').click(); document.querySelector('#projForm').requestSubmit()");
+  await waitFor(`fetch('/api/projects').then(r => r.json()).then(ps => ps.find(x => x.id === ${ctx.pid})?.my_setup)`, "my setup saved");
+  await shot("10-settings");
+  return `Shop today ${today} (${runs}); floor:${spent}; my setup switch saves`;
 });
 
 await uc("11 Stop a slow agent", async () => {
