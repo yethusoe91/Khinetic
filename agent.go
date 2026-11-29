@@ -243,14 +243,19 @@ const (
 )
 
 func memoryLines(mems []Memory, budget int) (string, int64) {
-	var b strings.Builder
+	ordered := make([]Memory, 0, len(mems))
 	var top int64
-	for _, m := range mems {
-		top = max(top, m.ID)
-		line := strings.Join(strings.Fields(m.Content), " ")
-		if len([]rune(line)) > 300 {
-			line = string([]rune(line)[:300]) + "…"
+	for _, global := range []bool{true, false} {
+		for _, m := range mems {
+			if (m.ProjectID == nil) == global {
+				ordered = append(ordered, m)
+			}
 		}
+	}
+	var b strings.Builder
+	for _, m := range ordered {
+		top = max(top, m.Seq)
+		line := headRunes(strings.Join(strings.Fields(m.Content), " "), 300)
 		scope := "project"
 		if m.ProjectID == nil {
 			scope = "global"
@@ -258,8 +263,8 @@ func memoryLines(mems []Memory, budget int) (string, int64) {
 		entry := fmt.Sprintf("- [%s #%d] %s\n", scope, m.ID, line)
 		if b.Len()+len(entry) > budget {
 			b.WriteString("- (more memories exist; search them with recall)\n")
-			for _, rest := range mems {
-				top = max(top, rest.ID)
+			for _, rest := range ordered {
+				top = max(top, rest.Seq)
 			}
 			break
 		}
@@ -268,29 +273,27 @@ func memoryLines(mems []Memory, budget int) (string, int64) {
 	return b.String(), top
 }
 
-func (r *Runner) withMemory(p Project, s Session, prompt string) string {
+func (r *Runner) memoryPrompt(p Project, s Session, prompt string) (string, int64) {
 	mems, err := r.store.Memories(p.ID, "")
 	if err != nil || len(mems) == 0 {
-		return prompt
+		return prompt, 0
 	}
-	seen := r.store.MemSeen(s.ID)
 	if s.ClaudeID != "" {
-		fresh := mems[:0:0]
+		seen := r.store.MemSeen(s.ID)
+		var fresh []Memory
 		for _, m := range mems {
-			if m.ID > seen {
+			if m.Seq > seen {
 				fresh = append(fresh, m)
 			}
 		}
 		if len(fresh) == 0 {
-			return prompt
+			return prompt, 0
 		}
 		lines, top := memoryLines(fresh, newMemoryBudget)
-		_ = r.store.SetMemSeen(s.ID, top)
-		return prompt + "\n\n(New memory saved since your last message:\n" + lines + ")"
+		return prompt + "\n\n(New memory saved since your last message:\n" + lines + ")", top
 	}
 	lines, top := memoryLines(mems, memoryBudget)
-	_ = r.store.SetMemSeen(s.ID, top)
-	return "Project memory (saved facts; recall searches all of them, remember adds one):\n" + lines + "\n---\n\n" + prompt
+	return "Project memory (saved facts; recall searches all of them, remember adds one):\n" + lines + "\n---\n\n" + prompt, top
 }
 
 type Emit func(event string, data any)
@@ -342,6 +345,9 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 		r.mu.Unlock()
 	}()
 
+	if fresh, err := r.store.Session(s.ID); err == nil {
+		s = fresh
+	}
 	um, err := r.store.AddMessage(s.ID, "user", in.Shown)
 	if err != nil {
 		return err
@@ -398,7 +404,8 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 	cmd.Dir = dir
 	cmd.Env = claudeEnv()
 	killGroup(cmd)
-	cmd.Stdin = strings.NewReader(r.withMemory(p, s, prompt))
+	stdin, memTop := r.memoryPrompt(p, s, prompt)
+	cmd.Stdin = strings.NewReader(stdin)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
@@ -413,6 +420,9 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 	if err := cmd.Start(); err != nil {
 		_ = r.store.FinishRun(runID, RunError, err.Error(), usage)
 		return err
+	}
+	if memTop > 0 {
+		_ = r.store.SetMemSeen(s.ID, memTop)
 	}
 
 	var text strings.Builder

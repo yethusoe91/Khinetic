@@ -9,6 +9,8 @@ import (
 const (
 	boardBodyLimit  = 300
 	boardDoneLimit  = 10
+	boardOpenLimit  = 25
+	artifactLimit   = 30
 	recallLimit     = 20
 	recallItemLimit = 500
 	pageLimit       = 12000
@@ -68,7 +70,11 @@ func boardText(cards []Card, col string, id int64) string {
 			}
 			continue
 		}
-		for _, x := range in {
+		for i, x := range in {
+			if i == boardOpenLimit && col == "" {
+				fmt.Fprintf(&b, "(%d more; pass column=%s to list them)\n", len(in)-i, c)
+				break
+			}
 			fmt.Fprintf(&b, "- #%d [%s/%s] %s\n", x.ID, x.Kind, x.Priority, x.Title)
 			if body := strings.Join(strings.Fields(x.Body), " "); body != "" {
 				fmt.Fprintf(&b, "  %s\n", headRunes(body, boardBodyLimit))

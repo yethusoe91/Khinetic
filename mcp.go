@@ -322,7 +322,11 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 			return "No artifacts yet.", nil
 		}
 		var b strings.Builder
-		for _, x := range xs {
+		for i, x := range xs {
+			if i == artifactLimit {
+				fmt.Fprintf(&b, "(%d older artifacts not shown)\n", len(xs)-i)
+				break
+			}
 			fmt.Fprintf(&b, "- #%d %s (%s, %d bytes, updated %s)\n", x.ID, x.Title, x.Kind, x.Size, x.UpdatedAt)
 		}
 		return b.String(), nil
@@ -338,13 +342,20 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 			return "", err
 		}
 		var b strings.Builder
-		seenCard := map[int64]bool{}
-		shown, older := 0, 0
+		pick := map[int64]int64{}
 		for _, x := range ss {
-			if x.CardID == nil || seenCard[*x.CardID] {
+			if x.CardID == nil {
 				continue
 			}
-			seenCard[*x.CardID] = true
+			if _, ok := pick[*x.CardID]; !ok || a.runner.Running(x.ID) {
+				pick[*x.CardID] = x.ID
+			}
+		}
+		shown, older := 0, 0
+		for _, x := range ss {
+			if x.CardID == nil || pick[*x.CardID] != x.ID {
+				continue
+			}
 			if shown >= taskStatusLimit && !a.runner.Running(x.ID) {
 				older++
 				continue

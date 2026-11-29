@@ -67,6 +67,7 @@ type Memory struct {
 	Content   string `json:"content"`
 	Tags      string `json:"tags"`
 	CreatedAt string `json:"created_at"`
+	Seq       int64  `json:"-"`
 }
 
 type Artifact struct {
@@ -177,6 +178,9 @@ func OpenStore(path string) (*Store, error) {
 		`ALTER TABLE sessions ADD COLUMN card_id INTEGER REFERENCES cards(id) ON DELETE SET NULL`,
 		`ALTER TABLE runs ADD COLUMN seen INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE sessions ADD COLUMN mem_seen INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE memories ADD COLUMN seq INTEGER NOT NULL DEFAULT 0`,
+		`CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL)`,
+		`UPDATE memories SET seq=id WHERE seq=0`,
 	} {
 		if _, err := db.Exec(m); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return nil, err
@@ -494,7 +498,7 @@ func (s *Store) DeleteCard(id int64) error {
 }
 
 func (s *Store) Memories(projectID int64, query string) ([]Memory, error) {
-	q := `SELECT id,project_id,content,tags,created_at FROM memories WHERE (project_id IS NULL OR project_id=?)`
+	q := `SELECT id,project_id,content,tags,created_at,seq FROM memories WHERE (project_id IS NULL OR project_id=?)`
 	args := []any{projectID}
 	for _, w := range strings.Fields(query) {
 		q += ` AND (content LIKE ? OR tags LIKE ?)`
@@ -511,7 +515,7 @@ func (s *Store) Memories(projectID int64, query string) ([]Memory, error) {
 	for rows.Next() {
 		var m Memory
 		var pid sql.NullInt64
-		if err := rows.Scan(&m.ID, &pid, &m.Content, &m.Tags, &m.CreatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &pid, &m.Content, &m.Tags, &m.CreatedAt, &m.Seq); err != nil {
 			return nil, err
 		}
 		if pid.Valid {
@@ -525,12 +529,21 @@ func (s *Store) Memories(projectID int64, query string) ([]Memory, error) {
 
 func (s *Store) AddMemory(projectID *int64, content, tags string) (Memory, error) {
 	m := Memory{ProjectID: projectID, Content: content, Tags: tags, CreatedAt: now()}
-	res, err := s.db.Exec(`INSERT INTO memories(project_id,content,tags,created_at) VALUES(?,?,?,?)`, projectID, content, tags, m.CreatedAt)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return m, err
+	}
+	defer tx.Rollback()
+	if err := tx.QueryRow(`INSERT INTO counters(name,value) VALUES('memory', (SELECT COALESCE(MAX(seq),0)+1 FROM memories))
+		ON CONFLICT(name) DO UPDATE SET value=value+1 RETURNING value`).Scan(&m.Seq); err != nil {
+		return m, err
+	}
+	res, err := tx.Exec(`INSERT INTO memories(project_id,content,tags,created_at,seq) VALUES(?,?,?,?,?)`, projectID, content, tags, m.CreatedAt, m.Seq)
 	if err != nil {
 		return m, err
 	}
 	m.ID, _ = res.LastInsertId()
-	return m, nil
+	return m, tx.Commit()
 }
 
 func (s *Store) DeleteMemory(id int64) error {

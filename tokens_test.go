@@ -100,7 +100,7 @@ func TestMemoryIsSentOnceThenOnlyWhatIsNew(t *testing.T) {
 func TestMemoryBlockStaysInBudget(t *testing.T) {
 	var mems []Memory
 	for i := 1; i <= 200; i++ {
-		mems = append(mems, Memory{ID: int64(i), Content: strings.Repeat("long fact ", 80)})
+		mems = append(mems, Memory{ID: int64(i), Seq: int64(i), Content: strings.Repeat("long fact ", 80)})
 	}
 	text, top := memoryLines(mems, memoryBudget)
 	if len(text) > memoryBudget+100 || !strings.Contains(text, "recall") || top != 200 {
@@ -154,5 +154,51 @@ func TestPageTextPagesLongContent(t *testing.T) {
 	}
 	if short := pageText("#2", "hi", 0); short != "#2\n\nhi" {
 		t.Fatal(short)
+	}
+}
+
+func TestGlobalMemoryComesFirst(t *testing.T) {
+	pid := int64(1)
+	text, _ := memoryLines([]Memory{{ID: 2, Seq: 2, ProjectID: &pid, Content: "project fact"}, {ID: 1, Seq: 1, Content: "global fact"}}, memoryBudget)
+	if strings.Index(text, "global fact") > strings.Index(text, "project fact") {
+		t.Fatal(text)
+	}
+}
+
+func TestNewMemoryAfterForgetIsStillSent(t *testing.T) {
+	_, stdinFile := recordingClaude(t)
+	a := newTestApp(t)
+	p := mustProject(t, a.store, "Shop")
+	old, _ := a.store.AddMemory(&p.ID, "Old fact", "")
+	s, _ := a.store.CreateSession(p.ID, "New chat", "qa", nil)
+	runOnce(t, a, s.ID, "first")
+	if err := a.store.DeleteMemory(old.ID); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := a.store.AddMemory(&p.ID, "Replacement fact", "")
+	if m.ID != old.ID {
+		t.Logf("id not reused (%d vs %d); still checking", m.ID, old.ID)
+	}
+	runOnce(t, a, s.ID, "second")
+	if in := readFile(t, stdinFile); !strings.Contains(in, "Replacement fact") {
+		t.Fatalf("new memory lost after forget:\n%s", in)
+	}
+}
+
+func TestStaleSessionStillResumes(t *testing.T) {
+	argsFile, stdinFile := recordingClaude(t)
+	a := newTestApp(t)
+	p := mustProject(t, a.store, "Shop")
+	_, _ = a.store.AddMemory(&p.ID, "Some fact", "")
+	s, _ := a.store.CreateSession(p.ID, "New chat", "qa", nil)
+	runOnce(t, a, s.ID, "first")
+	if err := a.runner.Run(context.Background(), s, "stale", func(string, any) {}); err != nil {
+		t.Fatal(err)
+	}
+	if args := readFile(t, argsFile); !strings.Contains(args, "--resume\nsess-1") {
+		t.Fatalf("stale session not resumed:\n%s", args)
+	}
+	if in := readFile(t, stdinFile); in != "stale" {
+		t.Fatalf("stale session resent memory: %q", in)
 	}
 }
