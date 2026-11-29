@@ -1,0 +1,71 @@
+#!/usr/bin/env -S python3 -I
+import json, os, re, sys, time, urllib.request
+
+args = sys.argv[1:]
+prompt = sys.stdin.read()
+mcp = json.loads(args[args.index("--mcp-config") + 1])["mcpServers"]["khinetic"]["url"]
+resume = args[args.index("--resume") + 1] if "--resume" in args else None
+sid = resume or "e2e-%d" % int(time.time() * 1000)
+log = os.environ.get("E2E_LOG")
+if log:
+    with open(log, "a") as f:
+        f.write(json.dumps({"args": args, "prompt": prompt}) + "\n")
+
+def out(o):
+    print(json.dumps(o), flush=True)
+
+def tool(name, arguments):
+    out({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "mcp__khinetic__" + name, "input": arguments}]}})
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}).encode()
+    req = urllib.request.Request(mcp, body, {"Content-Type": "application/json"})
+    res = json.load(urllib.request.urlopen(req))
+    return res["result"]["content"][0]["text"]
+
+def say(text):
+    for part in re.findall(r".{1,40}", text, re.S):
+        out({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": part}}})
+
+out({"type": "system", "session_id": sid})
+cost = 0.02
+m = re.search(r"Task #(\d+)", prompt)
+back = re.search(r"reviewed card #(\d+)", prompt)
+if "slow" in prompt.lower():
+    time.sleep(60)
+if back:
+    cid = int(back.group(1))
+    tool("board_update", {"id": cid, "body": "Login test plan\n\n- TC-01 valid login: pass\n- TC-02 wrong password: pass\n- TC-03 lockout after 5 tries: pass (added after review)"})
+    tool("board_move", {"id": cid, "column": "qa"})
+    say("Added TC-03 for the lockout after 5 wrong tries. It passes. Moved #%d back to QA for review." % cid)
+    cost = 0.31
+elif m:
+    cid = int(m.group(1))
+    tool("board_list", {})
+    tool("board_update", {"id": cid, "body": "Login test plan\n\n- TC-01 valid login: pass\n- TC-02 wrong password: pass"})
+    tool("board_move", {"id": cid, "column": "qa"})
+    say("**Done.** Wrote 2 test cases for login and ran them: both pass. Moved #%d to QA. Please check the lockout rule." % cid)
+    cost = 0.42
+elif "attached these files" in prompt:
+    paths = re.findall(r"^- (/.+?) \(([^,]+), ", prompt, re.M)
+    seen = []
+    for p, mime in paths:
+        out({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read", "input": {"file_path": p}}]}})
+        seen.append("%s (%s, %d bytes, readable=%s)" % (os.path.basename(p), mime, os.path.getsize(p), os.access(p, os.R_OK)))
+    adddir = args[args.index("--add-dir") + 1] if "--add-dir" in args else ""
+    say("I opened %d files: %s. Folder access: %s." % (len(seen), "; ".join(seen), "yes" if all(p.startswith(adddir) for p, _ in paths) and adddir else "NO"))
+    cost = 0.08
+elif "plan" in prompt.lower():
+    tool("board_propose", {"note": "Login release needs a test plan and a bug check", "cards": [
+        {"title": "Write login test plan", "body": "Cover valid login, wrong password, lockout.", "kind": "task", "priority": "high", "agent": "qa"},
+        {"title": "Check password reset email", "body": "Reset link expires after 1 hour.", "kind": "bug", "agent": "qa"}]})
+    say("I proposed 2 cards for the login release. Pick the ones you want and press Create.")
+    cost = 0.12
+elif "remember" in prompt.lower():
+    tool("remember", {"content": "Staging login URL is https://staging.shop.test/login; test user qa@shop.test", "tags": "staging,login"})
+    say("Saved the staging login details to memory.")
+elif "report" in prompt.lower():
+    tool("artifact_save", {"title": "Login release QA report", "kind": "markdown", "content": "# Login release QA report\n\n| Case | Result |\n|---|---|\n| TC-01 | pass |\n| TC-02 | pass |\n| TC-03 | pass |\n"})
+    say("Saved the QA report to Artifacts.")
+else:
+    say("Hello. How can I help?")
+out({"type": "result", "session_id": sid, "result": "ok", "total_cost_usd": cost, "num_turns": 3,
+     "usage": {"input_tokens": 1500, "output_tokens": 600, "cache_read_input_tokens": 20000, "cache_creation_input_tokens": 2000}})

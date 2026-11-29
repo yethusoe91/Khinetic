@@ -1,0 +1,1606 @@
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+const state = { meta: null, projects: [], floor: [], floorTimer: null, boardFilter: "all", unseen: [] };
+
+const svg = (d, size = 18, w = 2, fill = "none") => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="${fill === "none" ? "currentColor" : "none"}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON = {
+  clip: '<path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/>',
+  lead: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+  pm: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 9h6M9 13h6M9 17h3"/>',
+  qa: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+  helper: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+  play: '<path d="M7 4l13 8-13 8z"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+  sprout: '<path d="M12 21v-8"/><path d="M12 13c0-4 3-6 7-6 0 4-3 6-7 6z"/><path d="M12 15c0-3-2-5-6-5 0 3 2 5 6 5z"/>',
+  out: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18"/>',
+  plusbox: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/>',
+  lines: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  brain: '<path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 3 3h0a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3z"/><path d="M15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-3 3h0a3 3 0 0 1-3-3"/>',
+  puzzle: '<path d="M14 3l7 7-7 7"/><path d="M3 10h18"/>',
+  floor: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  warn: '<path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
+  doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+  download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  open: '<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>',
+  folder: '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+  home: '<path d="M3 11l9-7 9 7v9H3z"/><path d="M9 20v-6h6v6"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  filter: '<path d="M4 5h16l-6 8v6l-4-1v-5z"/>',
+  check: '<path d="M5 12l5 5 9-10"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  panel: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path d="M15 10l-2 2 2 2"/>',
+  flower: '<path d="M12 3c2 3 2 6 0 9-2-3-2-6 0-9z"/><path d="M12 12c3-2 6-2 9 0-3 2-6 2-9 0z"/><path d="M12 12c-3-2-6-2-9 0 3 2 6 2 9 0z"/><path d="M12 12v9"/>',
+};
+const INITIALS = { lead: "LD", pm: "PM", qa: "QA", helper: "HP" };
+
+async function api(method, path, body) {
+  const r = await fetch(path, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!r.ok) throw new Error((await r.text()).trim() || r.statusText);
+  return r.json();
+}
+
+function toast(msg, kind = "err") {
+  const t = document.createElement("div");
+  t.className = "toast " + kind;
+  t.setAttribute("role", kind === "err" ? "alert" : "status");
+  t.textContent = msg;
+  $("#toasts").appendChild(t);
+  setTimeout(() => t.remove(), 4000);
+}
+
+function ago(iso) {
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 60) return "just now";
+  if (s < 3600) return Math.floor(s / 60) + "m ago";
+  if (s < 86400) return Math.floor(s / 3600) + "h ago";
+  return Math.floor(s / 86400) + "d ago";
+}
+
+function dur(sec) {
+  return sec < 60 ? sec + "s" : Math.floor(sec / 60) + "m " + (sec % 60) + "s";
+}
+
+function usd(n) {
+  if (!n) return "$0";
+  return n < 0.01 ? "<$0.01" : "$" + n.toFixed(2);
+}
+
+function tokens(n) {
+  return n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(n);
+}
+
+const COST_NOTE = "API-equivalent cost reported by Claude Code";
+
+function usageTitle(u) {
+  return `${COST_NOTE}\n${tokens(u.input_tokens + u.cache_read_tokens + u.cache_write_tokens)} in · ${tokens(u.output_tokens)} out · ${u.turns} turns`;
+}
+
+const persona = key => state.meta.personas.find(p => p.key === key) || state.meta.personas[state.meta.personas.length - 1];
+const pc = key => "p-" + persona(key).key;
+const initials = (key, cls = "") => `<span class="initials ${cls} ${pc(key)}" aria-hidden="true">${INITIALS[persona(key).key] || "AI"}</span>`;
+
+function closeModal(result) {
+  const m = $("#modal");
+  if (m.hidden) return;
+  m.hidden = true;
+  const card = $(".modal-card", m);
+  card.innerHTML = "";
+  card.className = "modal-card";
+  const done = state.modalDone;
+  state.modalDone = null;
+  const back = state.modalReturn;
+  state.modalReturn = null;
+  if (back && document.contains(back)) back.focus();
+  if (done) done(result);
+}
+
+function modal(html, onMount, opts = {}) {
+  const m = $("#modal");
+  const card = $(".modal-card", m);
+  if (m.hidden) state.modalReturn = document.activeElement;
+  else if (state.modalDone) { const d = state.modalDone; state.modalDone = null; d(undefined); }
+  card.className = "modal-card" + (opts.cls ? " " + opts.cls : "");
+  card.innerHTML = html;
+  const h = $("h3", card);
+  if (h) { h.id = "modalTitle"; card.setAttribute("aria-labelledby", "modalTitle"); }
+  state.modalDone = opts.done || null;
+  const token = state.modalToken = {};
+  const closeThis = result => { if (state.modalToken === token && !m.hidden) closeModal(result); };
+  m.hidden = false;
+  m.onclick = e => { if (e.target === m) closeModal(); };
+  $$("[data-close]", m).forEach(b => (b.onclick = () => closeModal()));
+  onMount && onMount(card, closeThis);
+}
+
+function askConfirm({ title, body = "", ok = "OK", danger = false }) {
+  return new Promise(resolve => {
+    modal(`<form class="form" id="dlg"><h3>${esc(title)}</h3>${body ? `<p>${esc(body)}</p>` : ""}
+      <div class="actions"><span class="grow"></span><button type="button" data-close>Cancel</button>
+      <button class="${danger ? "danger solid" : "primary"}">${esc(ok)}</button></div></form>`, (el, close) => {
+      $("#dlg", el).onsubmit = e => { e.preventDefault(); close(true); };
+      $("button:not([data-close])", el).focus();
+    }, { cls: "dialog", done: v => resolve(v === true) });
+  });
+}
+
+function askText({ title, label, value = "", ok = "Save" }) {
+  return new Promise(resolve => {
+    modal(`<form class="form" id="dlg"><h3>${esc(title)}</h3>
+      <label>${esc(label)}<input name="v" required value="${esc(value)}"></label>
+      <div class="actions"><span class="grow"></span><button type="button" data-close>Cancel</button><button class="primary">${esc(ok)}</button></div></form>`, (el, close) => {
+      const inp = $("[name=v]", el);
+      inp.focus();
+      inp.select();
+      $("#dlg", el).onsubmit = e => { e.preventDefault(); close(inp.value.trim()); };
+    }, { cls: "dialog", done: v => resolve(typeof v === "string" && v ? v : null) });
+  });
+}
+
+function trapFocus(e) {
+  const m = $("#modal");
+  if (m.hidden || e.key !== "Tab") return;
+  const els = $$("a[href], button:not([disabled]), input:not([type=hidden]), select, textarea, [tabindex]:not([tabindex='-1'])", m).filter(x => x.offsetParent !== null);
+  if (!els.length) return;
+  const first = els[0], last = els[els.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+}
+
+function errorState(el, err, retry) {
+  el.innerHTML = `<div class="empty" role="alert"><div class="empty-icon">${svg(ICON.warn, 26)}</div><h3>Something went wrong</h3><p>${esc(err.message || err)}</p><button type="button" class="primary">Try again</button></div>`;
+  $("button", el).onclick = retry;
+}
+
+async function attempt(fn) {
+  try { return await fn(); } catch (err) { toast(err.message); }
+}
+
+function liveCount(pid) {
+  const r = state.floor.find(x => x.id === pid);
+  return r ? r.agents.filter(a => a.state === "working").length : 0;
+}
+
+function drawProjectList() {
+  const cur = location.hash.match(/^#\/p\/(\d+)/)?.[1];
+  $("#projectList").innerHTML = state.projects.map(p => {
+    const n = liveCount(p.id);
+    const u = state.unseen.filter(r => r.project_id === p.id).length;
+    const tip = [p.name, n ? `${n} live` : "", u ? `${u} finished run${u > 1 ? "s" : ""} to check` : ""].filter(Boolean).join(" · ");
+    return `<a href="#/p/${p.id}/chat" class="${cur == p.id ? "on" : ""}" title="${esc(tip)}"><span class="dot ${n ? "live" : ""}" aria-hidden="true"></span><span class="mini-initial" aria-hidden="true">${esc([...p.name.trim()][0] || "?").toUpperCase()}</span><span class="name">${esc(p.name)}</span>${n ? `<span class="live-n">${n} live</span>` : ""}${u ? `<span class="unseen-n" aria-label="${u} unseen">${u}</span>` : ""}</a>`;
+  }).join("");
+  drawRecent();
+}
+
+async function loadRecent() {
+  const lists = await Promise.all(state.projects.map(p => api("GET", `/api/projects/${p.id}/sessions`).then(l => l.map(s => ({ ...s, pname: p.name }))).catch(() => [])));
+  state.recent = lists.flat().sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 6);
+  drawRecent();
+}
+
+function drawRecent() {
+  const box = $("#recentList");
+  const list = state.recent || [];
+  $("#recentHead").hidden = box.hidden = !list.length;
+  const live = new Set(state.floor.flatMap(r => r.agents.filter(a => a.state === "working").map(a => a.session_id)));
+  const cur = location.hash.match(/^#\/p\/\d+\/chat\/(\d+)/)?.[1];
+  box.innerHTML = list.map(s => `<a href="#/p/${s.project_id}/chat/${s.id}" class="rc ${s.id == cur ? "on" : ""} ${pc(s.agent)}" title="${esc(s.title)} · ${esc(s.pname)}">${initials(s.agent, "xs")}<span class="rc-txt"><span class="rc-t">${esc(s.title)}</span><span class="rc-p">${live.has(s.id) ? `<i class="live-dot"></i>working · ` : ""}${esc(s.pname)}</span></span></a>`).join("");
+}
+
+async function loadProjects() {
+  const [projects, floor] = await Promise.all([api("GET", "/api/projects"), api("GET", "/api/floor").catch(() => state.floor)]);
+  state.projects = projects;
+  state.floor = floor;
+  drawProjectList();
+}
+
+function setNav() {
+  const h = location.hash || "#/floor";
+  $$("[data-nav]").forEach(a => a.classList.toggle("on", h.startsWith("#/" + a.dataset.nav)));
+  const cur = h.match(/^#\/p\/(\d+)/)?.[1];
+  $$("#projectList a").forEach(a => a.classList.toggle("on", a.getAttribute("href").startsWith(`#/p/${cur}/`)));
+}
+
+async function route() {
+  clearInterval(state.floorTimer);
+  closeModal();
+  setSide(false);
+  setNav();
+  if (state.projects) loadRecent();
+  const h = location.hash || "#/floor";
+  let m;
+  try {
+    if ((m = h.match(/^#\/p\/(\d+)\/(\w+)(?:\/([^/]+))?/))) return await projectView(+m[1], m[2], m[2] === "skills" ? decodeURIComponent(m[3] || "") : m[3] ? +m[3] : null);
+    if (h.startsWith("#/skills")) return await skillsView(decodeURIComponent(h.split("/")[2] || ""));
+    return await floorView(h.split("/")[2] || "");
+  } catch (err) {
+    errorState($("#pane") || $("#main"), err, route);
+  }
+}
+
+function setSide(open) {
+  document.body.classList.toggle("side-open", open);
+  const b = $("#menuBtn");
+  if (!b) return;
+  b.setAttribute("aria-expanded", open);
+  b.setAttribute("aria-label", open ? "Close menu" : "Open menu");
+}
+
+async function newChat(pid, agent) {
+  const s = await attempt(() => api("POST", `/api/projects/${pid}/sessions`, { agent }));
+  if (s) location.hash = `#/p/${pid}/chat/${s.id}`;
+}
+
+function deskHTML(r, a) {
+  const p = persona(a.agent);
+  const working = a.state === "working";
+  return `<a class="desk ${a.state} ${pc(a.agent)}" data-sid="${a.session_id}" href="#/p/${r.id}/chat/${a.session_id}" title="${esc(a.title)}">
+    ${working ? `<span class="bubble"><span>${esc(a.activity || "thinking")}</span><span class="dots"><i></i><i></i><i></i></span></span>` : ""}
+    <span class="av-ring">${svg(ICON[p.key] || ICON.helper, 22)}</span>
+    <b>${esc(p.name)}</b>
+    <span class="what">${esc(a.title)}</span>
+    <span class="when">${working ? dur(a.seconds) : "idle · " + ago(a.updated_at)}</span>
+  </a>`;
+}
+
+const FLOOR_FILTERS = {
+  working: { label: "Agents working", empty: "No agents are working right now." },
+  qa: { label: "Waiting for your review", empty: "Nothing is waiting for your review.", match: c => c.column === "qa" },
+  bugs: { label: "Open bugs", empty: "No open bugs. Nice.", match: c => c.kind === "bug" && c.column !== "done" },
+  done: { label: "Done", empty: "Nothing is done yet.", match: c => c.column === "done" },
+};
+
+function roomHTML(r, onlyWorking) {
+  const n = r.agents.filter(a => a.state === "working").length;
+  const c = r.counts;
+  const agents = onlyWorking ? r.agents.filter(a => a.state === "working") : r.agents;
+  return `<article class="room">
+    <div class="room-head"><a href="#/p/${r.id}/chat">${esc(r.name)}</a>
+      <span class="room-pills">${r.cost_today ? `<span class="pill cost" title="${COST_NOTE}">${usd(r.cost_today)} today</span>` : ""}${n ? `<span class="pill live"><span class="live-dot"></span>${n} working</span>` : `<span class="pill">quiet</span>`}</span></div>
+    <div class="room-floor">${agents.map(a => deskHTML(r, a)).join("") || `<div class="room-empty">${svg(ICON.sprout, 36, 1.6)}<p>No one at their desk yet.</p><a href="#/p/${r.id}/chat">Start a chat</a></div>`}</div>
+    <a class="room-stats" href="#/p/${r.id}/board" aria-label="Open the ${esc(r.name)} board">
+      <div class="mini-bar">${["todo", "doing", "qa", "done"].map(k => `<i data-col="${k}" style="--n:${c[k] || 0}"></i>`).join("")}</div>
+      <div class="counts"><span>${c.todo || 0} to do</span><span>${c.doing || 0} doing</span><span>${c.qa || 0} in QA</span><span>${c.done || 0} done</span>${c.bugs ? `<span class="bug">${c.bugs} open bug${c.bugs > 1 ? "s" : ""}</span>` : ""}</div>
+    </a>
+  </article>`;
+}
+
+async function drawCardList(el, rooms, f) {
+  const sets = await Promise.all(rooms.map(r => api("GET", `/api/projects/${r.id}/cards`).then(cs => [r, cs.filter(f.match)], () => [r, []])));
+  const groups = sets.filter(([, cs]) => cs.length);
+  if (!groups.length) { el.innerHTML = `<div class="empty small floor-empty"><p>${f.empty}</p></div>`; return; }
+  el.innerHTML = groups.map(([r, cs]) => `<section class="flist">
+    <div class="flist-head"><a href="#/p/${r.id}/board">${esc(r.name)}</a><span class="count">${cs.length}</span></div>
+    ${cs.map(c => `<button type="button" class="frow" data-pid="${r.id}" data-cid="${c.id}">
+      <span class="tag kind-${c.kind}">${c.kind}</span>
+      <span class="ftitle">${esc(c.title)}</span>
+      ${c.priority !== "normal" ? `<span class="tag prio-${c.priority}">${c.priority}</span>` : ""}
+      ${c.running ? `<span class="running ${pc(c.agent)}"><span class="live-dot"></span>${esc(persona(c.agent).name)} working</span>` : ""}
+      <span class="fcol">${COLNAME[c.column] || c.column}</span><span class="fid">#${c.id}</span>
+    </button>`).join("")}
+  </section>`).join("");
+  $$(".frow", el).forEach(b => b.onclick = () => {
+    const [, cs] = groups.find(([r]) => r.id === +b.dataset.pid);
+    const p = state.projects.find(x => x.id === +b.dataset.pid);
+    if (p) cardModal(p, cs.find(c => c.id === +b.dataset.cid));
+  });
+}
+
+async function floorView(filter = "") {
+  if (!FLOOR_FILTERS[filter]) filter = "";
+  const main = $("#main");
+  const today = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+  main.innerHTML = `<header class="page-head hero">
+      <div><p class="kicker">${esc(today)}<span id="spentToday"></span></p><h1>Floor</h1></div>
+      <div class="acts"><button type="button" id="askLead">Ask the Lead</button><button type="button" class="primary" id="newTask">New task</button></div>
+    </header>
+    <section class="stats" aria-label="Filter the floor" id="stats"></section>
+    ${filter ? `<div class="filter-bar"><span>Showing <b>${FLOOR_FILTERS[filter].label.toLowerCase()}</b></span><a href="#/floor">Show everything</a></div>` : ""}
+    <section class="${filter && filter !== "working" ? "flists" : "rooms"}" aria-label="Projects" id="floor"></section>`;
+  const target = () => state.projects.find(p => p.id === +(sessionStorage.getItem("lastProject") || 0)) || state.projects[0];
+  $("#askLead").onclick = () => { const p = target(); if (p) newChat(p.id, "lead"); else newProject(); };
+  $("#newTask").onclick = () => { const p = target(); if (p) cardModal(p, { column: "todo", kind: "task", priority: "normal" }); else newProject(); };
+  let last = "", lastStats = "";
+  const draw = async () => {
+    let rooms;
+    const el = $("#floor");
+    try { rooms = await api("GET", "/api/floor"); } catch (err) { if (el && !last) { errorState(el, err, route); last = "error"; } return; }
+    if (!el) return;
+    state.floor = rooms;
+    if (rooms.map(r => r.id).join() !== state.projects.map(p => p.id).join()) state.projects = rooms.map(({ agents, counts, cost_today, ...p }) => p);
+    drawProjectList();
+    const sum = k => rooms.reduce((n, r) => n + (r.counts[k] || 0), 0);
+    const working = rooms.reduce((n, r) => n + r.agents.filter(a => a.state === "working").length, 0);
+    const vals = { working, qa: sum("qa"), bugs: sum("bugs"), done: sum("done") };
+    const spent = rooms.reduce((n, r) => n + (r.cost_today || 0), 0);
+    $("#spentToday").textContent = spent ? ` · ${usd(spent)} spent today` : "";
+    $("#spentToday").title = spent ? COST_NOTE : "";
+    const statSig = JSON.stringify(vals);
+    if (statSig !== lastStats) {
+      lastStats = statSig;
+      $("#stats").innerHTML = Object.entries(FLOOR_FILTERS).map(([k, f]) => `<a class="stat ${filter === k ? "on" : ""}" href="${filter === k ? "#/floor" : "#/floor/" + k}" aria-pressed="${filter === k}" title="${filter === k ? "Show everything" : "Show only " + f.label.toLowerCase()}">
+        <p>${f.label}</p><b class="${k === "bugs" && vals.bugs ? "bad" : ""}">${vals[k]}</b>${svg(ICON.filter, 15)}</a>`).join("");
+    }
+    const sig = JSON.stringify(rooms.map(r => [r.id, r.name, r.counts, r.cost_today, r.agents.map(a => [a.session_id, a.state, a.activity, a.title])]));
+    if (sig === last) {
+      rooms.forEach(r => r.agents.forEach(a => {
+        const t = el.querySelector(`.desk[data-sid="${a.session_id}"] .when`);
+        if (t) t.textContent = a.state === "working" ? dur(a.seconds) : "idle · " + ago(a.updated_at);
+      }));
+      return;
+    }
+    last = sig;
+    if (!rooms.length) {
+      el.innerHTML = `<div class="empty"><div class="empty-icon">${svg(ICON.floor, 26)}</div><h3>The floor is empty</h3><p>Create a project and its agents will show up here.</p><button type="button" class="primary" id="firstProject">New project</button></div>`;
+      $("#firstProject").onclick = newProject;
+      return;
+    }
+    if (filter && filter !== "working") return drawCardList(el, rooms, FLOOR_FILTERS[filter]);
+    const shown = filter === "working" ? rooms.filter(r => r.agents.some(a => a.state === "working")) : rooms;
+    el.innerHTML = shown.map(r => roomHTML(r, filter === "working")).join("") || `<div class="empty small floor-empty"><p>${FLOOR_FILTERS.working.empty}</p></div>`;
+  };
+  await draw();
+  state.floorTimer = setInterval(draw, 2000);
+}
+
+async function projectView(pid, tab, sid) {
+  let p = state.projects.find(x => x.id === pid);
+  if (!p) {
+    await loadProjects().catch(() => {});
+    p = state.projects.find(x => x.id === pid);
+  }
+  if (!p) { toast("That project no longer exists"); location.hash = "#/floor"; return; }
+  else api("GET", "/api/projects").then(list => {
+    if (list.some(x => x.id === pid)) return;
+    state.projects = list;
+    drawProjectList();
+    if (location.hash.startsWith(`#/p/${pid}/`)) { toast("That project no longer exists"); location.hash = "#/floor"; }
+  }, () => {});
+  sessionStorage.setItem("lastProject", pid);
+  const tabs = [["chat", "Chat"], ["board", "Board"], ["artifacts", "Artifacts"], ["skills", "Skills"], ["memory", "Memory"], ["settings", "Settings"]];
+  const main = $("#main");
+  main.innerHTML = `<header class="page-head row">
+      <h1>${esc(p.name)}</h1>
+      <nav class="tabs" aria-label="Project views">${tabs.map(([k, l]) => `<a href="#/p/${pid}/${k}" class="${tab === k ? "on" : ""}" ${tab === k ? 'aria-current="page"' : ""}>${l}</a>`).join("")}</nav>
+    </header><div id="pane" class="pane pane-${tab}"></div>`;
+  const pane = $("#pane");
+  if (tab === "chat") return chatView(p, pane, sid);
+  if (tab === "board") return boardView(p, pane, sid);
+  if (tab === "artifacts") return artifactsView(p, pane, sid);
+  if (tab === "skills") return skillsView(sid, projectScope(p), pane);
+  if (tab === "memory") return memoryView(p, pane, sessionStorage.getItem("memQ") || "").finally(() => sessionStorage.removeItem("memQ"));
+  if (tab === "settings") return settingsView(p, pane);
+}
+
+function sessMeta(s) {
+  if (s.running) return `<span class="meta live">working</span>`;
+  return `<span class="meta">${s.card_id ? "task · " : ""}${ago(s.updated_at)}</span>`;
+}
+
+async function chatView(p, pane, sid) {
+  const roles = { lead: "Plans and hands out work", pm: "Stories, notes, updates", qa: "Tests and bug reports", helper: "Anything else" };
+  const mini = localStorage.getItem("chatsMini") !== "0";
+  pane.classList.toggle("chats-mini", mini);
+  pane.innerHTML = `<aside class="sessions" aria-label="Chats">
+      <div class="sess-head">
+        <b class="sess-label">Chats</b>
+        <div class="split dd newchat"><details><summary title="New chat" aria-label="New chat">${svg(ICON.plus, 15)}<span class="sess-label">New</span></summary>
+          <div class="menu" role="menu"><div class="menu-label">New chat with</div>
+          ${state.meta.personas.map(x => `<button type="button" role="menuitem" class="${pc(x.key)}" data-agent="${x.key}">${initials(x.key)}<span class="mi"><b>${esc(x.name)}</b><small>${roles[x.key] || ""}</small></span></button>`).join("")}</div></details></div>
+        <button type="button" class="icon sess-collapse" id="sessCollapse">${svg(ICON.panel, 15)}</button>
+      </div>
+      <label class="search-box sm">${svg(ICON.search, 14)}<span class="sr-only">Search chats</span><input id="sessSearch" type="search" placeholder="Search"></label>
+      <div id="sessionList"></div>
+    </aside>
+    <section class="chat" id="chat" aria-label="Conversation"></section>`;
+  $$(".newchat [data-agent]", pane).forEach(b => b.onclick = () => { b.closest("details").open = false; newChat(p.id, b.dataset.agent); });
+  const setMini = on => {
+    localStorage.setItem("chatsMini", on ? "1" : "0");
+    pane.classList.toggle("chats-mini", on);
+    const b = $("#sessCollapse");
+    b.setAttribute("aria-label", on ? "Expand chat list" : "Collapse chat list");
+    b.title = on ? "Expand chat list" : "Collapse chat list";
+    b.setAttribute("aria-expanded", String(!on));
+  };
+  setMini(mini);
+  $("#sessCollapse").onclick = () => setMini(!pane.classList.contains("chats-mini"));
+  const sessions = await api("GET", `/api/projects/${p.id}/sessions`);
+  const live = new Set((state.floor.find(r => r.id === p.id)?.agents || []).filter(a => a.state === "working").map(a => a.session_id));
+  sessions.forEach(s => { s.running = live.has(s.id); });
+  const list = $("#sessionList");
+  list.innerHTML = sessions.length ? sessions.map(s => `<a href="#/p/${p.id}/chat/${s.id}" class="sess ${s.id === sid ? "on" : ""} ${pc(s.agent)}" data-title="${esc(s.title.toLowerCase())}" title="${esc(s.title)}">
+      ${initials(s.agent)}<span class="txt"><span class="t">${esc(s.title)}</span>${sessMeta(s)}</span>
+      <button type="button" class="icon del" data-del="${s.id}" title="Delete chat" aria-label="Delete chat ${esc(s.title)}">${svg(ICON.x, 14)}</button></a>`).join("")
+    : `<div class="empty small sess-empty"><p>No chats yet. Press <b>New</b> to start one.</p></div>`;
+  $("#sessSearch").oninput = e => {
+    const q = e.target.value.trim().toLowerCase();
+    $$(".sess", list).forEach(a => { a.hidden = q && !a.dataset.title.includes(q); });
+  };
+  $$("[data-del]", list).forEach(b => b.onclick = async e => {
+    e.preventDefault();
+    e.stopPropagation();
+    const title = b.closest(".sess").querySelector(".t").textContent;
+    if (!(await askConfirm({ title: "Delete this chat?", body: `“${title}” and its messages will be removed.`, ok: "Delete", danger: true }))) return;
+    if (!(await attempt(() => api("DELETE", `/api/sessions/${b.dataset.del}`)))) return;
+    toast("Chat deleted", "ok");
+    const target = `#/p/${p.id}/chat`;
+    if (location.hash === target) route(); else location.hash = target;
+  });
+  if (!sid && sessions.length) { location.replace(`#/p/${p.id}/chat/${sessions[0].id}`); return; }
+  if (!sid) {
+    $("#chat").innerHTML = `<div class="empty"><div class="empty-icon">${svg(ICON.flower, 26)}</div><h3>Start a chat</h3><p>Ask the <b>Lead</b> to plan and hand out work, <b>PM</b> for stories and updates, <b>QA</b> for test cases and bugs, or <b>Helper</b> for anything else.</p></div>`;
+    return;
+  }
+  const session = sessions.find(s => s.id === sid);
+  if (!session) { location.hash = `#/p/${p.id}/chat`; return; }
+  renderChat(p, session);
+}
+
+async function renderChat(p, session) {
+  const per = persona(session.agent);
+  const chat = $("#chat");
+  chat.className = "chat " + pc(session.agent);
+  chat.innerHTML = `<div class="chat-head">${initials(session.agent, "lg")}
+      <div class="who"><b class="title">${esc(session.title)}</b><span class="sub">${esc(per.name)} agent${p.chrome ? " · Chrome on" : ""}<span id="chatCost"></span></span></div>
+      <div class="right"><span id="pageSlot"></span><span class="pill live" id="livePill" hidden><span class="live-dot"></span>Working</span><button type="button" id="renameBtn">Rename</button></div></div>
+    <div class="msgs" id="msgs"></div>
+    <div class="quick" id="quick" hidden></div>
+    <div class="tray" id="tray" hidden></div>
+    <form class="composer" id="composer">
+      <input type="file" id="fileInput" multiple hidden>
+      <button type="button" class="attach" id="attachBtn" title="Attach files (or paste a screenshot)" aria-label="Attach files">${svg(ICON.clip, 18)}</button>
+      <label class="sr-only" for="input">Message ${esc(per.name)}</label>
+      <textarea id="input" rows="1" placeholder="Message ${esc(per.name)}…"></textarea>
+      <button type="submit" id="send" class="primary">Send</button>
+    </form>
+    <div class="composer-hint">Enter to send · Shift+Enter for a new line · Paste or drop files to attach</div>`;
+  $("#renameBtn").onclick = async () => {
+    const t = await askText({ title: "Rename chat", label: "Title", value: $(".chat-head .title", chat).textContent });
+    if (t && (await attempt(() => api("PATCH", `/api/sessions/${session.id}`, { title: t })))) route();
+  };
+  const msgs = $("#msgs");
+  const data = await api("GET", `/api/sessions/${session.id}/messages`);
+  markSeen("sessions", session.id);
+  if (data.usage && data.usage.runs) {
+    const c = $("#chatCost", chat);
+    c.textContent = ` · ${usd(data.usage.cost_usd)}`;
+    c.title = usageTitle(data.usage);
+  }
+  const page = lastPage(data.messages);
+  if (page) $("#pageSlot", chat).innerHTML = pageLinkHTML(page);
+  msgs.innerHTML = renderMsgs(data.messages) || `<div class="empty small"><div class="empty-icon">${svg(ICON[per.key] || ICON.helper, 24)}</div><p>Say hello to ${esc(per.name)}.</p></div>`;
+  msgs.scrollTop = msgs.scrollHeight;
+  bindProposals(msgs, p, session);
+
+  const input = $("#input"), send = $("#send");
+  const grow = () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 240) + "px"; };
+  input.oninput = grow;
+  input.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#composer").requestSubmit(); } };
+  const quick = $("#quick");
+  const showQuick = () => {
+    const last = data.messages.filter(m => !["tool", "note", "proposal"].includes(m.role)).pop();
+    const opts = last && last.role === "assistant" ? quickReplies(last.content) : [];
+    quick.hidden = !opts.length || chat.classList.contains("busy");
+    quick.innerHTML = opts.map(o => `<button type="button" data-say="${esc(o.say)}">${o.n ? `<b>${o.n}</b>` : ""}<span>${esc(o.label)}</span></button>`).join("");
+    $$("[data-say]", quick).forEach(b => b.onclick = () => { input.value = b.dataset.say; $("#composer").requestSubmit(); });
+  };
+  const setBusy = busy => {
+    chat.classList.toggle("busy", busy);
+    msgs.setAttribute("aria-busy", busy);
+    $("#livePill", chat).hidden = !busy;
+    if (busy) quick.hidden = true;
+    send.textContent = busy ? "Stop" : "Send";
+    send.className = busy ? "stop" : "primary";
+    send.type = busy ? "button" : "submit";
+    send.setAttribute("aria-label", busy ? `Stop ${per.name}` : "Send message");
+    send.onclick = busy ? () => { send.disabled = true; attempt(() => api("POST", `/api/sessions/${session.id}/stop`)).finally(() => { send.disabled = false; }); } : null;
+  };
+  if (data.running) { setBusy(true); pollUntilIdle(p, session); } else showQuick();
+  const tray = attachTray(chat, session);
+  $("#composer").onsubmit = async e => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (tray.uploading()) { toast("Wait for the files to finish uploading"); return; }
+    const files = tray.ready();
+    if ((!text && !files.length) || chat.classList.contains("busy")) return;
+    input.value = ""; grow();
+    tray.clear();
+    $(".empty", msgs)?.remove();
+    msgs.insertAdjacentHTML("beforeend", msgHTML({ role: "user", content: text, attachments: files }));
+    const bubble = document.createElement("div");
+    bubble.className = "msg assistant typing";
+    bubble.innerHTML = `<div class="body"></div>`;
+    msgs.appendChild(bubble);
+    msgs.scrollTop = msgs.scrollHeight;
+    setBusy(true);
+    let acc = "";
+    const body = $(".body", bubble);
+    try {
+      await stream(`/api/sessions/${session.id}/messages`, { text, attachments: files.map(f => f.id) }, (ev, d) => {
+        const stick = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
+        if (ev === "chunk") { acc += d.text; bubble.classList.remove("typing"); bubble.classList.add("streaming"); body.innerHTML = md(acc); }
+        else if (ev === "note") { liveSteps(msgs, bubble).insertAdjacentHTML("beforeend", `<div class="note">${md(d.text)}</div>`); acc = ""; body.innerHTML = ""; bubble.classList.add("typing"); bubble.classList.remove("streaming"); }
+        else if (ev === "tool") { addTool(liveSteps(msgs, bubble), d.text); const u = pageURL(d.text); if (u) $("#pageSlot", chat).innerHTML = pageLinkHTML(u); }
+        else if (ev === "title") $(".chat-head .title", chat).textContent = d.title;
+        else if (ev === "error") msgs.insertAdjacentHTML("beforeend", d.message === "stopped" ? msgHTML({ role: "system", content: "Stopped." }) : msgHTML({ role: "error", content: d.message }));
+        if (stick) msgs.scrollTop = msgs.scrollHeight;
+      });
+    } catch (err) {
+      msgs.insertAdjacentHTML("beforeend", msgHTML({ role: "error", content: err.message }));
+    }
+    setBusy(false);
+    if ($("#chat") !== chat) return;
+    const fresh = await refreshSession(p, session.id);
+    if ($("#chat") === chat) renderChat(p, fresh || session);
+  };
+  if (matchMedia("(min-width: 901px)").matches) input.focus();
+}
+
+function liveSteps(msgs, bubble) {
+  const prev = bubble.previousElementSibling;
+  if (prev && prev.classList.contains("steps")) return $(".steps-body", prev);
+  const el = htmlEl(`<details class="steps" open><summary>Working…</summary><div class="steps-body"></div></details>`);
+  msgs.insertBefore(el, bubble);
+  return $(".steps-body", el);
+}
+
+function stripMd(t) {
+  return t.replace(/\*\*|__|`/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim();
+}
+
+function quickReplies(content) {
+  const lines = content.trim().split("\n");
+  let end = lines.length - 1;
+  while (end >= 0 && !lines[end].trim()) end--;
+  const tail = [];
+  let i = end;
+  while (i >= 0 && /^\s*\d+[.)]\s+\S/.test(lines[i])) { tail.unshift(lines[i]); i--; }
+  if (tail.length >= 2 && tail.length <= 6) {
+    const lead = lines.slice(Math.max(0, i - 2), i + 1).join(" ");
+    if (/\?|pick|choose|which|option|want|prefer/i.test(lead)) {
+      return tail.map(l => {
+        const m = l.match(/^\s*(\d+)[.)]\s+(.*)$/);
+        const label = stripMd(m[2]);
+        return { n: m[1], label: label.length > 70 ? label.slice(0, 68) + "…" : label, say: `${m[1]}. ${label}` };
+      });
+    }
+  }
+  const last = stripMd(lines[end] || "");
+  if (/\?$/.test(last) && /^(should|do|shall|can|want|ok|okay|would|is|are|ready)\b|\b(go ahead|start|create|proceed|continue)\b/i.test(last)) {
+    return [{ label: "Yes, go ahead", say: "Yes, go ahead." }, { label: "No", say: "No." }];
+  }
+  return [];
+}
+
+function proposalHTML(m) {
+  let p;
+  try { p = JSON.parse(m.content); } catch { return ""; }
+  const pid = location.hash.match(/^#\/p\/(\d+)/)?.[1];
+  const open = p.cards.filter(c => !c.card_id).length;
+  return `<div class="proposal" data-mid="${m.id}">
+    <div class="prop-head">${svg(ICON.plusbox, 16)}<b>Proposed cards</b>${p.note ? `<span>${esc(p.note)}</span>` : ""}</div>
+    ${p.cards.map((c, i) => `<label class="prop-row ${c.card_id ? "made" : ""}">
+      ${c.card_id ? `<span class="made-mark">${svg(ICON.check, 14)}</span>` : `<input type="checkbox" data-i="${i}" checked>`}
+      <span class="prop-main"><span class="prop-title">${esc(c.title)}</span>${c.body ? `<small>${esc(stripMd(c.body).slice(0, 140))}</small>` : ""}</span>
+      <span class="tag kind-${c.kind}">${c.kind}</span>${c.priority !== "normal" ? `<span class="tag prio-${c.priority}">${c.priority}</span>` : ""}
+      ${c.agent ? `<span class="initials sm ${pc(c.agent)}" title="${esc(persona(c.agent).name)}">${INITIALS[c.agent]}</span>` : ""}
+      ${c.card_id ? `<a href="#/p/${pid}/board" class="made-link">#${c.card_id}</a>` : ""}
+    </label>`).join("")}
+    ${open ? `<div class="prop-acts"><button type="button" class="primary" data-create>Create ${open} card${open > 1 ? "s" : ""}</button><span class="muted small">Cards go to To do. Nothing starts until you press Run.</span></div>` : `<div class="prop-acts done"><span>All created.</span><a href="#/p/${pid}/board">Open board</a></div>`}
+  </div>`;
+}
+
+function bindProposals(msgs, p, session) {
+  $$(".proposal", msgs).forEach(box => {
+    const btn = $("[data-create]", box);
+    if (!btn) return;
+    const sync = () => { const n = $$("input[data-i]:checked", box).length; btn.disabled = !n; btn.textContent = n ? `Create ${n} card${n > 1 ? "s" : ""}` : "Pick a card"; };
+    box.onchange = sync;
+    btn.onclick = async () => {
+      const pick = $$("input[data-i]:checked", box).map(x => +x.dataset.i);
+      btn.disabled = true;
+      const r = await attempt(() => api("POST", `/api/sessions/${session.id}/proposals/${box.dataset.mid}`, { pick }));
+      if (!r) { btn.disabled = false; return; }
+      toast(`Created ${r.created.length} card${r.created.length > 1 ? "s" : ""}`, "ok");
+      box.outerHTML = proposalHTML({ id: box.dataset.mid, content: JSON.stringify(r.proposal) });
+      bindProposals(msgs, p, session);
+    };
+  });
+}
+
+async function pollUntilIdle(p, session) {
+  const t = setInterval(async () => {
+    if (!location.hash.endsWith(`/chat/${session.id}`)) return clearInterval(t);
+    const d = await api("GET", `/api/sessions/${session.id}/messages`).catch(() => null);
+    if (d && !d.running) { clearInterval(t); renderChat(p, (await refreshSession(p, session.id)) || session); }
+  }, 2000);
+}
+
+async function refreshSession(p, sid) {
+  loadRecent();
+  const sessions = await api("GET", `/api/projects/${p.id}/sessions`).catch(() => []);
+  const s = sessions.find(x => x.id === sid);
+  const a = $(`#sessionList a[href$="/chat/${sid}"]`);
+  if (s && a) {
+    $(".t", a).textContent = s.title;
+    a.dataset.title = s.title.toLowerCase();
+    $(".meta", a).outerHTML = sessMeta(s);
+  }
+  return s;
+}
+
+const htmlEl = h => { const d = document.createElement("div"); d.innerHTML = h; return d.firstElementChild; };
+
+function pageURL(text) {
+  const m = text.match(/ · (https?:\/\/\S+)$/);
+  if (!m) return null;
+  try {
+    const u = new URL(m[1]);
+    return /^https?:$/.test(u.protocol) ? u : null;
+  } catch { return null; }
+}
+
+const shortURL = u => (u.host.replace(/^www\./, "") + (u.pathname === "/" ? "" : u.pathname)).replace(/(.{48}).+/, "$1…");
+
+function lastPage(list) {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const u = list[i].role === "tool" && pageURL(list[i].content);
+    if (u) return u;
+  }
+  return null;
+}
+
+function pageLinkHTML(u) {
+  return `<a class="page-link" id="lastPage" href="${esc(u.href)}" target="_blank" rel="noopener noreferrer" title="Open ${esc(u.href)} in a new tab">${svg(ICON.globe, 14)}<span>${esc(shortURL(u))}</span>${svg(ICON.out, 13)}</a>`;
+}
+
+function chipHTML(text, n = 1) {
+  const chrome = text.startsWith("in Chrome");
+  const page = pageURL(text);
+  if (page) {
+    const label = text.slice(0, text.lastIndexOf(" · ")).replace(/^in Chrome: /, "");
+    return `<a class="chip chrome page" href="${esc(page.href)}" target="_blank" rel="noopener noreferrer" title="Open ${esc(page.href)} in a new tab" data-text="${esc(text)}" data-n="${n}">${svg(ICON.globe, 13)}<span>${esc(label)} · <u>${esc(shortURL(page))}</u></span>${svg(ICON.out, 12)}${n > 1 ? `<i class="times">×${n}</i>` : ""}</a>`;
+  }
+  const art = text.startsWith("artifact save");
+  const icon = chrome ? ICON.globe : art ? ICON.doc : /^board/.test(text) ? ICON.plusbox : /^(remember|recall|forget)/.test(text) ? ICON.brain : /^skill/.test(text) ? ICON.puzzle : ICON.lines;
+  const count = n > 1 ? `<i class="times">×${n}</i>` : "";
+  const pid = location.hash.match(/^#\/p\/(\d+)/)?.[1];
+  if (art && pid) return `<a class="chip art" href="#/p/${pid}/artifacts" title="${esc(text)}" data-text="${esc(text)}">${svg(icon, 13)}<span>${esc(text)}</span>${count}</a>`;
+  return `<span class="chip ${chrome ? "chrome" : ""}" title="${esc(text)}" data-text="${esc(text)}" data-n="${n}">${svg(icon, 13)}<span>${esc(text)}</span>${count}</span>`;
+}
+
+function chipsHTML(list) {
+  const runs = [];
+  for (const t of list) {
+    const last = runs[runs.length - 1];
+    if (last && last[0] === t) last[1]++; else runs.push([t, 1]);
+  }
+  return runs.map(([t, n]) => chipHTML(t, n)).join("");
+}
+
+function addTool(box, text) {
+  const tools = box.lastElementChild?.classList.contains("tools") ? box.lastElementChild : box.appendChild(htmlEl(`<div class="tools"></div>`));
+  const last = tools.lastElementChild;
+  if (last && last.dataset.text === text) { last.outerHTML = chipHTML(text, (+last.dataset.n || 1) + 1); return; }
+  tools.insertAdjacentHTML("beforeend", chipHTML(text));
+}
+
+function stepsHTML(group) {
+  const notes = group.filter(m => m.role === "note");
+  const tools = group.filter(m => m.role === "tool");
+  const body = [];
+  let pending = [];
+  const flush = () => { if (pending.length) body.push(`<div class="tools">${chipsHTML(pending)}</div>`); pending = []; };
+  for (const m of group) {
+    if (m.role === "tool") { pending.push(m.content); continue; }
+    flush();
+    body.push(`<div class="note">${md(m.content)}</div>`);
+  }
+  flush();
+  if (!notes.length) return body.join("");
+  const lastNote = stripMd(notes[notes.length - 1].content).slice(0, 90);
+  return `<details class="steps"><summary><span>${notes.length} step${notes.length > 1 ? "s" : ""} · ${tools.length} tool${tools.length === 1 ? "" : "s"}</span><em>${esc(lastNote)}</em></summary><div class="steps-body">${body.join("")}</div></details>`;
+}
+
+function renderMsgs(list) {
+  let out = "", group = [];
+  const flush = () => { if (group.length) out += stepsHTML(group); group = []; };
+  for (const m of list) {
+    if (m.role === "tool" && m.content.startsWith("board propose")) continue;
+    if (m.role === "tool" || m.role === "note") { group.push(m); continue; }
+    flush();
+    out += msgHTML(m);
+  }
+  flush();
+  return out;
+}
+
+const MAX_UPLOAD = 10 << 20;
+
+function attachTray(chat, session) {
+  const tray = $("#tray", chat), fileInput = $("#fileInput", chat);
+  let items = [];
+  const draw = () => {
+    tray.hidden = !items.length;
+    tray.innerHTML = items.map((x, i) => `<span class="att-chip ${x.state}" title="${esc(x.err || x.name)}">
+        ${x.preview ? `<img src="${x.preview}" alt="">` : svg(ICON.doc, 16)}
+        <span class="att-name">${esc(x.name)}</span><span class="att-size">${x.state === "up" ? "uploading…" : x.state === "err" ? "failed" : kb(x.size)}</span>
+        <button type="button" class="icon" data-rm="${i}" aria-label="Remove ${esc(x.name)}">${svg(ICON.x, 13)}</button></span>`).join("");
+    $$("[data-rm]", tray).forEach(b => b.onclick = () => { const [x] = items.splice(+b.dataset.rm, 1); if (x.preview) URL.revokeObjectURL(x.preview); draw(); });
+  };
+  const add = list => {
+    for (const f of list) {
+      if (items.length >= 6) { toast("Attach at most 6 files to one message"); break; }
+      if (f.size > MAX_UPLOAD) { toast(`${f.name} is larger than 10 MB`); continue; }
+      if (!f.size) continue;
+      const name = f.name && f.name !== "image.png" ? f.name : `screenshot-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}.${(f.type.split("/")[1] || "png").replace("jpeg", "jpg")}`;
+      const x = { name, size: f.size, state: "up", preview: /^image\/(png|jpeg|gif|webp)$/.test(f.type) ? URL.createObjectURL(f) : "" };
+      items.push(x);
+      fetch(`/api/sessions/${session.id}/attachments?name=${encodeURIComponent(name)}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f })
+        .then(async r => { if (!r.ok) throw new Error((await r.text()).trim() || r.statusText); return r.json(); })
+        .then(a => { Object.assign(x, a, { state: "ok" }); draw(); }, err => { x.state = "err"; x.err = err.message; toast(`${name}: ${err.message}`); draw(); });
+    }
+    draw();
+  };
+  $("#attachBtn", chat).onclick = () => fileInput.click();
+  fileInput.onchange = () => { add([...fileInput.files]); fileInput.value = ""; };
+  $("#input", chat).addEventListener("paste", e => {
+    const files = [...(e.clipboardData?.files || [])];
+    if (files.length) { e.preventDefault(); add(files); }
+  });
+  const zone = $("#composer", chat);
+  zone.ondragover = e => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); zone.classList.add("drop"); } };
+  zone.ondragleave = () => zone.classList.remove("drop");
+  zone.ondrop = e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); zone.classList.remove("drop"); add([...e.dataTransfer.files]); };
+  return {
+    uploading: () => items.some(x => x.state === "up"),
+    ready: () => items.filter(x => x.state === "ok").map(x => ({ id: x.id, name: x.name, mime: x.mime, size: x.size, preview: x.preview })),
+    clear: () => { items = []; draw(); },
+  };
+}
+
+function attachmentsHTML(list) {
+  if (!list || !list.length) return "";
+  return `<div class="atts">${list.map(a => {
+    const src = a.preview || `/api/attachments/${a.id}`;
+    return /^image\/(png|jpeg|gif|webp)$/.test(a.mime)
+      ? `<a class="att-img" href="/api/attachments/${a.id}" target="_blank" rel="noopener" title="${esc(a.name)}"><img src="${src}" alt="${esc(a.name)}" loading="lazy"></a>`
+      : `<a class="att-file" href="/api/attachments/${a.id}" download="${esc(a.name)}" title="Download ${esc(a.name)}">${svg(ICON.doc, 15)}<span>${esc(a.name)}</span><small>${kb(a.size)}</small></a>`;
+  }).join("")}</div>`;
+}
+
+function msgHTML(m) {
+  if (m.role === "tool") return `<div class="tools">${chipHTML(m.content)}</div>`;
+  if (m.role === "note") return `<div class="note">${md(m.content)}</div>`;
+  if (m.role === "proposal") return proposalHTML(m);
+  if (m.role === "error") return `<div class="msg error" role="alert">${esc(m.content)}</div>`;
+  if (m.role === "system") return `<div class="msg system">${esc(m.content)}</div>`;
+  if (m.role === "user") return `<div class="msg user">${m.content ? `<div class="body">${esc(m.content).replace(/\n/g, "<br>")}</div>` : ""}${attachmentsHTML(m.attachments)}</div>`;
+  return `<div class="msg assistant"><div class="body">${md(m.content)}</div><button type="button" class="icon copy" title="Copy" aria-label="Copy message" data-copy="${esc(m.content)}">${svg(ICON.copy, 15)}</button></div>`;
+}
+
+async function stream(url, body, on) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error((await r.text()).trim());
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf("\n\n")) >= 0) {
+      const block = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      let ev = "message", data = "";
+      for (const line of block.split("\n")) {
+        if (line.startsWith("event: ")) ev = line.slice(7);
+        else if (line.startsWith("data: ")) data += line.slice(6);
+      }
+      if (data) on(ev, JSON.parse(data));
+    }
+  }
+}
+
+const COLNAME = { todo: "To do", doing: "Doing", qa: "QA", done: "Done" };
+
+function cardHTML(p, c) {
+  return `<div class="card${c.running ? " is-running " + pc(c.agent) : ""}" role="listitem" draggable="true" tabindex="0" data-id="${c.id}" aria-label="Card #${c.id}: ${esc(c.title)}, ${c.kind}, ${c.priority} priority${c.running ? ", agent running" : ""}. Press Enter to open.">
+    <div class="card-top"><span class="tag kind-${c.kind}">${c.kind}</span>${c.priority !== "normal" ? `<span class="tag prio-${c.priority}">${c.priority}</span>` : ""}</div>
+    <div class="card-title">${esc(c.title)}</div>
+    ${c.body ? `<div class="card-body">${esc(c.body.slice(0, 240))}</div>` : ""}
+    <div class="card-foot"><span>#${c.id}</span><span class="grow"></span>${runBadge(p, c)}</div>
+  </div>`;
+}
+
+async function boardView(p, pane, openId) {
+  const cards = await api("GET", `/api/projects/${p.id}/cards`);
+  if (openId) {
+    history.replaceState(null, "", `#/p/${p.id}/board`);
+    const c = cards.find(x => x.id === openId);
+    if (c) setTimeout(() => cardModal(p, c));
+    else toast("That card no longer exists");
+  }
+  const f = state.boardFilter;
+  const shown = cards.filter(c => f === "all" || c.kind === "bug");
+  pane.innerHTML = `<div class="board-tools">
+      <div class="seg" role="group" aria-label="Filter cards"><button type="button" data-filter="all" aria-pressed="${f === "all"}">All kinds</button><button type="button" data-filter="bug" aria-pressed="${f === "bug"}">Bugs only</button></div>
+      <span class="grow"></span><button type="button" class="primary" id="newCard">New card</button>
+    </div>
+    <div class="board-wrap"><div class="board">${state.meta.columns.map(col => {
+      const cs = shown.filter(c => c.column === col);
+      return `<section class="col" data-col="${col}" aria-labelledby="col-${col}">
+        <div class="col-head"><b id="col-${col}">${COLNAME[col] || col}</b><span class="count" aria-label="${cs.length} cards">${cs.length}</span>${col === "qa" && cs.length ? `<span class="needs">needs you</span>` : ""}<button type="button" data-add="${col}" title="Add card" aria-label="Add card to ${COLNAME[col] || col}">+</button></div>
+        <div class="cards" role="list" aria-labelledby="col-${col}">${cs.map(c => cardHTML(p, c)).join("") || `<div class="empty-drop">${col === "done" ? "Drag finished cards here" : "Nothing here"}</div>`}</div>
+      </section>`;
+    }).join("")}</div></div>`;
+  $$("[data-filter]", pane).forEach(b => b.onclick = () => { state.boardFilter = b.dataset.filter; boardView(p, pane); });
+  $("#newCard").onclick = () => cardModal(p, { column: "todo", kind: state.boardFilter === "bug" ? "bug" : "task", priority: "normal" });
+  $$("[data-add]", pane).forEach(b => b.onclick = () => cardModal(p, { column: b.dataset.add, kind: "task", priority: "normal" }));
+  $$("[data-run]", pane).forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const c = cards.find(x => x.id == b.dataset.run);
+    startRun(p, c, b.dataset.agent || suggestAgent(c));
+  });
+  $$(".split details", pane).forEach(d => d.ontoggle = () => {
+    if (d.open) $$(".split details[open]", pane).forEach(o => o !== d && (o.open = false));
+  });
+  $$(".card", pane).forEach(el => {
+    el.onclick = e => { if (e.target.closest(".split, .running, a")) return; cardModal(p, cards.find(c => c.id == el.dataset.id)); };
+    el.onkeydown = e => { if ((e.key === "Enter" || e.key === " ") && e.target === el) { e.preventDefault(); cardModal(p, cards.find(c => c.id == el.dataset.id)); } };
+    el.ondragstart = e => { e.dataTransfer.setData("text/plain", el.dataset.id); el.classList.add("dragging"); };
+    el.ondragend = () => el.classList.remove("dragging");
+  });
+  $$(".col", pane).forEach(col => {
+    const zone = $(".cards", col);
+    col.ondragover = e => {
+      e.preventDefault();
+      col.classList.add("over");
+      const drag = $(".dragging", pane);
+      if (!drag) return;
+      $(".empty-drop", zone)?.remove();
+      const after = [...zone.querySelectorAll(".card:not(.dragging)")].find(c => e.clientY < c.getBoundingClientRect().top + c.offsetHeight / 2);
+      after ? zone.insertBefore(drag, after) : zone.appendChild(drag);
+    };
+    col.ondragleave = e => { if (!col.contains(e.relatedTarget)) col.classList.remove("over"); };
+    col.ondrop = async e => {
+      e.preventDefault();
+      col.classList.remove("over");
+      const id = e.dataTransfer.getData("text/plain");
+      const position = [...zone.querySelectorAll(".card")].findIndex(c => c.dataset.id === id);
+      try { await api("POST", `/api/cards/${id}/move`, { column: col.dataset.col, position }); } catch (err) { toast(err.message); }
+      boardView(p, pane);
+    };
+  });
+}
+
+function suggestAgent(c) {
+  return c.kind === "bug" || c.column === "qa" ? "qa" : c.kind === "story" ? "pm" : "helper";
+}
+
+function runBadge(p, c) {
+  const thread = c.session_id ? `#/p/${p.id}/chat/${c.session_id}` : "";
+  if (c.running) {
+    const per = persona(c.agent);
+    return `<a class="running ${pc(c.agent)}" href="${thread}"><span class="live-dot"></span>${esc(per.name)} working${p.chrome ? " · in Chrome" : ""}</a>`;
+  }
+  const open = thread ? `<a class="icon-link" href="${thread}" title="Open the agent's last thread" aria-label="Open the agent's last thread">${svg(ICON.chat, 15)}</a>` : "";
+  if (c.column === "done") return open;
+  const sug = suggestAgent(c);
+  const agents = state.meta.personas.filter(x => x.key !== "lead");
+  return open + `<div class="split"><button type="button" data-run="${c.id}" title="Run with ${esc(persona(sug).name)}" aria-label="Run card #${c.id} with ${esc(persona(sug).name)}">${svg(ICON.play, 11, 0, "currentColor")}Run</button>
+    <details><summary aria-label="Choose agent for card #${c.id}"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 8l7 8 7-8z"/></svg></summary>
+      <div class="menu" role="menu"><div class="menu-label">Run #${c.id} with</div>
+        ${agents.map(x => `<button type="button" role="menuitemradio" class="${pc(x.key)}" aria-checked="${x.key === sug}" data-run="${c.id}" data-agent="${x.key}">${initials(x.key)}${esc(x.name)}${x.key === sug ? '<span class="sug">suggested</span>' : ""}</button>`).join("")}
+        ${p.chrome ? `<div class="menu-label chrome">Chrome is on for this project</div>` : ""}
+      </div></details></div>`;
+}
+
+async function startRun(p, c, agent) {
+  try {
+    await api("POST", `/api/cards/${c.id}/run`, { agent });
+    toast(`${persona(agent).name} started on #${c.id}`, "ok");
+  } catch (err) { toast(err.message); }
+  if ($("#pane")) boardView(p, $("#pane"));
+}
+
+function cardModal(p, c) {
+  const isNew = !c.id;
+  const onBoard = () => location.hash.startsWith(`#/p/${p.id}/board`);
+  const refresh = () => { if (onBoard()) boardView(p, $("#pane")); else route(); };
+  const review = !isNew && c.column === "qa";
+  const who = c.agent ? persona(c.agent).name : "";
+  const reviewHTML = !review ? "" : `<section class="review">
+      <div class="review-head"><span class="pill review-pill">Waiting for your review</span>${c.agent ? `<span class="review-who">${initials(c.agent)}<span>${esc(who)} finished this</span></span>` : `<span class="muted small">No agent ran this card. It was moved here by hand.</span>`}</div>
+      ${c.session_id ? `<div class="review-result body" id="reviewResult"><p class="muted">Loading the result…</p></div>
+      <a class="btn-link review-thread" href="#/p/${p.id}/chat/${c.session_id}">Open full thread</a>` : ""}
+      <div class="review-acts" id="reviewActs">
+        <button type="button" id="sendBack">Send back…</button>
+        <button type="button" class="primary" id="approve">${svg(ICON.check, 15)}Approve, move to Done</button>
+      </div>
+      <div class="back-box" id="backBox" hidden>
+        <label>What needs fixing?<textarea id="backNote" rows="3" placeholder="For example: TC-02 should also check the lockout after 5 wrong tries"></textarea></label>
+        <p class="muted small">${c.session_id ? `${esc(who)} picks this up in the same thread, then moves the card back here for another review.` : "The note is added to the card, and the card goes back to To do."}</p>
+        <div class="review-acts"><button type="button" id="backCancel">Cancel</button><button type="button" class="primary" id="backSend">Send back</button></div>
+      </div>
+    </section>`;
+  modal(`<form class="form" id="cardForm">
+      <h3>${isNew ? "New card" : "Card #" + c.id}${isNew && !onBoard() ? ` <span class="muted small">in ${esc(p.name)}</span>` : review ? ` <span class="review-title">${esc(c.title)}</span>` : ""}</h3>
+      ${reviewHTML}${review ? `<details class="edit-more"><summary>Edit card</summary><div class="edit-body">` : ""}
+      <label>Title<input name="title" required value="${esc(c.title)}"></label>
+      <div class="row2">
+        <label>Kind<select name="kind">${(state.meta.kinds || ["task", "story", "bug"]).map(k => `<option ${c.kind === k ? "selected" : ""}>${k}</option>`).join("")}</select></label>
+        <label>Priority<select name="priority">${(state.meta.priorities || ["low", "normal", "high", "urgent"]).map(k => `<option ${c.priority === k ? "selected" : ""}>${k}</option>`).join("")}</select></label>
+      </div>
+      <label>Details <span class="muted">(markdown)</span><textarea name="body" rows="9">${esc(c.body)}</textarea></label>
+      ${isNew ? "" : `<section class="card-runs" id="cardRuns" hidden></section>`}
+      <div class="actions">
+        ${isNew ? "" : `<button type="button" class="danger" id="delCard">Delete</button>`}
+        ${!isNew && c.session_id ? `<a class="btn-link" href="#/p/${p.id}/chat/${c.session_id}">Open agent thread</a>` : ""}
+        <span class="grow"></span>
+        <button type="button" data-close>Cancel</button>
+        <button class="primary">${isNew ? "Add card" : "Save"}</button>
+      </div>${review ? "</div></details>" : ""}
+    </form>`, (el, close) => {
+    if (review) mountReview(el, close, p, c, refresh);
+    else $("[name=title]", el).focus();
+    if (!isNew) { loadCardRuns($("#cardRuns", el), p, c); markSeen("cards", c.id); }
+    $("#cardForm", el).onsubmit = async e => {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(e.target));
+      try {
+        if (isNew) await api("POST", `/api/projects/${p.id}/cards`, { ...f, column: c.column });
+        else await api("PUT", `/api/cards/${c.id}`, f);
+        close();
+        if (onBoard()) boardView(p, $("#pane"));
+        else { toast(isNew ? `Added to ${p.name}` : "Saved", "ok"); if (location.hash.startsWith("#/floor")) route(); }
+      } catch (err) { toast(err.message); }
+    };
+    const del = $("#delCard", el);
+    if (del) del.onclick = async () => {
+      if (!(await askConfirm({ title: `Delete card #${c.id}?`, body: c.title, ok: "Delete", danger: true }))) { cardModal(p, c); return; }
+      if (!(await attempt(() => api("DELETE", `/api/cards/${c.id}`)))) return;
+      if (onBoard()) boardView(p, $("#pane")); else route();
+    };
+  }, { cls: review ? "wide" : "" });
+}
+
+const RUN_STATUS = { running: "Working", ok: "Finished", error: "Failed", stopped: "Stopped" };
+
+function runRowHTML(p, r) {
+  const secs = r.ended_at ? Math.max(0, Math.round((new Date(r.ended_at) - new Date(r.started_at)) / 1000)) : Math.round((Date.now() - new Date(r.started_at)) / 1000);
+  const when = new Date(r.started_at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const cost = r.status === "running" ? "" : `<span class="run-cost" title="${esc(usageTitle(r))}">${usd(r.cost_usd)}</span>`;
+  const open = r.session_id ? `<a class="icon-link" href="#/p/${p.id}/chat/${r.session_id}" title="Open this run's thread" aria-label="Open this run's thread">${svg(ICON.chat, 15)}</a>` : "";
+  return `<li class="run-row">
+      ${initials(r.agent)}
+      <span class="run-main"><b>${esc(persona(r.agent).name)}</b><span class="muted small" title="${esc(r.started_at)}">${esc(when)} · ${dur(secs)}</span></span>
+      <span class="run-status ${esc(r.status)}"${r.error ? ` title="${esc(r.error)}"` : ""}>${RUN_STATUS[r.status] || esc(r.status)}</span>
+      ${cost}${open}
+    </li>
+    ${r.error && r.status === "error" ? `<li class="run-err">${esc(r.error)}</li>` : ""}`;
+}
+
+async function loadCardRuns(box, p, c) {
+  let d;
+  try { d = await api("GET", `/api/cards/${c.id}/runs`); } catch { return; }
+  if (!box.isConnected || !d.runs.length) return;
+  const u = d.usage;
+  box.innerHTML = `<div class="card-runs-head"><h4>Runs</h4><span class="muted small" title="${esc(usageTitle(u))}">${u.runs} run${u.runs > 1 ? "s" : ""} · ${usd(u.cost_usd)}</span></div>
+    <ul class="run-list">${d.runs.map(r => runRowHTML(p, r)).join("")}</ul>`;
+  box.hidden = false;
+  if (d.runs.some(r => r.status === "running")) setTimeout(() => { if (box.isConnected) loadCardRuns(box, p, c); }, 2000);
+}
+
+function mountReview(el, close, p, c, refresh) {
+  const box = $("#backBox", el), acts = $("#reviewActs", el), note = $("#backNote", el);
+  $("#approve", el).focus();
+  if (c.session_id) api("GET", `/api/sessions/${c.session_id}/messages`).then(d => {
+    const last = d.messages.filter(m => m.role === "assistant").pop();
+    $("#reviewResult", el).innerHTML = last ? md(last.content) : `<p class="muted">The agent left no summary. Open the thread to see what it did.</p>`;
+  }).catch(() => { $("#reviewResult", el).innerHTML = `<p class="muted">Couldn't load the result.</p>`; });
+  $("#sendBack", el).onclick = () => { box.hidden = false; acts.hidden = true; note.focus(); };
+  $("#backCancel", el).onclick = () => { box.hidden = true; acts.hidden = false; };
+  const send = async (body, btn, msg) => {
+    btn.disabled = true;
+    const r = await attempt(() => api("POST", `/api/cards/${c.id}/review`, body));
+    btn.disabled = false;
+    if (!r) return;
+    close();
+    toast(msg, "ok");
+    refresh();
+  };
+  $("#approve", el).onclick = e => send({ action: "approve" }, e.currentTarget, `#${c.id} approved, moved to Done`);
+  $("#backSend", el).onclick = e => {
+    if (!note.value.trim()) { note.focus(); toast("Say what needs fixing"); return; }
+    send({ action: "back", note: note.value }, e.currentTarget, c.session_id ? `Sent back to ${persona(c.agent).name}` : "Sent back to To do");
+  };
+}
+
+function dressDoc(scroll) {
+  const doc = $(".art-doc", scroll), toc = $(".art-toc", scroll);
+  const first = doc.firstElementChild;
+  if (first && first.tagName === "H2") first.classList.add("doc-title");
+  const meta = [];
+  for (let el = first?.classList.contains("doc-title") ? first.nextElementSibling : first; el && el.tagName === "P" && meta.length < 3; el = el.nextElementSibling) meta.push(el);
+  const rows = meta.flatMap(p => p.innerHTML.split(/<br\s*\/?>/i)).map(s => s.trim()).filter(Boolean);
+  if (rows.length && rows.every(r => /^<strong>[^<]{1,40}:<\/strong>/.test(r))) {
+    const box = document.createElement("dl");
+    box.className = "doc-meta";
+    box.innerHTML = rows.map(r => { const m = r.match(/^<strong>([^<]+):<\/strong>\s*([\s\S]*)$/); return `<div><dt>${m[1]}</dt><dd>${m[2]}</dd></div>`; }).join("");
+    meta[0].before(box);
+    meta.forEach(p => p.remove());
+    if (box.nextElementSibling?.tagName === "HR") box.nextElementSibling.remove();
+  }
+  $$("table", doc).forEach(t => { const w = document.createElement("div"); w.className = "table-wrap"; t.before(w); w.appendChild(t); });
+  const heads = $$("h3, h4", doc);
+  heads.forEach((h, i) => { h.id = "sec-" + i; });
+  if (heads.length < 3) return;
+  toc.hidden = false;
+  toc.innerHTML = `<p>On this page</p>` + heads.map(h => `<button type="button" class="lvl-${h.tagName.toLowerCase()}" data-to="${h.id}">${esc(h.textContent)}</button>`).join("");
+  $$("[data-to]", toc).forEach(b => b.onclick = () => document.getElementById(b.dataset.to).scrollIntoView({ behavior: "smooth", block: "start" }));
+  const mark = () => {
+    const top = scroll.getBoundingClientRect().top + 24;
+    let cur = heads[0];
+    for (const h of heads) if (h.getBoundingClientRect().top <= top) cur = h;
+    $$("[data-to]", toc).forEach(b => b.classList.toggle("on", b.dataset.to === cur.id));
+  };
+  scroll.addEventListener("scroll", mark, { passive: true });
+  mark();
+}
+
+function kb(n) {
+  if (n >= 1 << 20) return (n / (1 << 20)).toFixed(1) + " MB";
+  return n < 1024 ? n + " B" : (n / 1024).toFixed(n < 10240 ? 1 : 0) + " KB";
+}
+
+async function artifactsView(p, pane, aid) {
+  const list = await api("GET", `/api/projects/${p.id}/artifacts`);
+  state.artSig = JSON.stringify(list.map(x => [x.id, x.title, x.updated_at]));
+  if (!aid && list.length) { location.replace(`#/p/${p.id}/artifacts/${list[0].id}`); return; }
+  pane.innerHTML = `<div class="skills arts">
+    <div class="skill-list">${list.map(x => `<a href="#/p/${p.id}/artifacts/${x.id}" class="${x.id === aid ? "on" : ""}"><b>${esc(x.title)}</b><span><i class="tag kind-${x.kind}">${x.kind}</i> ${ago(x.updated_at)} · ${kb(x.size)}</span></a>`).join("")
+      || `<div class="empty small"><p>Nothing saved yet.</p></div>`}</div>
+    <div class="art-view" id="artView"><div class="empty"><div class="empty-icon">${svg(ICON.doc, 26)}</div><h3>No artifacts yet</h3><p>Ask an agent for a report, test plan, release note or a small HTML tool. It saves the result here so you can open, download and share it.</p><a href="#/p/${p.id}/chat">Go to chat</a></div></div>
+  </div>`;
+  if (!aid) return;
+  let x;
+  try { x = await api("GET", `/api/artifacts/${aid}`); } catch (err) { location.replace(`#/p/${p.id}/artifacts`); return; }
+  if (x.project_id !== p.id) { location.replace(`#/p/${p.id}/artifacts`); return; }
+  const raw = `/api/artifacts/${x.id}/raw`;
+  const view = $("#artView");
+  view.innerHTML = `<div class="art-head">
+      <div class="who"><b class="title">${esc(x.title)}</b><span class="sub"><i class="tag kind-${x.kind}">${x.kind}</i> updated ${ago(x.updated_at)} · ${kb(x.size)}</span></div>
+      <div class="right">
+        ${x.kind === "markdown" ? `<button type="button" id="artCopy">${svg(ICON.copy, 15)}Copy</button>` : `<a class="btn" href="${raw}" target="_blank" rel="noopener">${svg(ICON.open, 15)}Open</a>`}
+        <a class="btn" href="${raw}?download" download>${svg(ICON.download, 15)}Download</a>
+        <button type="button" id="artRename">Rename</button>
+        <button type="button" class="icon danger" id="artDel" title="Delete artifact" aria-label="Delete artifact">${svg(ICON.x, 15)}</button>
+      </div></div>
+    ${x.kind === "markdown" ? `<div class="art-scroll"><article class="art-doc body">${md(x.content)}</article><nav class="art-toc" aria-label="On this page" hidden></nav></div>` : `<iframe class="art-frame" title="${esc(x.title)}" sandbox="allow-scripts allow-popups allow-modals allow-forms allow-downloads" referrerpolicy="no-referrer" src="${raw}"></iframe>`}`;
+  if (x.kind === "markdown") dressDoc($(".art-scroll", view));
+  const copy = $("#artCopy");
+  if (copy) copy.onclick = () => navigator.clipboard.writeText(x.content).then(() => toast("Copied", "ok"), () => toast("Copy failed"));
+  $("#artRename").onclick = async () => {
+    const t = await askText({ title: "Rename artifact", label: "Title", value: x.title });
+    if (t && (await attempt(() => api("PATCH", `/api/artifacts/${x.id}`, { title: t })))) artifactsView(p, pane, x.id);
+  };
+  $("#artDel").onclick = async () => {
+    if (!(await askConfirm({ title: `Delete “${x.title}”?`, body: "The artifact is removed for good.", ok: "Delete", danger: true }))) return;
+    if (!(await attempt(() => api("DELETE", `/api/artifacts/${x.id}`)))) return;
+    toast("Artifact deleted", "ok");
+    location.hash = `#/p/${p.id}/artifacts`;
+  };
+}
+
+async function memoryView(p, pane, q = "") {
+  const mems = await api("GET", `/api/projects/${p.id}/memories?q=${encodeURIComponent(q)}`);
+  pane.innerHTML = `<div class="mem-wrap">
+    <p class="muted">Agents read these at the start of every chat and save new ones with <code>remember</code>. <b>Global</b> memories are shared by every project.</p>
+    <form class="mem-add" id="memForm">
+      <textarea name="content" rows="2" aria-label="New memory" placeholder="Something every agent should know, e.g. “Staging is https://staging.example.com, test account qa1 / see 1Password”" required></textarea>
+      <div class="row"><input name="tags" aria-label="Tags" placeholder="tags (optional)"><label class="check"><input type="checkbox" name="global"><span>Global</span></label><button class="primary">Remember</button></div>
+    </form>
+    <label class="search-box">${svg(ICON.search, 16)}<span class="sr-only">Search memory</span><input id="memSearch" type="search" placeholder="Search memory" value="${esc(q)}"></label>
+    <div class="mems">${mems.map(m => `<div class="mem">
+        <span class="scope ${m.project_id ? "" : "global"}">${m.project_id ? "project" : "global"}</span>
+        <div class="mem-text">${md(m.content)}${m.tags ? `<div class="tags">${m.tags.split(",").map(t => `<span>${esc(t.trim())}</span>`).join("")}</div>` : ""}</div>
+        <span class="info">#${m.id} · ${ago(m.created_at)}</span>
+        <button type="button" class="icon del" data-del="${m.id}" title="Forget" aria-label="Forget memory #${m.id}">${svg(ICON.x, 14)}</button>
+      </div>`).join("") || (q ? `<div class="empty small"><p>Nothing matches “${esc(q)}”.</p></div>` : `<div class="empty"><div class="empty-icon">${svg(ICON.brain, 26)}</div><h3>No memories yet</h3><p>Add facts every agent should know, like test accounts, staging URLs or how the team writes bugs. Agents save their own too.</p></div>`)}</div>
+  </div>`;
+  $("#memForm").onsubmit = async e => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    if (!(await attempt(() => api("POST", `/api/projects/${p.id}/memories`, { content: f.get("content"), tags: f.get("tags"), global: !!f.get("global") })))) return;
+    toast("Remembered", "ok");
+    memoryView(p, pane);
+  };
+  let t;
+  const s = $("#memSearch");
+  s.oninput = () => { clearTimeout(t); t = setTimeout(() => memoryView(p, pane, s.value).then(() => { const n = $("#memSearch"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 250); };
+  $$("[data-del]", pane).forEach(b => b.onclick = async () => {
+    if (!(await askConfirm({ title: "Forget this memory?", body: "Agents will stop seeing it in new chats.", ok: "Forget", danger: true }))) return;
+    if (!(await attempt(() => api("DELETE", `/api/memories/${b.dataset.del}`)))) return;
+    memoryView(p, pane, q);
+  });
+}
+
+function projectForm(p) {
+  const perms = { default: "Ask first (tools that need approval are skipped)", acceptEdits: "Accept file edits (recommended)", plan: "Plan only, no changes", bypassPermissions: "Allow everything (careful)" };
+  const models = state.meta.models || [{ value: "", label: "Claude Code default" }];
+  const known = models.some(m => m.value === (p.model || ""));
+  return `<section class="section"><h4>Project</h4>
+      <div class="row-name"><label class="emoji-field">Emoji<input name="emoji" maxlength="4" value="${esc(p.emoji || "📁")}"></label>
+      <label class="grow">Name<input name="name" required value="${esc(p.name)}"></label></div>
+      <label>Model
+        <select name="model_pick">${models.map(m => `<option value="${esc(m.value)}" ${known && m.value === (p.model || "") ? "selected" : ""}>${esc(m.label)}</option>`).join("")}<option value="__custom" ${known ? "" : "selected"}>Custom model id…</option></select>
+      </label>
+      <input name="model_custom" aria-label="Custom model id" placeholder="claude-sonnet-5-5" value="${known ? "" : esc(p.model)}" ${known ? "hidden" : ""}>
+      <div class="field"><span class="field-label">Folder <span class="muted">Where agents read and write files. Leave empty for a private workspace.</span></span>
+        <div class="folder-row"><input name="dir" aria-label="Folder" placeholder="~/Documents/my-project" value="${esc(p.dir)}"><button type="button" class="browse">${svg(ICON.folder, 16)}Browse</button></div>
+        <div class="picker" hidden></div>
+      </div>
+    </section>
+    <section class="section"><h4>Agents</h4>
+      <label>Agent permissions<select name="permission_mode">${Object.entries(perms).map(([k, v]) => `<option value="${k}" ${(p.permission_mode || "acceptEdits") === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      <label class="switch-row"><span><b>Use Chrome</b><small>Agents can open and test web pages in your Chrome with Claude in Chrome. Needs the Claude in Chrome extension.</small></span>
+        <span class="switch"><input type="checkbox" role="switch" name="chrome" aria-label="Use Chrome" ${p.chrome ? "checked" : ""}><span class="slider"></span></span></label>
+    </section>
+    <section class="section"><h4>Import skills</h4>
+      <div class="scope-seg" role="radiogroup" aria-label="Add skills to">
+        <label><input type="radio" name="skill_scope" value="project" checked><span><b>This project only</b><small>Only this project's agents see them</small></span></label>
+        <label><input type="radio" name="skill_scope" value="all"><span><b>All projects</b><small>Shared by every agent</small></span></label>
+      </div>
+      <div class="skill-pick"></div>
+    </section>`;
+}
+
+function mountProjectForm(form, pid) {
+  const pick = $("[name=model_pick]", form), custom = $("[name=model_custom]", form);
+  pick.onchange = () => { custom.hidden = pick.value !== "__custom"; if (!custom.hidden) custom.focus(); };
+  const dir = $("[name=dir]", form);
+  const box = $(".skill-pick", form);
+  const refresh = () => skillPicker(box, dir.value, pid ? pickScopeApi(form, pid) : "/api/skills");
+  folderPicker($(".browse", form), $(".picker", form), dir, refresh);
+  let t;
+  dir.addEventListener("input", () => { clearTimeout(t); t = setTimeout(refresh, 400); });
+  $$("[name=skill_scope]", form).forEach(r => r.addEventListener("change", refresh));
+  refresh();
+}
+
+function folderPicker(btn, box, input, onPick) {
+  const load = async path => {
+    let d;
+    try { d = await api("GET", "/api/fs?path=" + encodeURIComponent(path || "")); } catch (err) { if (path) return load(""); box.innerHTML = `<p class="muted small">${esc(err.message)}</p>`; return; }
+    box.innerHTML = `<div class="picker-head">
+        <button type="button" class="icon" data-go="${esc(d.parent)}" ${d.parent ? "" : "disabled"} title="Up one folder" aria-label="Up one folder">${svg(ICON.up, 16)}</button>
+        <button type="button" class="icon" data-go="${esc(d.home)}" title="Home folder" aria-label="Home folder">${svg(ICON.home, 16)}</button>
+        <code class="grow" title="${esc(d.path)}">${esc(d.display)}</code>
+        <button type="button" class="primary" data-use>Use this folder</button>
+      </div>
+      <div class="picker-list" role="listbox" aria-label="Folders">${d.dirs.map(x => `<button type="button" role="option" data-go="${esc(x.path)}">${svg(ICON.folder, 16)}<span>${esc(x.name)}</span></button>`).join("") || `<p class="muted small">No folders inside.</p>`}</div>`;
+    $$("[data-go]", box).forEach(b => b.onclick = () => load(b.dataset.go));
+    $("[data-use]", box).onclick = () => { input.value = d.display; box.hidden = true; btn.setAttribute("aria-expanded", "false"); onPick && onPick(); };
+  };
+  btn.setAttribute("aria-expanded", "false");
+  btn.onclick = () => {
+    box.hidden = !box.hidden;
+    btn.setAttribute("aria-expanded", String(!box.hidden));
+    if (!box.hidden) load(input.value.trim());
+  };
+}
+
+const GLOBAL_SKILLS = { api: "/api/skills", hash: "#/skills", dir: "" };
+const projectScope = p => ({ api: `/api/projects/${p.id}/skills`, hash: `#/p/${p.id}/skills`, dir: p.dir || "", project: p });
+const tilde = path => state.meta.home && path.startsWith(state.meta.home) ? "~" + path.slice(state.meta.home.length) : path;
+
+async function skillPicker(box, dir, base = "/api/skills") {
+  const src = box.dataset.src || "";
+  let d;
+  try { d = await api("GET", `${base}/importable?dir=${encodeURIComponent((dir || "").trim())}&src=${encodeURIComponent(src)}`); } catch (err) { box.innerHTML = `<p class="muted small">${esc(err.message)}</p>`; return; }
+  const keep = new Set($$("input[data-path]:checked", box).map(x => x.dataset.path));
+  const other = `<div class="pick-other"><button type="button" data-other>${svg(ICON.folder, 15)}Other folder…</button>${src ? `<code>${esc(tilde(src))}</code><button type="button" class="icon" data-clear-src title="Remove folder" aria-label="Remove chosen folder">${svg(ICON.x, 13)}</button>` : `<span class="muted small">A plugin folder, a skills folder or one skill</span>`}</div><div class="picker" hidden></div><input type="hidden" data-src-input>`;
+  const groups = d.sources.map(sr => {
+    const list = d.skills.filter(x => x.source === sr.path);
+    if (!list.length) return "";
+    return `<div class="pick-group"><div class="pick-src">${esc(sr.label)} <code>${esc(tilde(sr.path))}</code></div>
+      ${list.map(x => `<label class="pick" data-q="${esc((x.name + " " + x.description).toLowerCase())}">
+        <input type="checkbox" data-path="${esc(x.path)}" ${keep.has(x.path) ? "checked" : ""}>
+        <span><b>${esc(x.name)}</b>${x.installed ? `<em>added · tick to update</em>` : ""}<small>${esc(x.description)}</small></span></label>`).join("")}</div>`;
+  }).join("");
+  box.innerHTML = (d.skills.length > 8 ? `<label class="search-box">${svg(ICON.search, 16)}<span class="sr-only">Filter skills</span><input type="search" data-filter placeholder="Filter ${d.skills.length} skills"></label>` : "")
+    + (groups || `<p class="muted small">No skills found in ${d.sources.map(x => `<code>${esc(tilde(x.path))}</code>`).join(", ")}.</p>`)
+    + other
+    + (d.skills.length ? `<div class="pick-tools"><button type="button" data-all>Select all new</button><button type="button" data-none>Clear</button><span class="muted small" data-count></span></div>` : "");
+  const count = () => { const c = $("[data-count]", box); if (c) { const n = $$("input[data-path]:checked", box).length; c.textContent = n ? `${n} selected` : ""; } };
+  box.onchange = count;
+  const filter = $("[data-filter]", box);
+  if (filter) {
+    filter.onkeydown = e => { if (e.key === "Enter") e.preventDefault(); };
+    filter.oninput = () => {
+      const q = filter.value.trim().toLowerCase();
+      $$(".pick", box).forEach(l => { l.hidden = q && !l.dataset.q.includes(q); });
+      $$(".pick-group", box).forEach(g => { g.hidden = !$$(".pick", g).some(l => !l.hidden); });
+    };
+  }
+  const srcInput = $("[data-src-input]", box);
+  srcInput.value = src;
+  folderPicker($("[data-other]", box), $(".picker", box), srcInput, () => { box.dataset.src = srcInput.value; skillPicker(box, dir, base); });
+  const clear = $("[data-clear-src]", box);
+  if (clear) clear.onclick = () => { box.dataset.src = ""; skillPicker(box, dir, base); };
+  const all = $("[data-all]", box);
+  if (all) all.onclick = () => { d.skills.forEach(x => { if (!x.installed) $(`input[data-path="${CSS.escape(x.path)}"]`, box).checked = true; }); count(); };
+  const none = $("[data-none]", box);
+  if (none) none.onclick = () => { $$("input[data-path]", box).forEach(x => (x.checked = false)); count(); };
+  count();
+}
+
+async function importPicked(root, base, dir) {
+  const box = $(".skill-pick", root);
+  const paths = $$("input[data-path]:checked", box).map(x => x.dataset.path);
+  if (!paths.length) return;
+  const r = await api("POST", `${base}/import`, { dir, src: box.dataset.src || "", paths });
+  toast(`Imported ${r.imported.length} skill${r.imported.length > 1 ? "s" : ""}` + (r.errors?.length ? ` · ${r.errors.length} failed` : ""), r.errors?.length ? "err" : "ok");
+}
+
+function pickScopeApi(form, pid) {
+  return $("[name=skill_scope]:checked", form)?.value === "all" ? "/api/skills" : `/api/projects/${pid}/skills`;
+}
+
+function projectPayload(form) {
+  const f = Object.fromEntries(new FormData(form));
+  f.chrome = !!f.chrome;
+  f.model = f.model_pick === "__custom" ? (f.model_custom || "").trim() : f.model_pick;
+  delete f.model_pick;
+  delete f.model_custom;
+  delete f.skill_scope;
+  return f;
+}
+
+function settingsView(p, pane) {
+  pane.innerHTML = `<form class="form settings" id="projForm">${projectForm(p)}
+    <div class="actions"><span class="grow"></span><button class="primary">Save changes</button></div>
+    <section class="section" id="projUsage" hidden></section>
+    <section class="section danger"><h4>Danger zone</h4><p class="muted">Deleting removes every chat, card and memory in this project.</p>
+      <div><button type="button" class="danger" id="delProj">Delete project</button></div></section></form>`;
+  mountProjectForm($("#projForm"), p.id);
+  loadProjectUsage($("#projUsage"), p);
+  $("#projForm").onsubmit = async e => {
+    e.preventDefault();
+    try {
+      const body = projectPayload(e.target);
+      await api("PUT", `/api/projects/${p.id}`, body);
+      await importPicked(e.target, pickScopeApi(e.target, p.id), body.dir);
+      await loadProjects();
+      toast("Saved", "ok");
+      route();
+    } catch (err) { toast(err.message); }
+  };
+  $("#delProj").onclick = async () => {
+    if (!(await askConfirm({ title: `Delete “${p.name}”?`, body: "Every chat, card and memory in this project is removed. This cannot be undone.", ok: "Delete project", danger: true }))) return;
+    if (!(await attempt(() => api("DELETE", `/api/projects/${p.id}`)))) return;
+    toast(`Deleted ${p.name}`, "ok");
+    await loadProjects();
+    location.hash = "#/floor";
+  };
+}
+
+async function loadProjectUsage(box, p) {
+  let d;
+  try { d = await api("GET", `/api/projects/${p.id}/usage`); } catch { return; }
+  if (!box.isConnected || !d.total.runs) return;
+  const cell = (label, u) => `<div class="usage-cell" title="${esc(usageTitle(u))}"><p>${label}</p><b>${usd(u.cost_usd)}</b><span class="muted small">${u.runs} run${u.runs === 1 ? "" : "s"}</span></div>`;
+  box.innerHTML = `<h4>Usage</h4><p class="muted small">${COST_NOTE}. Chats and card runs both count.</p>
+    <div class="usage-grid">${cell("Today", d.today)}${cell("Last 7 days", d.week)}${cell("All time", d.total)}</div>`;
+  box.hidden = false;
+}
+
+function newProject() {
+  modal(`<form class="form" id="np"><h3>New project</h3>${projectForm({ emoji: "🌷" })}
+    <div class="actions sticky"><span class="grow"></span><button type="button" data-close>Cancel</button><button class="primary">Create project</button></div></form>`, (el, close) => {
+    mountProjectForm($("#np", el));
+    $("[name=name]", el).focus();
+    $("#np", el).onsubmit = async e => {
+      e.preventDefault();
+      try {
+        const body = projectPayload(e.target);
+        const p = await api("POST", "/api/projects", body);
+        await importPicked(e.target, pickScopeApi(e.target, p.id), body.dir).catch(err => toast(err.message));
+        close();
+        await loadProjects();
+        location.hash = `#/p/${p.id}/chat`;
+      } catch (err) { toast(err.message); }
+    };
+  }, { cls: "wide" });
+}
+
+function importSkillsModal(scope) {
+  const where = scope.project ? `this project only (${esc(scope.project.name)})` : "every project";
+  modal(`<form class="form" id="imp"><h3>Import skills</h3>
+      <p class="muted small lead-in">Copy skills into Khinetic for ${where}. Pick from your Claude Code skills, ${scope.project ? "this project's folder, " : ""}or any other folder.</p>
+      <div class="skill-pick"></div>
+      <div class="actions sticky"><span class="grow"></span><button type="button" data-close>Cancel</button><button class="primary">Import</button></div></form>`, (el, close) => {
+    skillPicker($(".skill-pick", el), scope.dir, scope.api);
+    $("#imp", el).onsubmit = async e => {
+      e.preventDefault();
+      if (!$$(".skill-pick input[data-path]:checked", el).length) { toast("Pick at least one skill"); return; }
+      try { await importPicked(e.target, scope.api, scope.dir); close(); route(); } catch (err) { toast(err.message); }
+    };
+  }, { cls: "wide" });
+}
+
+function skillLinks(scope, skills, name) {
+  return skills.map(s => `<a href="${scope.hash}/${encodeURIComponent(s.name)}" class="${s.name === name ? "on" : ""}"><b>${esc(s.name)}</b><span>${esc(s.description)}</span></a>`).join("");
+}
+
+async function skillsView(name, scope = GLOBAL_SKILLS, pane = null) {
+  const { dir, skills } = await api("GET", scope.api);
+  const acts = `<div class="acts"><button type="button" id="importSkill">Import skills</button><button class="primary" id="newSkill">New skill</button></div>`;
+  let shared = [];
+  if (scope.project) shared = (await api("GET", "/api/skills")).skills;
+  const list = scope.project
+    ? `<div class="list-head">This project</div>${skillLinks(scope, skills, name) || `<p class="muted small list-empty">No project skills yet. Import one or make a new one.</p>`}
+       <div class="list-head">Shared by all projects</div>${shared.map(s => `<a href="#/skills/${encodeURIComponent(s.name)}" class="shared"><b>${esc(s.name)}</b><span>${esc(s.description)}</span></a>`).join("") || `<p class="muted small list-empty">None.</p>`}`
+    : skillLinks(scope, skills, name) || `<div class="empty small"><p>No skills yet.</p></div>`;
+  const body = `<div class="skills"><div class="skill-list">${list}</div>
+    <div class="skill-edit" id="skillEdit"><div class="empty"><div class="empty-icon">${svg(ICON.puzzle, 26)}</div><h3>Pick a skill</h3><p>${scope.project ? "Skills here are only for this project's agents. Shared skills are edited on the main Skills page." : "Choose one on the left to edit it, or make a new one. Every agent can use them."}</p></div></div></div>`;
+  if (pane) {
+    pane.innerHTML = `<div class="page-head row sub-head"><p class="sub">Only agents in <b>${esc(scope.project.name)}</b> use these, along with the shared skills. Kept in <code>${esc(tilde(dir))}</code>.</p>${acts}</div>${body}`;
+  } else {
+    $("#main").innerHTML = `<header class="page-head row"><div><h1>Skills</h1><p class="sub">Shared by every Khinetic agent in every project. Kept in Khinetic's own folder <code>${esc(tilde(dir))}</code>. Skills for one project live in that project's Skills tab.</p></div>${acts}</header>${body}`;
+  }
+  state.skillDirty = false;
+  $("#importSkill").onclick = async () => { if (await confirmDiscard()) importSkillsModal(scope); };
+  $("#newSkill").onclick = async () => {
+    if (!(await confirmDiscard())) return;
+    skillEditor({ name: "", description: "", body: "# Title\n\nSteps the agent should follow…" }, true, scope);
+  };
+  if (name) {
+    try { skillEditor(await api("GET", `${scope.api}/${encodeURIComponent(name)}`), false, scope); } catch (e) { toast(e.message); }
+  }
+}
+
+function skillEditor(s, isNew, scope = GLOBAL_SKILLS) {
+  const el = $("#skillEdit");
+  el.innerHTML = `<form class="form" id="skForm">
+    ${scope.project ? `<p class="scope-note">${svg(ICON.lock, 14)}Only for ${esc(scope.project.name)}</p>` : ""}
+    <label>Name <span class="muted">lowercase-with-dashes</span><input name="name" required pattern="[a-z0-9][a-z0-9-]*" value="${esc(s.name)}" ${isNew ? "" : "readonly"}></label>
+    <label>When to use <span class="muted">Agents read this to decide.</span><textarea name="description" rows="2" required>${esc(s.description)}</textarea></label>
+    <label>Instructions <span class="muted">markdown</span><textarea name="body" rows="16" class="mono">${esc(s.body)}</textarea></label>
+    <div class="actions">${isNew ? "" : `<button type="button" class="danger" id="delSkill">Delete</button>`}<span class="grow"></span><button class="primary">Save skill</button></div>
+  </form>`;
+  state.skillDirty = false;
+  $("#skForm").oninput = () => { state.skillDirty = true; };
+  $(isNew ? "[name=name]" : "[name=description]", el).focus();
+  $("#skForm").onsubmit = async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    try {
+      await api("PUT", `${scope.api}/${encodeURIComponent(f.name)}`, f);
+      state.skillDirty = false;
+      toast("Saved", "ok");
+      const target = `${scope.hash}/${encodeURIComponent(f.name)}`;
+      if (location.hash === target) route(); else location.hash = target;
+    } catch (err) { toast(err.message); }
+  };
+  const del = $("#delSkill");
+  if (del) del.onclick = async () => {
+    if (!(await askConfirm({ title: `Delete skill “${s.name}”?`, body: "It moves to the Khinetic trash folder.", ok: "Delete", danger: true }))) return;
+    if (!(await attempt(() => api("DELETE", `${scope.api}/${encodeURIComponent(s.name)}`)))) return;
+    state.skillDirty = false;
+    toast(`Deleted ${s.name}`, "ok");
+    location.hash = scope.hash;
+  };
+}
+
+async function confirmDiscard() {
+  if (!state.skillDirty) return true;
+  if (!(await askConfirm({ title: "Discard changes?", body: "You have unsaved changes to this skill.", ok: "Discard", danger: true }))) return false;
+  state.skillDirty = false;
+  return true;
+}
+
+async function loadUnseen() {
+  state.unseen = await api("GET", "/api/runs/unseen").catch(() => state.unseen);
+  drawProjectList();
+}
+
+async function markSeen(kind, id) {
+  const has = state.unseen.some(r => (kind === "sessions" ? r.session_id : r.card_id) === id);
+  if (!has) return;
+  state.unseen = state.unseen.filter(r => (kind === "sessions" ? r.session_id : r.card_id) !== id);
+  drawProjectList();
+  await api("POST", `/api/${kind}/${id}/seen`).catch(() => {});
+}
+
+const RUN_VERB = { ok: "finished", error: "failed on", stopped: "stopped on" };
+
+function runNotice(r) {
+  const who = persona(r.agent).name;
+  const what = r.card_id ? `#${r.card_id} ${r.card_title || r.session_title}` : r.session_title;
+  const title = `${who} ${RUN_VERB[r.status] || r.status} ${what}`;
+  const body = [r.project_name, r.status === "error" && r.error ? r.error : "", r.cost_usd ? usd(r.cost_usd) : ""].filter(Boolean).join(" · ");
+  return { title, body, href: r.session_id ? `#/p/${r.project_id}/chat/${r.session_id}` : `#/p/${r.project_id}/board` };
+}
+
+function onRunFinished(r) {
+  const watching = !document.hidden && r.session_id && location.hash === `#/p/${r.project_id}/chat/${r.session_id}`;
+  if (watching) { api("POST", `/api/sessions/${r.session_id}/seen`).catch(() => {}); return; }
+  if (!r.card_id) return;
+  loadUnseen();
+  const n = runNotice(r);
+  if (document.hidden && "Notification" in window && Notification.permission === "granted") {
+    const note = new Notification(n.title, { body: n.body, tag: `run-${r.id}` });
+    note.onclick = () => { window.focus(); location.hash = n.href; note.close(); };
+  }
+  toast(`${n.title}${r.cost_usd ? " · " + usd(r.cost_usd) : ""}`, r.status === "ok" ? "ok" : "err");
+}
+
+function setupNotifyButton() {
+  const btn = $("#notifyBtn");
+  const show = () => { btn.hidden = !("Notification" in window) || Notification.permission !== "default"; };
+  show();
+  btn.onclick = async () => {
+    const p = await Notification.requestPermission();
+    toast(p === "granted" ? "You'll get a notification when a run finishes" : "Notifications are off. You can turn them on in the browser's site settings.", p === "granted" ? "ok" : "err");
+    show();
+  };
+}
+
+const SEARCH_KINDS = [["cards", "Cards"], ["chats", "Chats"], ["artifacts", "Artifacts"], ["memories", "Memory"]];
+
+function markTerms(text, q) {
+  const terms = q.split(/\s+/).filter(Boolean).map(t => esc(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const safe = esc(text);
+  return terms.length ? safe.replace(new RegExp(`(${terms.join("|")})`, "gi"), "<mark>$1</mark>") : safe;
+}
+
+function searchHref(h) {
+  const pid = h.project_id ?? (+(sessionStorage.getItem("lastProject") || 0) || state.projects[0]?.id);
+  if (h.kind === "card") return `#/p/${pid}/board/${h.id}`;
+  if (h.kind === "chat") return `#/p/${pid}/chat/${h.id}`;
+  if (h.kind === "artifact") return `#/p/${pid}/artifacts/${h.id}`;
+  return `#/p/${pid}/memory`;
+}
+
+function searchHitHTML(h, q) {
+  const where = h.kind === "memory" && !h.project_id ? "Global" : h.project_name;
+  const tag = h.kind === "card" ? COLNAME[h.tag] || h.tag : h.kind === "chat" ? persona(h.tag).name : h.kind === "artifact" ? h.tag : "";
+  const title = h.kind === "memory" ? "" : `<b>${h.kind === "card" ? `#${h.id} ` : ""}${markTerms(h.title, q)}</b>`;
+  return `<a class="hit" href="${searchHref(h)}" data-kind="${h.kind}" data-q="${esc(q)}">
+      ${title}<span class="hit-snip">${markTerms(h.snippet, q)}</span>
+      <span class="hit-meta">${esc(where)}${tag ? ` · ${esc(tag)}` : ""} · ${ago(h.updated_at)}</span>
+    </a>`;
+}
+
+function openSearch() {
+  if (!$("#modal").hidden && $("#searchInput")) return $("#searchInput").focus();
+  const cur = +(location.hash.match(/^#\/p\/(\d+)/)?.[1] || 0);
+  const proj = state.projects.find(p => p.id === cur);
+  modal(`<div class="search">
+      <h3 class="sr-only">Search</h3>
+      <label class="search-box big">${svg(ICON.search, 18)}<span class="sr-only">Search cards, chats, artifacts and memory</span><input id="searchInput" type="search" placeholder="Search cards, chats, artifacts and memory" autocomplete="off"></label>
+      ${proj ? `<div class="seg search-scope" role="group" aria-label="Where to search"><button type="button" data-scope="${proj.id}" aria-pressed="true">${esc(proj.name)}</button><button type="button" data-scope="0" aria-pressed="false">All projects</button></div>` : ""}
+      <div class="search-results" id="searchResults" aria-live="polite"><p class="muted small">Type at least 2 characters.</p></div>
+    </div>`, el => {
+    const input = $("#searchInput", el), out = $("#searchResults", el);
+    let scope = proj ? proj.id : 0, seq = 0, t;
+    const run = async () => {
+      const q = input.value.trim();
+      const mine = ++seq;
+      if ([...q].length < 2) { out.innerHTML = `<p class="muted small">Type at least 2 characters.</p>`; return; }
+      let r;
+      try { r = await api("GET", `/api/search?q=${encodeURIComponent(q)}${scope ? `&project=${scope}` : ""}`); } catch (err) { if (mine === seq) out.innerHTML = `<p class="muted small">${esc(err.message)}</p>`; return; }
+      if (mine !== seq) return;
+      const html = SEARCH_KINDS.filter(([k]) => r[k].length).map(([k, label]) => `<section><h4>${label}</h4>${r[k].map(h => searchHitHTML(h, q)).join("")}</section>`).join("");
+      out.innerHTML = html || `<p class="muted small">Nothing matches “${esc(q)}”${scope ? ` in ${esc(proj.name)}. <button type="button" class="btn-link" id="searchAll">Search all projects</button>` : "."}</p>`;
+      const all = $("#searchAll", out);
+      if (all) all.onclick = () => $('[data-scope="0"]', el).click();
+    };
+    input.oninput = () => { clearTimeout(t); t = setTimeout(run, 180); };
+    $$("[data-scope]", el).forEach(b => b.onclick = () => {
+      scope = +b.dataset.scope;
+      $$("[data-scope]", el).forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+      run();
+      input.focus();
+    });
+    out.onclick = e => {
+      const a = e.target.closest("a.hit");
+      if (a && a.dataset.kind === "memory") sessionStorage.setItem("memQ", a.dataset.q);
+    };
+    el.onkeydown = e => {
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      const hits = $$("a.hit", out);
+      if (!hits.length) return;
+      e.preventDefault();
+      const i = hits.indexOf(document.activeElement);
+      const next = e.key === "ArrowDown" ? (i < 0 ? 0 : Math.min(i + 1, hits.length - 1)) : i <= 0 ? -1 : i - 1;
+      (next < 0 ? input : hits[next]).focus();
+    };
+    input.focus();
+  }, { cls: "wide search-modal" });
+}
+
+function listen() {
+  const es = new EventSource("/api/events");
+  es.addEventListener("run", e => onRunFinished(JSON.parse(e.data)));
+  es.addEventListener("open", () => loadUnseen());
+  es.addEventListener("changed", e => {
+    const { project } = JSON.parse(e.data);
+    const m = location.hash.match(/^#\/p\/(\d+)\/(board|memory|artifacts)/);
+    if (!m || +m[1] !== project || !$("#modal").hidden || $(".split details[open]")) return;
+    if (m[2] !== "artifacts") return route();
+    api("GET", `/api/projects/${project}/artifacts`).then(list => {
+      if (JSON.stringify(list.map(x => [x.id, x.title, x.updated_at])) !== state.artSig) route();
+    }, () => {});
+  });
+}
+
+(async function boot() {
+  state.meta = await api("GET", "/api/meta");
+  $("#claudeWarn").hidden = state.meta.claude;
+  $("#newProject").onclick = newProject;
+  $("#menuBtn").onclick = () => setSide(!document.body.classList.contains("side-open"));
+  $("#sideScrim").onclick = () => setSide(false);
+  const setCollapsed = on => {
+    document.body.classList.toggle("side-mini", on);
+    localStorage.setItem("sideMini", on ? "1" : "");
+    const btn = $("#collapseBtn");
+    btn.setAttribute("aria-label", on ? "Expand sidebar" : "Collapse sidebar");
+    btn.title = on ? "Expand sidebar" : "Collapse sidebar";
+    btn.setAttribute("aria-expanded", String(!on));
+  };
+  setCollapsed(localStorage.getItem("sideMini") === "1");
+  $("#collapseBtn").onclick = () => setCollapsed(!document.body.classList.contains("side-mini"));
+  $(".skip").onclick = e => { e.preventDefault(); $("#main").focus(); };
+  setupNotifyButton();
+  await loadProjects();
+  loadUnseen();
+  let lastHash = location.hash;
+  window.addEventListener("hashchange", async () => {
+    if (state.skillDirty) {
+      const want = location.hash;
+      history.replaceState(null, "", lastHash || "#/floor");
+      setNav();
+      if (!(await confirmDiscard())) return;
+      location.hash = want;
+      return;
+    }
+    lastHash = location.hash;
+    route();
+  });
+  window.addEventListener("beforeunload", e => { if (state.skillDirty) { e.preventDefault(); e.returnValue = ""; } });
+  $("#searchBtn").onclick = openSearch;
+  document.addEventListener("keydown", e => {
+    trapFocus(e);
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
+    if ((e.key === "k" && (e.metaKey || e.ctrlKey)) || (e.key === "/" && !typing && $("#modal").hidden)) { e.preventDefault(); openSearch(); return; }
+    if (e.key !== "Escape") return;
+    if (!$("#modal").hidden) { closeModal(); return; }
+    const menu = $(".split details[open]");
+    if (menu) { menu.open = false; $("summary", menu).focus(); return; }
+    if (document.body.classList.contains("side-open")) { setSide(false); $("#menuBtn").focus(); }
+  });
+  document.addEventListener("click", e => {
+    const copy = e.target.closest("[data-copy]");
+    if (copy) {
+      navigator.clipboard.writeText(copy.dataset.copy).then(() => toast("Copied", "ok"), () => toast("Copy failed"));
+      return;
+    }
+    $$(".split details[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; });
+  });
+  listen();
+  route();
+})();

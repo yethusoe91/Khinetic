@@ -1,0 +1,89 @@
+# Khinetic
+
+A small, local workspace for PM and QA work, with Claude agents.
+
+- **Floor**: every project as a room, with agents at their desks. Working agents bounce and show what they're doing.
+- **Projects**, each with:
+  - **Chat**: a list of chat sessions with four agents: Lead, PM, QA and Helper. Chats resume where they left off.
+  - **Board**: To do, Doing, QA and Done columns. Drag cards between columns, or press Enter on a focused card to open it. Each card has a Run button that starts an agent on it in the background (up to 6 at once).
+  - **Memory**: facts agents read at the start of every chat. Mark one Global to share it with every project.
+  - **Settings**: folder, model, permission mode and an optional Claude in Chrome switch.
+- **Skills**: shared by every agent, stored as a Claude Code plugin in `<data>/plugin/skills` and loaded with `--plugin-dir`. Starter skills: write-test-cases, bug-report, user-story, status-update.
+
+Everything stays on this Mac. Data lives in `~/.khinetic/khinetic.db` (SQLite) unless you pass `-data`.
+
+## Requirements
+
+- macOS (Apple Silicon or Intel) with [Claude Code](https://claude.com/claude-code) installed. Run `claude` once and log in.
+
+## Install
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yethusoe91/Khinetic/main/install.sh | sh
+```
+
+This downloads the latest release for your Mac to `~/.local/bin/khinetic`, checks its SHA-256, and runs `khinetic install`, which:
+
+- starts Khinetic now and at every login (a LaunchAgent at `~/Library/LaunchAgents/dev.khinetic.plist`, restarted if it crashes),
+- opens **http://khinetic.localhost:7790**.
+
+`*.localhost` always points at your own Mac, so the name needs no `sudo`, no `/etc/hosts` entry and no extra software. Pass flags through to choose a port or data folder:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yethusoe91/Khinetic/main/install.sh | sh -s -- -addr 127.0.0.1:7799
+```
+
+Set `KHINETIC_VERSION=v0.1.0` to install a specific release, or `KHINETIC_BIN_DIR` to install somewhere else.
+
+Uninstall with `khinetic uninstall`. It stops Khinetic and removes the LaunchAgent; your data stays in `~/.khinetic`. Delete that folder too to remove everything.
+
+## Run from source
+
+Needs Go 1.25+.
+
+```sh
+go build -o khinetic .
+./khinetic -open
+```
+
+This serves http://khinetic.localhost:7790. Ctrl+C (or SIGTERM) shuts down cleanly: running agents and the processes they started are stopped first. `./khinetic install` sets up the LaunchAgent for this build.
+
+Flags:
+
+| flag | default | |
+|---|---|---|
+| `-addr` | `127.0.0.1:7790` | listen address |
+| `-host` | `khinetic.localhost` | name the browser opens; `localhost` or any name ending in `.localhost` |
+| `-data` | `~/.khinetic` | database, skills plugin, attachments and agent workspaces |
+| `-open` | off | open the browser on start |
+
+## Release
+
+Push a tag such as `v0.1.0`. The release workflow tests, builds `khinetic-darwin-arm64` and `khinetic-darwin-amd64`, and publishes them with `checksums.txt`. The install script needs the repository (or its releases) to be public.
+
+## Test
+
+```sh
+go vet ./... && go test ./...
+```
+
+The markdown XSS checks in `testdata/md_test.mjs` run when `node` is installed and are skipped otherwise.
+
+End-to-end use cases (needs Google Chrome and `node`):
+
+```sh
+./e2e/run.sh
+```
+
+It builds Khinetic, starts it on a free port with a throwaway data folder, and drives the UI in headless Chrome through 12 PM/QA use cases: plan with the Lead, run a card, review and send back, memory, artifacts, attachments, search, usage, stop, delete. `e2e/bin/claude` stands in for Claude Code: it calls Khinetic's MCP tools the way an agent would, so no tokens are spent and your own data is never touched. Screenshots are saved and their folder is printed at the end; set `E2E_OUT` to keep them somewhere else.
+
+## How agents work
+
+Each message runs `claude -p` in the project's folder (or in a private workspace under `<data>/workspaces`), with:
+
+- a persona prompt (Lead / PM / QA / Helper) and the project's memories,
+- a `khinetic` MCP server at `/mcp/<project>` with the tools `board_list`, `board_add`, `board_update`, `board_move`, `remember`, `recall`, `forget`, `task_run` and `task_status`,
+- `--resume`, so each chat session continues the same Claude conversation,
+- the project's permission mode (default `acceptEdits`).
+
+The server only answers requests addressed to `localhost`, `*.localhost` or a loopback IP (so a web page can't reach it through DNS rebinding), only accepts same-origin requests, caps request bodies at 1 MiB (10 MB for attachments), and serves the UI with a strict Content-Security-Policy.

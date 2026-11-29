@@ -1,0 +1,416 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+)
+
+type rpcReq struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params"`
+}
+
+type mcpTool struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	InputSchema map[string]any `json:"inputSchema"`
+}
+
+func obj(props map[string]any, required ...string) map[string]any {
+	s := map[string]any{"type": "object", "properties": props}
+	if len(required) > 0 {
+		s["required"] = required
+	}
+	return s
+}
+
+func str(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
+func num(desc string) map[string]any { return map[string]any{"type": "integer", "description": desc} }
+
+var (
+	columnEnum   = map[string]any{"type": "string", "enum": Columns}
+	kindEnum     = map[string]any{"type": "string", "enum": Kinds}
+	priorityEnum = map[string]any{"type": "string", "enum": Priorities}
+)
+
+var mcpTools = []mcpTool{
+	{"board_list", "List cards on this project's board, grouped by column (todo, doing, qa, done).", obj(map[string]any{"column": columnEnum})},
+	{"board_add", "Add a card to the board. kind is task, story, or bug. priority is low, normal, high, or urgent.", obj(map[string]any{
+		"title": str("short card title"), "body": str("details in markdown: acceptance criteria, repro steps, notes"),
+		"kind":     kindEnum,
+		"priority": priorityEnum,
+		"column":   columnEnum,
+	}, "title")},
+	{"board_update", "Edit a card's title, body, kind or priority. Omitted fields stay the same.", obj(map[string]any{
+		"id": num("card id"), "title": str(""), "body": str(""),
+		"kind":     kindEnum,
+		"priority": priorityEnum,
+	}, "id")},
+	{"board_move", "Move a card to another column.", obj(map[string]any{"id": num("card id"), "column": columnEnum}, "id", "column")},
+	{"remember", "Save a durable fact, decision or preference to memory. Set global=true for facts that apply to every project.", obj(map[string]any{
+		"content": str("the fact, one or two sentences"), "tags": str("comma-separated tags"), "global": map[string]any{"type": "boolean"},
+	}, "content")},
+	{"recall", "Search memory (this project plus global) by keywords.", obj(map[string]any{"query": str("keywords")})},
+	{"forget", "Delete a memory by id when it is wrong or out of date.", obj(map[string]any{"id": num("memory id")}, "id")},
+	{"task_run", "Start an agent working on a board card in the background. The card moves to doing; the agent moves it to qa or done when finished.", obj(map[string]any{
+		"id": num("card id"), "agent": map[string]any{"type": "string", "enum": []string{"pm", "qa", "helper"}},
+	}, "id", "agent")},
+	{"artifact_save", "Save a page the user can open in the project's Artifacts tab: a report, test plan, release note, checklist, diagram or small interactive HTML tool. kind is markdown (default), html (a complete self-contained page; inline CSS and JS only, no external URLs) or svg. Pass id to replace an existing artifact.", obj(map[string]any{
+		"title": str("short title"), "content": str("the full document"),
+		"kind": map[string]any{"type": "string", "enum": ArtifactKinds}, "id": num("artifact id to update"),
+	}, "title", "content")},
+	{"artifact_list", "List this project's artifacts.", obj(map[string]any{})},
+	{"artifact_read", "Read an artifact's full content by id.", obj(map[string]any{"id": num("artifact id")}, "id")},
+	{"board_propose", "Propose new board cards to the user. The chat shows them with checkboxes and a Create button, so they can add them in one click. Use this instead of listing proposed cards in text and asking.", obj(map[string]any{
+		"note": str("one line on why these cards"),
+		"cards": map[string]any{"type": "array", "items": obj(map[string]any{
+			"title": str("short card title"), "body": str("details in markdown"),
+			"kind": kindEnum, "priority": priorityEnum,
+			"agent": map[string]any{"type": "string", "enum": []string{"pm", "qa", "helper"}, "description": "who should run it"},
+		}, "title")},
+	}, "cards")},
+	{"chat_rename", "Rename this chat to a short topic (under 50 characters). Use it after your first reply when the title is vague or is a pasted link.", obj(map[string]any{"title": str("new title")}, "title")},
+	{"task_status", "Show the agent runs started for board cards: which are working, finished or failed, and each agent's latest summary.", obj(map[string]any{})},
+}
+
+func (a *App) handleMCP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	pid, err := strconv.ParseInt(r.PathValue("project"), 10, 64)
+	if err != nil {
+		http.Error(w, "bad project", http.StatusBadRequest)
+		return
+	}
+	var sid int64
+	if v := r.PathValue("session"); v != "" {
+		if sid, err = strconv.ParseInt(v, 10, 64); err != nil {
+			http.Error(w, "bad session", http.StatusBadRequest)
+			return
+		}
+	}
+	var req rpcReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeRPC(w, nil, nil, &rpcErr{-32700, "parse error"})
+		return
+	}
+	if len(req.ID) == 0 {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	switch req.Method {
+	case "initialize":
+		var p struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		_ = json.Unmarshal(req.Params, &p)
+		if p.ProtocolVersion == "" {
+			p.ProtocolVersion = "2025-06-18"
+		}
+		writeRPC(w, req.ID, map[string]any{
+			"protocolVersion": p.ProtocolVersion,
+			"capabilities":    map[string]any{"tools": map[string]any{}},
+			"serverInfo":      map[string]any{"name": "khinetic", "version": "0.1.0"},
+		}, nil)
+	case "ping":
+		writeRPC(w, req.ID, map[string]any{}, nil)
+	case "tools/list":
+		writeRPC(w, req.ID, map[string]any{"tools": mcpTools}, nil)
+	case "tools/call":
+		var p struct {
+			Name      string         `json:"name"`
+			Arguments map[string]any `json:"arguments"`
+		}
+		_ = json.Unmarshal(req.Params, &p)
+		out, err := a.callTool(pid, sid, p.Name, p.Arguments)
+		res := map[string]any{"content": []map[string]any{{"type": "text", "text": out}}}
+		if err != nil {
+			res = map[string]any{"isError": true, "content": []map[string]any{{"type": "text", "text": err.Error()}}}
+		} else {
+			a.events.Publish(pid)
+		}
+		writeRPC(w, req.ID, res, nil)
+	default:
+		writeRPC(w, req.ID, nil, &rpcErr{-32601, "method not found: " + req.Method})
+	}
+}
+
+type rpcErr struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+func writeRPC(w http.ResponseWriter, id json.RawMessage, result any, e *rpcErr) {
+	w.Header().Set("Content-Type", "application/json")
+	resp := map[string]any{"jsonrpc": "2.0", "id": id}
+	if e != nil {
+		resp["error"] = e
+	} else {
+		resp["result"] = result
+	}
+	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func argStr(m map[string]any, k string) string {
+	v, _ := m[k].(string)
+	return strings.TrimSpace(v)
+}
+
+func argInt(m map[string]any, k string) int64 {
+	switch v := m[k].(type) {
+	case float64:
+		return int64(v)
+	case string:
+		n, _ := strconv.ParseInt(v, 10, 64)
+		return n
+	}
+	return 0
+}
+
+func (a *App) projectCard(pid, id int64) (Card, error) {
+	c, err := a.store.Card(id)
+	if err != nil || c.ProjectID != pid {
+		return c, fmt.Errorf("card %d not found in this project", id)
+	}
+	return c, nil
+}
+
+func (a *App) chatSession(pid, sid int64) (Session, error) {
+	if sid == 0 {
+		return Session{}, fmt.Errorf("this tool only works inside a Khinetic chat")
+	}
+	s, err := a.store.Session(sid)
+	if err != nil || s.ProjectID != pid {
+		return Session{}, fmt.Errorf("chat %d not found in this project", sid)
+	}
+	return s, nil
+}
+
+func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string, error) {
+	switch name {
+	case "board_propose":
+		s, err := a.chatSession(pid, sid)
+		if err != nil {
+			return "", err
+		}
+		prop, err := parseProposal(args)
+		if err != nil {
+			return "", err
+		}
+		raw, _ := json.Marshal(prop)
+		if _, err := a.store.AddMessage(s.ID, "proposal", string(raw)); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Showed %d proposed cards to the user with Create buttons. Don't list them again in text; say in one line that they're ready to create, and wait for them.", len(prop.Cards)), nil
+	case "chat_rename":
+		s, err := a.chatSession(pid, sid)
+		if err != nil {
+			return "", err
+		}
+		t := strings.Join(strings.Fields(argStr(args, "title")), " ")
+		if t == "" || len([]rune(t)) > 60 {
+			return "", fmt.Errorf("title must be 1 to 60 characters")
+		}
+		if err := a.store.UpdateSession(s.ID, t, ""); err != nil {
+			return "", err
+		}
+		return "Renamed this chat to " + strconv.Quote(t) + ".", nil
+	case "board_list":
+		cards, err := a.store.Cards(pid)
+		if err != nil {
+			return "", err
+		}
+		col := argStr(args, "column")
+		var b strings.Builder
+		for _, c := range Columns {
+			if col != "" && c != col {
+				continue
+			}
+			fmt.Fprintf(&b, "## %s\n", c)
+			n := 0
+			for _, x := range cards {
+				if x.Column != c {
+					continue
+				}
+				n++
+				fmt.Fprintf(&b, "- #%d [%s/%s] %s\n", x.ID, x.Kind, x.Priority, x.Title)
+				if x.Body != "" {
+					body := x.Body
+					if len(body) > 600 {
+						body = body[:600] + "…"
+					}
+					fmt.Fprintf(&b, "  %s\n", strings.ReplaceAll(body, "\n", "\n  "))
+				}
+			}
+			if n == 0 {
+				b.WriteString("(empty)\n")
+			}
+		}
+		return b.String(), nil
+	case "board_add":
+		title := argStr(args, "title")
+		if title == "" {
+			return "", fmt.Errorf("title is required")
+		}
+		c, err := a.store.SaveCard(Card{ProjectID: pid, Title: title, Body: argStr(args, "body"),
+			Kind: argStr(args, "kind"), Priority: argStr(args, "priority"), Column: argStr(args, "column")})
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Added card #%d to %s.", c.ID, c.Column), nil
+	case "board_update":
+		c, err := a.projectCard(pid, argInt(args, "id"))
+		if err != nil {
+			return "", err
+		}
+		for k, dst := range map[string]*string{"title": &c.Title, "body": &c.Body, "kind": &c.Kind, "priority": &c.Priority} {
+			if _, ok := args[k]; ok {
+				*dst = argStr(args, k)
+			}
+		}
+		if _, err := a.store.SaveCard(c); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Updated card #%d.", c.ID), nil
+	case "board_move":
+		c, err := a.projectCard(pid, argInt(args, "id"))
+		if err != nil {
+			return "", err
+		}
+		c, err = a.store.MoveCard(c.ID, argStr(args, "column"), -1)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Moved card #%d to %s.", c.ID, c.Column), nil
+	case "remember":
+		content := argStr(args, "content")
+		if content == "" {
+			return "", fmt.Errorf("content is required")
+		}
+		var scope *int64
+		if g, _ := args["global"].(bool); !g {
+			scope = &pid
+		}
+		m, err := a.store.AddMemory(scope, content, argStr(args, "tags"))
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Saved memory #%d.", m.ID), nil
+	case "recall":
+		mems, err := a.store.Memories(pid, argStr(args, "query"))
+		if err != nil {
+			return "", err
+		}
+		if len(mems) == 0 {
+			return "No matching memories.", nil
+		}
+		var b strings.Builder
+		for _, m := range mems {
+			scope := "project"
+			if m.ProjectID == nil {
+				scope = "global"
+			}
+			fmt.Fprintf(&b, "- #%d [%s] %s", m.ID, scope, m.Content)
+			if m.Tags != "" {
+				fmt.Fprintf(&b, " (tags: %s)", m.Tags)
+			}
+			b.WriteString("\n")
+		}
+		return b.String(), nil
+	case "forget":
+		id := argInt(args, "id")
+		mems, _ := a.store.Memories(pid, "")
+		for _, m := range mems {
+			if m.ID == id {
+				return fmt.Sprintf("Forgot memory #%d.", id), a.store.DeleteMemory(id)
+			}
+		}
+		return "", fmt.Errorf("memory %d not found", id)
+	case "task_run":
+		c, err := a.projectCard(pid, argInt(args, "id"))
+		if err != nil {
+			return "", err
+		}
+		agent := argStr(args, "agent")
+		if agent == "lead" || agent == "" {
+			agent = "helper"
+		}
+		sess, err := a.startTask(c, agent)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Started %s on card #%d in chat %d.", persona(agent).Name, c.ID, sess.ID), nil
+	case "artifact_save":
+		x, err := a.store.SaveArtifact(Artifact{ID: argInt(args, "id"), ProjectID: pid, Title: argStr(args, "title"), Kind: argStr(args, "kind"), Content: argStr(args, "content")})
+		if err != nil {
+			return "", err
+		}
+		a.events.Publish(pid)
+		return fmt.Sprintf("Saved artifact #%d %q (%s). The user can open it in the Artifacts tab.", x.ID, x.Title, x.Kind), nil
+	case "artifact_list":
+		xs, err := a.store.Artifacts(pid)
+		if err != nil {
+			return "", err
+		}
+		if len(xs) == 0 {
+			return "No artifacts yet.", nil
+		}
+		var b strings.Builder
+		for _, x := range xs {
+			fmt.Fprintf(&b, "- #%d %s (%s, %d bytes, updated %s)\n", x.ID, x.Title, x.Kind, x.Size, x.UpdatedAt)
+		}
+		return b.String(), nil
+	case "artifact_read":
+		x, err := a.store.Artifact(argInt(args, "id"))
+		if err != nil || x.ProjectID != pid {
+			return "", fmt.Errorf("artifact %d not found", argInt(args, "id"))
+		}
+		return fmt.Sprintf("#%d %s (%s)\n\n%s", x.ID, x.Title, x.Kind, x.Content), nil
+	case "task_status":
+		ss, err := a.store.Sessions(pid)
+		if err != nil {
+			return "", err
+		}
+		var b strings.Builder
+		for _, x := range ss {
+			if x.CardID == nil {
+				continue
+			}
+			state := "finished"
+			if a.runner.Running(x.ID) {
+				state = "working"
+			}
+			col := "deleted"
+			if c, err := a.store.Card(*x.CardID); err == nil {
+				col = c.Column
+			}
+			if state != "working" {
+				switch a.store.LastRunStatus(x.ID) {
+				case RunError:
+					state = "failed"
+				case RunStopped:
+					state = "stopped"
+				}
+			}
+			fmt.Fprintf(&b, "- card #%d (%s) · %s · %s\n", *x.CardID, col, persona(x.Agent).Name, state)
+			if last := a.store.LastAssistant(x.ID); last != "" && state != "working" {
+				if len(last) > 500 {
+					last = last[len(last)-500:]
+				}
+				fmt.Fprintf(&b, "  last summary: %s\n", strings.ReplaceAll(last, "\n", " "))
+			}
+		}
+		if b.Len() == 0 {
+			return "No tasks have been started yet.", nil
+		}
+		return b.String(), nil
+	}
+	return "", fmt.Errorf("unknown tool %s", name)
+}

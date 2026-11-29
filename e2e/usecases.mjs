@@ -1,0 +1,210 @@
+const [,, cdpPort, base, out, files] = process.argv;
+const fs = await import("node:fs");
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let list; for (let i = 0; i < 50; i++) { try { list = await (await fetch(`http://127.0.0.1:${cdpPort}/json`)).json(); break; } catch { await sleep(200); } }
+const ws = new WebSocket(list.find(t => t.type === "page").webSocketDebuggerUrl);
+await new Promise(r => ws.onopen = r);
+let n = 0; const pend = {};
+ws.onmessage = e => { const m = JSON.parse(e.data); if (pend[m.id]) { pend[m.id](m); delete pend[m.id]; } };
+const send = (method, params = {}) => new Promise(r => { const id = ++n; pend[id] = r; ws.send(JSON.stringify({ id, method, params })); });
+const ev = async js => { const r = await send("Runtime.evaluate", { expression: js, awaitPromise: true, returnByValue: true }); if (r.result?.exceptionDetails) throw new Error("JS: " + (r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text).split("\n")[0]); return r.result.result?.value; };
+const waitFor = async (js, what, ms = 8000) => { const end = Date.now() + ms; for (;;) { const v = await ev(js).catch(() => null); if (v) return v; if (Date.now() > end) throw new Error("timed out waiting for " + what); await sleep(150); } };
+const shot = async name => fs.writeFileSync(`${out}/${name}.png`, Buffer.from((await send("Page.captureScreenshot", { format: "png" })).result.data, "base64"));
+const api = (p, o = {}) => fetch(base + p, { ...o, headers: { "Content-Type": "application/json", Origin: base, ...(o.headers || {}) } }).then(r => r.json());
+const go = async hash => { await ev(`location.hash = ${JSON.stringify(hash)}`); await sleep(700); };
+const type = async (sel, text) => { await ev(`document.querySelector(${JSON.stringify(sel)}).focus()`); await send("Input.insertText", { text }); };
+const enter = () => send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+const clickText = (sel, text) => ev(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(sel)})].find(x => x.textContent.includes(${JSON.stringify(text)})); if (!b) throw new Error("no " + ${JSON.stringify(text)}); b.click(); return true; })()`);
+const toasts = () => ev("[...document.querySelectorAll('.toast')].map(t => t.textContent).join(' | ')");
+const results = [];
+const uc = async (name, fn) => { const t0 = Date.now(); try { const note = await fn(); results.push({ name, ok: true, note: note || "", s: ((Date.now() - t0) / 1000).toFixed(1) }); } catch (e) { results.push({ name, ok: false, note: e.message, s: ((Date.now() - t0) / 1000).toFixed(1) }); await shot("FAIL-" + name.replace(/\W+/g, "-")).catch(() => {}); } };
+const check = (cond, msg) => { if (!cond) throw new Error(msg); };
+
+await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+const ctx = {};
+
+await uc("1 Open app at khinetic.localhost", async () => {
+  await send("Page.navigate", { url: base + "/#/floor" });
+  await waitFor("document.querySelector('#projectList a')", "sidebar");
+  const h = await ev("location.host"); const proj = await ev("document.querySelector('#projectList').textContent");
+  check(h.startsWith("khinetic.localhost:"), "host " + h); check(proj.includes("My first project"), "starter project missing");
+  await shot("01-floor");
+  return `host ${h}, starter project shown, notify button ${await ev("!document.querySelector('#notifyBtn').hidden") ? "shown" : "hidden"}`;
+});
+
+await uc("2 Create project 'Shop' from the sidebar", async () => {
+  await ev("document.querySelector('#newProject').click()");
+  await waitFor("document.querySelector('.modal-card [name=name]')", "project form");
+  await type(".modal-card [name=name]", "Shop");
+  await ev("document.querySelector('.modal-card form').requestSubmit()");
+  await waitFor("/^#\\/p\\/\\d+\\//.test(location.hash) && document.querySelector('h1')?.textContent === 'Shop'", "Shop page");
+  ctx.pid = +(await ev("location.hash.match(/^#\\/p\\/(\\d+)/)[1]"));
+  check((await ev("document.querySelector('#projectList').textContent")).includes("Shop"), "not in sidebar");
+  return `project #${ctx.pid} created and opened`;
+});
+
+await uc("3 Lead plans the work, user creates proposed cards", async () => {
+  await go(`#/p/${ctx.pid}/chat`);
+  await ev("document.querySelector('.newchat summary').click()");
+  await ev("document.querySelector('.newchat [data-agent=lead]').click()");
+  await waitFor("document.querySelector('#input') && document.querySelector('.chat-head .sub')?.textContent.includes('Lead')", "Lead chat");
+  await type("#input", "Plan the login release please");
+  await enter();
+  await waitFor("document.querySelector('.proposal [data-create]')", "proposal", 10000);
+  const rows = await ev("document.querySelectorAll('.proposal .prop-row').length");
+  check(rows === 2, `${rows} proposed rows`);
+  await shot("03-proposal");
+  await ev("document.querySelector('.proposal [data-create]').click()");
+  await waitFor("document.querySelectorAll('.proposal .prop-row.made').length === 2", "cards made");
+  const cards = await api(`/api/projects/${ctx.pid}/cards`);
+  check(cards.length === 2 && cards.every(c => c.column === "todo"), "cards " + JSON.stringify(cards.map(c => c.column)));
+  ctx.plan = cards.find(c => c.title === "Write login test plan"); ctx.bug = cards.find(c => c.kind === "bug");
+  return `2 cards created in To do (${cards.map(c => "#" + c.id + " " + c.kind).join(", ")}); toast: ${await toasts()}`;
+});
+
+await uc("4 Run card with QA from the board, get notified", async () => {
+  await go(`#/p/${ctx.pid}/board`);
+  await waitFor(`document.querySelector('[data-run="${ctx.plan.id}"][data-agent=qa]')`, "run menu");
+  await ev(`document.querySelector('.card[data-id="${ctx.plan.id}"] details summary').click()`);
+  await ev(`document.querySelector('[data-run="${ctx.plan.id}"][data-agent=qa]').click()`);
+  await waitFor(`[...document.querySelectorAll('.toast')].some(t => t.textContent.includes('QA finished #${ctx.plan.id}'))`, "finished toast", 15000);
+  const t = await toasts();
+  await waitFor(`document.querySelector('#projectList a[href="#/p/${ctx.pid}/chat"] .unseen-n')?.textContent === '1'`, "unseen badge");
+  const c = (await api(`/api/projects/${ctx.pid}/cards`)).find(x => x.id === ctx.plan.id);
+  check(c.column === "qa", "card column " + c.column);
+  await shot("04-notified");
+  return `toast "${t.split(" | ").find(x => x.includes("finished"))}", badge 1, card moved to QA by the agent`;
+});
+
+await uc("5 Review: send back, agent fixes, approve", async () => {
+  await go(`#/p/${ctx.pid}/board/${ctx.plan.id}`);
+  await waitFor("document.querySelector('#reviewResult')?.textContent.includes('test cases')", "review result");
+  await waitFor("document.querySelector('#cardRuns .run-status')?.textContent === 'Finished'", "runs list");
+  check(!(await ev(`document.querySelector('#projectList a[href="#/p/${ctx.pid}/chat"] .unseen-n')`)), "badge not cleared");
+  await shot("05a-review");
+  await ev("document.querySelector('#sendBack').click()");
+  await type("#backNote", "Also test the lockout after 5 wrong tries");
+  await ev("document.querySelector('#backSend').click()");
+  for (let end = Date.now() + 15000; ; await sleep(200)) {
+    const r = (await fetch(base + `/api/cards/${ctx.plan.id}/runs`).then(x => x.json())).runs;
+    if (r.length === 2 && r.every(x => x.status !== "running")) break;
+    if (Date.now() > end) throw new Error("second run did not finish");
+  }
+  await go(`#/p/${ctx.pid}/board/${ctx.plan.id}`);
+  await waitFor("document.querySelectorAll('#cardRuns .run-row').length === 2", "2 runs");
+  const total = await ev("document.querySelector('.card-runs-head .muted').textContent");
+  const result = await ev("document.querySelector('#reviewResult').textContent");
+  check(result.includes("TC-03"), "fix not shown: " + result);
+  await shot("05b-second-review");
+  await ev("document.querySelector('#approve').click()");
+  await sleep(600);
+  const c = (await api(`/api/projects/${ctx.pid}/cards`)).find(x => x.id === ctx.plan.id);
+  check(c.column === "done", "after approve " + c.column);
+  const sessions = (await api(`/api/projects/${ctx.pid}/sessions`)).filter(s => s.card_id === ctx.plan.id);
+  check(sessions.length === 1, `${sessions.length} sessions for the card; send-back should reuse the thread`);
+  return `runs: ${total}; fix shown; approved to Done; same thread reused`;
+});
+
+await uc("6 PM saves a memory", async () => {
+  await go(`#/p/${ctx.pid}/chat`);
+  await ev("document.querySelector('.newchat summary').click()");
+  await ev("document.querySelector('.newchat [data-agent=pm]').click()");
+  await waitFor("document.querySelector('.chat-head .sub')?.textContent.includes('PM')", "PM chat");
+  ctx.pmChat = +(await ev("location.hash.match(/chat\\/(\\d+)/)[1]"));
+  await type("#input", "Please remember the staging login details");
+  await enter();
+  await waitFor("[...document.querySelectorAll('.msg.assistant .body')].some(b => b.textContent.includes('Saved the staging'))", "reply", 10000);
+  await go(`#/p/${ctx.pid}/memory`);
+  await waitFor("document.querySelector('.mem-wrap')?.textContent.includes('staging.shop.test')", "memory listed");
+  return "memory saved by agent and listed in Memory tab";
+});
+
+await uc("7 PM writes a QA report artifact", async () => {
+  await go(`#/p/${ctx.pid}/chat/${ctx.pmChat}`);
+  await waitFor("document.querySelector('#input')", "chat");
+  await type("#input", "Write the QA report for the login release");
+  await enter();
+  await waitFor("[...document.querySelectorAll('.msg.assistant .body')].some(b => b.textContent.includes('Saved the QA report'))", "reply", 10000);
+  await go(`#/p/${ctx.pid}/artifacts`);
+  await waitFor("document.querySelector('.skill-list')?.textContent.includes('Login release QA report')", "artifact listed");
+  await sleep(800);
+  await shot("07-artifact");
+  return "artifact saved and listed";
+});
+
+await uc("8 QA chat with a pasted screenshot and a log", async () => {
+  await go(`#/p/${ctx.pid}/chat`);
+  await ev("document.querySelector('.newchat summary').click()");
+  await ev("document.querySelector('.newchat [data-agent=qa]').click()");
+  await waitFor("document.querySelector('.chat-head .sub')?.textContent.includes('QA')", "QA chat");
+  await send("DOM.enable");
+  const doc = await send("DOM.getDocument");
+  const q = await send("DOM.querySelector", { nodeId: doc.result.root.nodeId, selector: "#fileInput" });
+  await send("DOM.setFileInputFiles", { nodeId: q.result.nodeId, files: [`${files}/red.png`, `${files}/app.log`] });
+  await waitFor("document.querySelectorAll('#tray .att-chip.ok').length === 2", "uploads");
+  await type("#input", "Checkout shows this error, what is wrong?");
+  await enter();
+  const reply = await waitFor("[...document.querySelectorAll('.msg.assistant .body')].map(b => b.textContent).find(t => t.includes('opened'))", "reply", 10000);
+  check(reply.includes("opened 2 files") && reply.includes("Folder access: yes") && !reply.includes("readable=False"), reply);
+  await waitFor("document.querySelector('.msg.user .att-img img')?.naturalWidth > 0", "thumbnail");
+  await shot("08-attachments");
+  return reply.replace(/\s+/g, " ");
+});
+
+await uc("9 Search with ⌘K and jump to a card", async () => {
+  await go(`#/p/${ctx.pid}/board`);
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "k", code: "KeyK", modifiers: 4, windowsVirtualKeyCode: 75 });
+  await waitFor("document.querySelector('#searchInput')", "search box");
+  await send("Input.insertText", { text: "lockout" });
+  await waitFor("document.querySelector('#searchResults a.hit')", "hits");
+  const groups = await ev("[...document.querySelectorAll('#searchResults h4')].map(h => h.textContent + ':' + h.parentElement.querySelectorAll('a.hit').length).join(', ')");
+  await shot("09-search");
+  await ev("document.querySelector('#searchResults a.hit[data-kind=card]').click()");
+  await waitFor(`document.querySelector('.modal-card h3')?.textContent.includes('Card #')`, "card opened");
+  const opened = await ev("document.querySelector('.modal-card h3').textContent");
+  await ev("document.querySelector('[data-close]')?.click()");
+  return `"lockout" → ${groups}; opened ${opened}`;
+});
+
+await uc("10 Usage in Settings and on the Floor", async () => {
+  await go(`#/p/${ctx.pid}/settings`);
+  await waitFor("!document.querySelector('#projUsage').hidden", "usage panel");
+  const today = await ev("document.querySelector('#projUsage .usage-cell b').textContent");
+  const runs = await ev("document.querySelector('#projUsage .usage-cell .muted').textContent");
+  await go("#/floor");
+  const spent = await waitFor("document.querySelector('#spentToday')?.textContent", "spent today");
+  const rep = await api(`/api/projects/${ctx.pid}/usage`);
+  check(today === "$" + rep.today.cost_usd.toFixed(2), `panel ${today} vs api ${rep.today.cost_usd}`);
+  await shot("10-floor");
+  return `Shop today ${today} (${runs}); floor:${spent}`;
+});
+
+await uc("11 Stop a slow agent", async () => {
+  await go(`#/p/${ctx.pid}/chat/${ctx.pmChat}`);
+  await waitFor("document.querySelector('#input')", "chat");
+  await type("#input", "Do this slow task");
+  await enter();
+  await waitFor("document.querySelector('#send')?.textContent === 'Stop'", "busy", 5000);
+  await sleep(1000);
+  await ev("document.querySelector('#send').click()");
+  await waitFor("[...document.querySelectorAll('.msg.system')].some(m => m.textContent.includes('Stopped'))", "stopped message", 8000);
+  await waitFor("document.querySelector('#send')?.textContent === 'Send'", "idle again");
+  return "Stop ended the run; chat shows Stopped. and is usable again";
+});
+
+await uc("12 Delete the project", async () => {
+  await go(`#/p/${ctx.pid}/settings`);
+  await ev("document.querySelector('#delProj').click()");
+  await waitFor("document.querySelector('.modal-card button.danger')", "confirm");
+  await ev("document.querySelector('.modal-card button.danger').click()");
+  await waitFor("location.hash === '#/floor'", "back to floor");
+  check(!(await ev("document.querySelector('#projectList').textContent.includes('Shop')")), "still in sidebar");
+  await go(`#/p/${ctx.pid}/chat/${ctx.pmChat}`);
+  await waitFor("location.hash === '#/floor'", "stale link redirect");
+  return `removed; old link → floor with "${(await toasts()).split(" | ").pop()}"`;
+});
+
+fs.writeFileSync(`${out}/results.json`, JSON.stringify({ results, ctx }, null, 1));
+for (const r of results) console.log(`${r.ok ? "PASS" : "FAIL"}  ${r.name}  (${r.s}s)  ${r.note}`);
+ws.close();
+process.exitCode = results.every(r => r.ok) ? 0 : 1;
