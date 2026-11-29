@@ -234,31 +234,63 @@ func expandHome(p string) string {
 }
 
 func (r *Runner) systemPrompt(p Project, s Session) string {
+	return persona(s.Agent).Prompt + fmt.Sprintf("\n\nYou work inside Khinetic, project %q (id %d). The khinetic MCP tools hold this project's board (columns: %s) and shared memory. Check the board with board_list before answering status questions. Suggest new cards with board_propose, not as a text list. If this chat's title is vague or a pasted link, rename it with chat_rename after your first reply. When you offer the user choices, end with a short numbered list (2 to 5 options). Save anything the user will read, reuse or share (report, test plan, test cases, release note, checklist, diagram, small HTML tool) with artifact_save and mention its title. Keep replies short.", p.Name, p.ID, strings.Join(Columns, ", "))
+}
+
+const (
+	memoryBudget    = 4000
+	newMemoryBudget = 1500
+)
+
+func memoryLines(mems []Memory, budget int) (string, int64) {
 	var b strings.Builder
-	b.WriteString(persona(s.Agent).Prompt)
-	fmt.Fprintf(&b, "\n\nYou are working inside Khinetic, project %q (id %d). The khinetic MCP tools give you this project's board (columns: %s) and shared memory. Check the board with board_list before answering questions about status. To suggest new cards, use board_propose rather than listing them in text. If this chat's title is vague or is a pasted link, rename it with chat_rename after your first reply. When you offer the user choices, end with a short numbered list (2 to 5 options) so they can tap one. When you produce something the user will read, reuse or share (a report, test plan, test cases table, release note, checklist, diagram or small HTML tool), also save it with artifact_save so it appears in the project's Artifacts tab, and mention its title in your reply.", p.Name, p.ID, strings.Join(Columns, ", "))
-	mems, _ := r.store.Memories(p.ID, "")
-	if len(mems) > 0 {
-		b.WriteString("\n\nWhat you remember (project and global memory):\n")
-		n := 0
+	var top int64
+	for _, m := range mems {
+		top = max(top, m.ID)
+		line := strings.Join(strings.Fields(m.Content), " ")
+		if len([]rune(line)) > 300 {
+			line = string([]rune(line)[:300]) + "…"
+		}
+		scope := "project"
+		if m.ProjectID == nil {
+			scope = "global"
+		}
+		entry := fmt.Sprintf("- [%s #%d] %s\n", scope, m.ID, line)
+		if b.Len()+len(entry) > budget {
+			b.WriteString("- (more memories exist; search them with recall)\n")
+			for _, rest := range mems {
+				top = max(top, rest.ID)
+			}
+			break
+		}
+		b.WriteString(entry)
+	}
+	return b.String(), top
+}
+
+func (r *Runner) withMemory(p Project, s Session, prompt string) string {
+	mems, err := r.store.Memories(p.ID, "")
+	if err != nil || len(mems) == 0 {
+		return prompt
+	}
+	seen := r.store.MemSeen(s.ID)
+	if s.ClaudeID != "" {
+		fresh := mems[:0:0]
 		for _, m := range mems {
-			line := strings.ReplaceAll(m.Content, "\n", " ")
-			if len(line) > 400 {
-				line = line[:400] + "…"
-			}
-			scope := "project"
-			if m.ProjectID == nil {
-				scope = "global"
-			}
-			fmt.Fprintf(&b, "- [%s #%d] %s\n", scope, m.ID, line)
-			n += len(line)
-			if n > 12000 {
-				b.WriteString("- (more memories exist; use recall to search)\n")
-				break
+			if m.ID > seen {
+				fresh = append(fresh, m)
 			}
 		}
+		if len(fresh) == 0 {
+			return prompt
+		}
+		lines, top := memoryLines(fresh, newMemoryBudget)
+		_ = r.store.SetMemSeen(s.ID, top)
+		return prompt + "\n\n(New memory saved since your last message:\n" + lines + ")"
 	}
-	return b.String()
+	lines, top := memoryLines(mems, memoryBudget)
+	_ = r.store.SetMemSeen(s.ID, top)
+	return "Project memory (saved facts; recall searches all of them, remember adds one):\n" + lines + "\n---\n\n" + prompt
 }
 
 type Emit func(event string, data any)
@@ -344,6 +376,9 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 		"--allowedTools", "mcp__khinetic",
 		"--permission-mode", p.PermissionMode,
 	}
+	if !p.MySetup {
+		args = append(args, "--strict-mcp-config", "--setting-sources", "project,local")
+	}
 	if pp := projectPluginDir(r.dataDir, p.ID); hasSkills(filepath.Join(pp, "skills")) {
 		args = append(args, "--plugin-dir", pp)
 	}
@@ -363,7 +398,7 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 	cmd.Dir = dir
 	cmd.Env = claudeEnv()
 	killGroup(cmd)
-	cmd.Stdin = strings.NewReader(prompt)
+	cmd.Stdin = strings.NewReader(r.withMemory(p, s, prompt))
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err

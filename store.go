@@ -21,6 +21,7 @@ type Project struct {
 	PermissionMode string `json:"permission_mode"`
 	Model          string `json:"model"`
 	Chrome         bool   `json:"chrome"`
+	MySetup        bool   `json:"my_setup"`
 	CreatedAt      string `json:"created_at"`
 }
 
@@ -172,8 +173,10 @@ func OpenStore(path string) (*Store, error) {
 	}
 	for _, m := range []string{
 		`ALTER TABLE projects ADD COLUMN chrome INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE projects ADD COLUMN my_setup INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE sessions ADD COLUMN card_id INTEGER REFERENCES cards(id) ON DELETE SET NULL`,
 		`ALTER TABLE runs ADD COLUMN seen INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE sessions ADD COLUMN mem_seen INTEGER NOT NULL DEFAULT 0`,
 	} {
 		if _, err := db.Exec(m); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return nil, err
@@ -186,12 +189,23 @@ func OpenStore(path string) (*Store, error) {
 	return st, nil
 }
 
+func (s *Store) MemSeen(sessionID int64) int64 {
+	var n int64
+	_ = s.db.QueryRow(`SELECT mem_seen FROM sessions WHERE id=?`, sessionID).Scan(&n)
+	return n
+}
+
+func (s *Store) SetMemSeen(sessionID, id int64) error {
+	_, err := s.db.Exec(`UPDATE sessions SET mem_seen=? WHERE id=? AND mem_seen<?`, id, sessionID, id)
+	return err
+}
+
 func now() string { return time.Now().UTC().Format(time.RFC3339) }
 
 var ErrNotFound = errors.New("not found")
 
 func (s *Store) Projects() ([]Project, error) {
-	rows, err := s.db.Query(`SELECT id,name,dir,emoji,permission_mode,model,chrome,created_at FROM projects ORDER BY id`)
+	rows, err := s.db.Query(`SELECT id,name,dir,emoji,permission_mode,model,chrome,my_setup,created_at FROM projects ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -199,7 +213,7 @@ func (s *Store) Projects() ([]Project, error) {
 	out := []Project{}
 	for rows.Next() {
 		var p Project
-		if err := rows.Scan(&p.ID, &p.Name, &p.Dir, &p.Emoji, &p.PermissionMode, &p.Model, &p.Chrome, &p.CreatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Dir, &p.Emoji, &p.PermissionMode, &p.Model, &p.Chrome, &p.MySetup, &p.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -209,8 +223,8 @@ func (s *Store) Projects() ([]Project, error) {
 
 func (s *Store) Project(id int64) (Project, error) {
 	var p Project
-	err := s.db.QueryRow(`SELECT id,name,dir,emoji,permission_mode,model,chrome,created_at FROM projects WHERE id=?`, id).
-		Scan(&p.ID, &p.Name, &p.Dir, &p.Emoji, &p.PermissionMode, &p.Model, &p.Chrome, &p.CreatedAt)
+	err := s.db.QueryRow(`SELECT id,name,dir,emoji,permission_mode,model,chrome,my_setup,created_at FROM projects WHERE id=?`, id).
+		Scan(&p.ID, &p.Name, &p.Dir, &p.Emoji, &p.PermissionMode, &p.Model, &p.Chrome, &p.MySetup, &p.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
 	}
@@ -226,16 +240,16 @@ func (s *Store) SaveProject(p Project) (Project, error) {
 	}
 	if p.ID == 0 {
 		p.CreatedAt = now()
-		res, err := s.db.Exec(`INSERT INTO projects(name,dir,emoji,permission_mode,model,chrome,created_at) VALUES(?,?,?,?,?,?,?)`,
-			p.Name, p.Dir, p.Emoji, p.PermissionMode, p.Model, p.Chrome, p.CreatedAt)
+		res, err := s.db.Exec(`INSERT INTO projects(name,dir,emoji,permission_mode,model,chrome,my_setup,created_at) VALUES(?,?,?,?,?,?,?,?)`,
+			p.Name, p.Dir, p.Emoji, p.PermissionMode, p.Model, p.Chrome, p.MySetup, p.CreatedAt)
 		if err != nil {
 			return p, err
 		}
 		p.ID, _ = res.LastInsertId()
 		return p, nil
 	}
-	_, err := s.db.Exec(`UPDATE projects SET name=?,dir=?,emoji=?,permission_mode=?,model=?,chrome=? WHERE id=?`,
-		p.Name, p.Dir, p.Emoji, p.PermissionMode, p.Model, p.Chrome, p.ID)
+	_, err := s.db.Exec(`UPDATE projects SET name=?,dir=?,emoji=?,permission_mode=?,model=?,chrome=?,my_setup=? WHERE id=?`,
+		p.Name, p.Dir, p.Emoji, p.PermissionMode, p.Model, p.Chrome, p.MySetup, p.ID)
 	if err != nil {
 		return p, err
 	}

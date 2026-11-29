@@ -1157,6 +1157,8 @@ function projectForm(p) {
       <label>Agent permissions<select name="permission_mode">${Object.entries(perms).map(([k, v]) => `<option value="${k}" ${(p.permission_mode || "acceptEdits") === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
       <label class="switch-row"><span><b>Use Chrome</b><small>Agents can open and test web pages in your Chrome with Claude in Chrome. Needs the Claude in Chrome extension.</small></span>
         <span class="switch"><input type="checkbox" role="switch" name="chrome" aria-label="Use Chrome" ${p.chrome ? "checked" : ""}><span class="slider"></span></span></label>
+      <label class="switch-row"><span><b>Use my Claude Code setup</b><small>Also load your own MCP servers, plugins, hooks and user settings. Off keeps agents lean: fewer tokens per turn, and your other tools stay out of this project.</small></span>
+        <span class="switch"><input type="checkbox" role="switch" name="my_setup" aria-label="Use my Claude Code setup" ${p.my_setup ? "checked" : ""}><span class="slider"></span></span></label>
     </section>
     <section class="section"><h4>Import skills</h4>
       <div class="scope-seg" role="radiogroup" aria-label="Add skills to">
@@ -1262,6 +1264,7 @@ function pickScopeApi(form, pid) {
 function projectPayload(form) {
   const f = Object.fromEntries(new FormData(form));
   f.chrome = !!f.chrome;
+  f.my_setup = !!f.my_setup;
   f.model = f.model_pick === "__custom" ? (f.model_custom || "").trim() : f.model_pick;
   delete f.model_pick;
   delete f.model_custom;

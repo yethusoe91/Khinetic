@@ -39,7 +39,7 @@ var (
 )
 
 var mcpTools = []mcpTool{
-	{"board_list", "List cards on this project's board, grouped by column (todo, doing, qa, done).", obj(map[string]any{"column": columnEnum})},
+	{"board_list", "List cards on this project's board, grouped by column (todo, doing, qa, done). Bodies are shortened and done shows only the latest cards; pass id for one card in full, or column for every card in that column.", obj(map[string]any{"column": columnEnum, "id": num("card id to show in full")})},
 	{"board_add", "Add a card to the board. kind is task, story, or bug. priority is low, normal, high, or urgent.", obj(map[string]any{
 		"title": str("short card title"), "body": str("details in markdown: acceptance criteria, repro steps, notes"),
 		"kind":     kindEnum,
@@ -55,7 +55,7 @@ var mcpTools = []mcpTool{
 	{"remember", "Save a durable fact, decision or preference to memory. Set global=true for facts that apply to every project.", obj(map[string]any{
 		"content": str("the fact, one or two sentences"), "tags": str("comma-separated tags"), "global": map[string]any{"type": "boolean"},
 	}, "content")},
-	{"recall", "Search memory (this project plus global) by keywords.", obj(map[string]any{"query": str("keywords")})},
+	{"recall", "Search memory (this project plus global) by keywords; best matches first.", obj(map[string]any{"query": str("keywords")})},
 	{"forget", "Delete a memory by id when it is wrong or out of date.", obj(map[string]any{"id": num("memory id")}, "id")},
 	{"task_run", "Start an agent working on a board card in the background. The card moves to doing; the agent moves it to qa or done when finished.", obj(map[string]any{
 		"id": num("card id"), "agent": map[string]any{"type": "string", "enum": []string{"pm", "qa", "helper"}},
@@ -65,7 +65,7 @@ var mcpTools = []mcpTool{
 		"kind": map[string]any{"type": "string", "enum": ArtifactKinds}, "id": num("artifact id to update"),
 	}, "title", "content")},
 	{"artifact_list", "List this project's artifacts.", obj(map[string]any{})},
-	{"artifact_read", "Read an artifact's full content by id.", obj(map[string]any{"id": num("artifact id")}, "id")},
+	{"artifact_read", "Read an artifact by id. Long artifacts come in pages; pass offset to read further.", obj(map[string]any{"id": num("artifact id"), "offset": num("character offset to start from")}, "id")},
 	{"board_propose", "Propose new board cards to the user. The chat shows them with checkboxes and a Create button, so they can add them in one click. Use this instead of listing proposed cards in text and asking.", obj(map[string]any{
 		"note": str("one line on why these cards"),
 		"cards": map[string]any{"type": "array", "items": obj(map[string]any{
@@ -227,33 +227,7 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 		if err != nil {
 			return "", err
 		}
-		col := argStr(args, "column")
-		var b strings.Builder
-		for _, c := range Columns {
-			if col != "" && c != col {
-				continue
-			}
-			fmt.Fprintf(&b, "## %s\n", c)
-			n := 0
-			for _, x := range cards {
-				if x.Column != c {
-					continue
-				}
-				n++
-				fmt.Fprintf(&b, "- #%d [%s/%s] %s\n", x.ID, x.Kind, x.Priority, x.Title)
-				if x.Body != "" {
-					body := x.Body
-					if len(body) > 600 {
-						body = body[:600] + "…"
-					}
-					fmt.Fprintf(&b, "  %s\n", strings.ReplaceAll(body, "\n", "\n  "))
-				}
-			}
-			if n == 0 {
-				b.WriteString("(empty)\n")
-			}
-		}
-		return b.String(), nil
+		return boardText(cards, argStr(args, "column"), argInt(args, "id")), nil
 	case "board_add":
 		title := argStr(args, "title")
 		if title == "" {
@@ -304,26 +278,11 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 		}
 		return fmt.Sprintf("Saved memory #%d.", m.ID), nil
 	case "recall":
-		mems, err := a.store.Memories(pid, argStr(args, "query"))
+		mems, err := a.store.Memories(pid, "")
 		if err != nil {
 			return "", err
 		}
-		if len(mems) == 0 {
-			return "No matching memories.", nil
-		}
-		var b strings.Builder
-		for _, m := range mems {
-			scope := "project"
-			if m.ProjectID == nil {
-				scope = "global"
-			}
-			fmt.Fprintf(&b, "- #%d [%s] %s", m.ID, scope, m.Content)
-			if m.Tags != "" {
-				fmt.Fprintf(&b, " (tags: %s)", m.Tags)
-			}
-			b.WriteString("\n")
-		}
-		return b.String(), nil
+		return recallText(mems, argStr(args, "query")), nil
 	case "forget":
 		id := argInt(args, "id")
 		mems, _ := a.store.Memories(pid, "")
@@ -372,17 +331,25 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 		if err != nil || x.ProjectID != pid {
 			return "", fmt.Errorf("artifact %d not found", argInt(args, "id"))
 		}
-		return fmt.Sprintf("#%d %s (%s)\n\n%s", x.ID, x.Title, x.Kind, x.Content), nil
+		return pageText(fmt.Sprintf("#%d %s (%s)", x.ID, x.Title, x.Kind), x.Content, argInt(args, "offset")), nil
 	case "task_status":
 		ss, err := a.store.Sessions(pid)
 		if err != nil {
 			return "", err
 		}
 		var b strings.Builder
+		seenCard := map[int64]bool{}
+		shown, older := 0, 0
 		for _, x := range ss {
-			if x.CardID == nil {
+			if x.CardID == nil || seenCard[*x.CardID] {
 				continue
 			}
+			seenCard[*x.CardID] = true
+			if shown >= taskStatusLimit && !a.runner.Running(x.ID) {
+				older++
+				continue
+			}
+			shown++
 			state := "finished"
 			if a.runner.Running(x.ID) {
 				state = "working"
@@ -401,11 +368,11 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 			}
 			fmt.Fprintf(&b, "- card #%d (%s) · %s · %s\n", *x.CardID, col, persona(x.Agent).Name, state)
 			if last := a.store.LastAssistant(x.ID); last != "" && state != "working" {
-				if len(last) > 500 {
-					last = last[len(last)-500:]
-				}
-				fmt.Fprintf(&b, "  last summary: %s\n", strings.ReplaceAll(last, "\n", " "))
+				fmt.Fprintf(&b, "  last summary: %s\n", tailRunes(strings.Join(strings.Fields(last), " "), 300))
 			}
+		}
+		if older > 0 {
+			fmt.Fprintf(&b, "(%d older tasks not shown)\n", older)
 		}
 		if b.Len() == 0 {
 			return "No tasks have been started yet.", nil
