@@ -79,7 +79,7 @@ await uc("4 Run card with QA from the board, get notified", async () => {
 await uc("5 Review: send back, agent fixes, approve", async () => {
   await go(`#/p/${ctx.pid}/board/${ctx.plan.id}`);
   await waitFor("document.querySelector('#reviewResult')?.textContent.includes('test cases')", "review result");
-  await waitFor("document.querySelector('#cardRuns .run-status')?.textContent === 'Finished'", "runs list");
+  await waitFor("document.querySelector('#timeline .tl.run .run-status')?.textContent === 'Finished'", "timeline run");
   check(!(await ev(`document.querySelector('#projectList a[href="#/p/${ctx.pid}/chat"] .unseen-n')`)), "badge not cleared");
   await shot("05a-review");
   await ev("document.querySelector('#sendBack').click()");
@@ -91,8 +91,8 @@ await uc("5 Review: send back, agent fixes, approve", async () => {
     if (Date.now() > end) throw new Error("second run did not finish");
   }
   await go(`#/p/${ctx.pid}/board/${ctx.plan.id}`);
-  await waitFor("document.querySelectorAll('#cardRuns .run-row').length === 2", "2 runs");
-  const total = await ev("document.querySelector('.card-runs-head .muted').textContent");
+  await waitFor("document.querySelectorAll('#timeline .tl.run').length === 2 && document.querySelector('#timeline .ev-sent_back')", "2 runs and the send-back in the timeline");
+  const total = await ev("document.querySelector('#cdUsage').textContent");
   const result = await ev("document.querySelector('#reviewResult').textContent");
   check(result.includes("TC-03"), "fix not shown: " + result);
   await shot("05b-second-review");
@@ -160,8 +160,8 @@ await uc("9 Search with ⌘K and jump to a card", async () => {
   const groups = await ev("[...document.querySelectorAll('#searchResults h4')].map(h => h.textContent + ':' + h.parentElement.querySelectorAll('a.hit').length).join(', ')");
   await shot("09-search");
   await ev("document.querySelector('#searchResults a.hit[data-kind=card]').click()");
-  await waitFor(`document.querySelector('.modal-card h3')?.textContent.includes('Card #')`, "card opened");
-  const opened = await ev("document.querySelector('.modal-card h3').textContent");
+  await waitFor(`document.querySelector('.card-detail .cd-id')?.textContent.startsWith('#') && document.querySelector('#timeline .tl')`, "card opened with its timeline");
+  const opened = await ev("'Card ' + document.querySelector('.card-detail .cd-id').textContent + ' ' + document.querySelector('.card-detail h3').textContent");
   await ev("document.querySelector('[data-close]')?.click()");
   return `"lockout" → ${groups}; opened ${opened}`;
 });
@@ -240,6 +240,8 @@ await uc("13 Chain cards: QA starts when the first card is done", async () => {
   await go(`#/p/${ctx.pid}/board`);
   await waitFor(`document.querySelector('.card[data-id="${next.id}"]')`, "card on board");
   await ev(`document.querySelector('.card[data-id="${next.id}"] .card-title').click()`);
+  await waitFor("document.querySelector('.card-detail [data-edit].primary')", "card detail");
+  await ev("document.querySelector('.card-detail [data-edit].primary').click()");
   await waitFor(`document.querySelector('#depAdd option[value="${first.id}"]')`, "waits-for picker");
   await ev(`{ const s = document.querySelector('#depAdd'); s.value = "${first.id}"; s.dispatchEvent(new Event('change')) }`);
   await waitFor("document.querySelector('#depRunHint').textContent.includes('by itself')", "start-with hint");

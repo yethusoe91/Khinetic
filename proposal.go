@@ -101,7 +101,7 @@ func (a *App) acceptProposal(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		c, err := a.store.SaveCard(Card{ProjectID: s.ProjectID, Title: pc.Title, Body: pc.Body, Kind: pc.Kind, Priority: pc.Priority, Column: "todo", RunAgent: pc.Agent, WaitsFor: deps})
+		c, err := a.store.SaveCard(Card{ProjectID: s.ProjectID, Title: pc.Title, Body: pc.Body, Kind: pc.Kind, Priority: pc.Priority, Column: "todo", RunAgent: pc.Agent, WaitsFor: deps, By: "you"})
 		if err != nil {
 			fail(w, err)
 			return

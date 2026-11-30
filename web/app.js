@@ -24,14 +24,16 @@ const ICON = {
   puzzle: '<path d="M14 3l7 7-7 7"/><path d="M3 10h18"/>',
   floor: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  dots: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+  retry: '<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/>',
+  down: '<path d="M12 5v14M5 12l7 7 7-7"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
   warn: '<path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
   doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
   download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
   open: '<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>',
   folder: '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
-  up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
-  home: '<path d="M3 11l9-7 9 7v9H3z"/><path d="M9 20v-6h6v6"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   filter: '<path d="M4 5h16l-6 8v6l-4-1v-5z"/>',
   check: '<path d="M5 12l5 5 9-10"/>',
@@ -573,6 +575,80 @@ async function promptTemplateMenu(projectId, input, anchor) {
   const first = $("button", menu); if (first) first.focus();
 }
 
+const THEMES = [
+  { key: "rose", name: "Rose", note: "Warm charcoal, rose pink", dots: ["#1D191C", "#E0607F", "#F7F4F1"] },
+  { key: "dusk", name: "Dusk", note: "Midnight blue, soft lavender", dots: ["#0F1220", "#8B7CF6", "#F4F3FA"] },
+  { key: "sage", name: "Sage", note: "Charcoal, sage green, serif", dots: ["#151714", "#8FB08A", "#F3F2EC"] },
+  { key: "mist", name: "Mist", note: "Cool black, soft teal", dots: ["#0D1114", "#4CC9C4", "#F0F5F6"] },
+];
+
+const BREAKS = [
+  { key: "water", every: 30, icon: "💧", text: "Drink some water", next: "30 minutes" },
+  { key: "restroom", every: 120, icon: "🚻", text: "Restroom break", next: "2 hours" },
+];
+
+function setupBreaks() {
+  const box = $("#breakBox");
+  const last = k => +localStorage.getItem("break-" + k) || 0;
+  BREAKS.forEach(b => { if (!last(b.key)) localStorage.setItem("break-" + b.key, Date.now()); });
+  let shown = "";
+  const draw = () => {
+    const due = localStorage.getItem("breaks") === "off" ? [] : BREAKS.filter(b => Date.now() - last(b.key) >= b.every * 60000);
+    const sig = due.map(b => b.key).join();
+    if (sig === shown) return;
+    const fresh = due.filter(b => !shown.split(",").includes(b.key));
+    shown = sig;
+    box.hidden = !due.length;
+    box.innerHTML = due.map(b => `<div class="break br-${b.key}">
+        <button type="button" class="break-icon" data-done="${b.key}" title="${esc(b.text)}. Click when done." aria-label="${esc(b.text)}: done">${b.icon}</button>
+        <span class="break-text label">${esc(b.text)}</span>
+        <button type="button" class="break-done label" data-done="${b.key}" title="Remind me again in ${b.next}">Done</button></div>`).join("");
+    $$("[data-done]", box).forEach(x => x.onclick = () => { localStorage.setItem("break-" + x.dataset.done, Date.now()); draw(); });
+    if (document.hidden && "Notification" in window && Notification.permission === "granted") fresh.forEach(b => new Notification(`${b.icon} ${b.text}`, { tag: "break-" + b.key }));
+  };
+  draw();
+  setInterval(draw, 30000);
+  window.drawBreaks = () => { BREAKS.forEach(b => localStorage.setItem("break-" + b.key, Date.now())); shown = "-"; draw(); };
+}
+
+function setupThemeButton() {
+  const btn = $("#themeBtn");
+  const close = () => { $("#themeMenu")?.remove(); btn.setAttribute("aria-expanded", "false"); document.removeEventListener("mousedown", outside); removeEventListener("resize", close); };
+  const outside = e => { const m = $("#themeMenu"); if (m && !m.contains(e.target) && !btn.contains(e.target)) close(); };
+  const draw = menu => {
+    const cur = document.documentElement.dataset.theme, mode = document.documentElement.dataset.mode;
+    menu.innerHTML = `<div class="menu-label">Theme</div>
+      ${THEMES.map(t => `<button type="button" role="menuitemradio" aria-checked="${t.key === cur}" data-theme="${t.key}" class="${t.key === cur ? "on" : ""}">
+        <span class="swatch">${t.dots.map(c => `<i style="background:${c}"></i>`).join("")}</span>
+        <span class="tname"><b>${t.name}</b><small>${t.note}</small></span>${t.key === cur ? svg(ICON.check, 15) : ""}</button>`).join("")}
+      <div class="menu-label">Mode</div>
+      <div class="mode-seg" role="radiogroup" aria-label="Mode">${["system", "light", "dark"].map(m => `<button type="button" role="radio" aria-checked="${m === mode}" data-mode="${m}" class="${m === mode ? "on" : ""}">${m[0].toUpperCase() + m.slice(1)}</button>`).join("")}</div>
+      <div class="menu-label">Break reminders <span class="muted">water 30 min · restroom 2 h</span></div>
+      <div class="mode-seg two" role="radiogroup" aria-label="Break reminders">${["on", "off"].map(m => { const cur = localStorage.getItem("breaks") === "off" ? "off" : "on"; return `<button type="button" role="radio" aria-checked="${m === cur}" data-breaks="${m}" class="${m === cur ? "on" : ""}">${m === "on" ? "On" : "Off"}</button>`; }).join("")}</div>`;
+    const save = (k, v) => { try { localStorage.setItem(k, v); } catch {} window.applyTheme(); draw(menu); };
+    $$("[data-theme]", menu).forEach(b => b.onclick = () => save("theme", b.dataset.theme));
+    $$("[data-mode]", menu).forEach(b => b.onclick = () => save("mode", b.dataset.mode));
+    $$("[data-breaks]", menu).forEach(b => b.onclick = () => { try { localStorage.setItem("breaks", b.dataset.breaks); } catch {} window.drawBreaks(); draw(menu); });
+  };
+  btn.onclick = () => {
+    if ($("#themeMenu")) { close(); return; }
+    const menu = document.createElement("div");
+    menu.id = "themeMenu";
+    menu.className = "menu theme-menu";
+    menu.setAttribute("role", "menu");
+    draw(menu);
+    document.body.appendChild(menu);
+    const r = btn.closest(".side-bottom").getBoundingClientRect();
+    menu.style.left = Math.max(8, r.left) + "px";
+    menu.style.bottom = (innerHeight - r.top + 8) + "px";
+    btn.setAttribute("aria-expanded", "true");
+    menu.onkeydown = e => { if (e.key === "Escape") { close(); btn.focus(); } };
+    document.addEventListener("mousedown", outside);
+    addEventListener("resize", close);
+    $("button.on", menu)?.focus();
+  };
+}
+
 async function floorView(filter = "") {
   if (!FLOOR_FILTERS[filter]) filter = "";
   const main = $("#main");
@@ -661,9 +737,135 @@ function sessMeta(s) {
   return `<span class="meta">${s.card_id ? "task · " : ""}${ago(s.updated_at)}</span>`;
 }
 
+const STARTERS = {
+  lead: ["Plan the next release and split it into cards", "What is blocking the board right now?", "Triage the open bugs and suggest who takes each"],
+  pm: ["Write user stories for ", "Draft release notes from the Done cards", "Summarize what changed this week"],
+  qa: ["Write test cases for ", "Run a smoke test on ", "List the riskiest areas to test next"],
+  helper: ["Summarize this project's board", "Explain ", "Draft a short update for the team about "],
+};
+
+const CARD_COL = { todo: "To do", doing: "Doing", qa: "QA", done: "Done" };
+
+function dayGroup(iso) {
+  const d = new Date(iso), today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const diff = Math.round((today - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+  return diff <= 0 ? "Today" : diff === 1 ? "Yesterday" : diff < 7 ? "This week" : "Earlier";
+}
+
+function clock(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  const t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${t}`;
+}
+
+function timeHTML(m) {
+  return m.created_at ? `<time class="msg-time" datetime="${esc(m.created_at)}" title="${esc(new Date(m.created_at).toLocaleString())}">${esc(clock(m.created_at))}</time>` : "";
+}
+
+function startersHTML(per) {
+  const list = STARTERS[per.key] || STARTERS.helper;
+  return `<div class="empty small chat-start"><div class="empty-icon">${svg(ICON[per.key] || ICON.helper, 24)}</div>
+    <h3>Start with ${esc(per.name)}</h3><p>Pick a starter or write your own. Type <b>#</b> to link a card.</p>
+    <div class="starters" id="starters">${list.map(s => `<button type="button" class="starter" data-say="${esc(s)}">${esc(s.endsWith(" ") ? s.trim() + "…" : s)}</button>`).join("")}</div></div>`;
+}
+
+function chatMarkdown(title, per, list) {
+  const parts = list.filter(m => (m.role === "user" || m.role === "assistant") && m.content)
+    .map(m => `**${m.role === "user" ? "You" : per.name}:**\n\n${m.content}`);
+  return `# ${title}\n\n${parts.join("\n\n---\n\n")}\n`;
+}
+
+function cardSuggest(input, getCards, anchor) {
+  let box = null, items = [], sel = 0;
+  const close = () => { box?.remove(); box = null; };
+  const token = () => {
+    const before = input.value.slice(0, input.selectionStart);
+    const m = before.match(/(^|\s)#(\w*)$/);
+    return m ? { q: m[2].toLowerCase(), start: before.length - m[2].length - 1 } : null;
+  };
+  const pick = c => {
+    const t = token();
+    if (!t) { close(); return; }
+    const end = input.selectionStart, ins = `#${c.id} `;
+    input.value = input.value.slice(0, t.start) + ins + input.value.slice(end);
+    const pos = t.start + ins.length;
+    input.setSelectionRange(pos, pos);
+    close();
+    input.dispatchEvent(new Event("input"));
+    input.focus();
+  };
+  const draw = () => {
+    box.innerHTML = items.map((c, i) => `<button type="button" role="option" aria-selected="${i === sel}" class="${i === sel ? "on" : ""}" data-i="${i}"><b>#${c.id}</b><span>${esc(c.title)}</span><small>${esc(CARD_COL[c.column] || c.column)}</small></button>`).join("");
+    $$("[data-i]", box).forEach(b => b.onmousedown = e => { e.preventDefault(); pick(items[+b.dataset.i]); });
+  };
+  const update = async () => {
+    if (!token()) { close(); return; }
+    const cards = await getCards();
+    const t = token();
+    if (!t) { close(); return; }
+    items = cards.filter(c => String(c.id).startsWith(t.q) || c.title.toLowerCase().includes(t.q)).slice(0, 6);
+    if (!items.length) { close(); return; }
+    if (!box) {
+      box = htmlEl(`<div class="card-suggest" role="listbox" aria-label="Link a card"></div>`);
+      anchor.appendChild(box);
+      sel = 0;
+    }
+    sel = Math.min(sel, items.length - 1);
+    draw();
+  };
+  input.addEventListener("input", update);
+  input.addEventListener("blur", () => setTimeout(close, 120));
+  return {
+    handle(e) {
+      if (!box) return false;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length; draw(); return true; }
+      if ((e.key === "Enter" && !e.shiftKey && !e.isComposing) || e.key === "Tab") { e.preventDefault(); pick(items[sel]); return true; }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); return true; }
+      return false;
+    },
+  };
+}
+
+function linkCards(root, cards, sel = ".msg .body, .note, .btw-a") {
+  const byId = new Map(cards.map(c => [c.id, c]));
+  if (!byId.size) return;
+  const re = /(^|[\s(\[,;:])#(\d{1,9})\b/g;
+  for (const scope of $$(sel, root)) {
+    const walk = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, {
+      acceptNode: n => n.parentElement.closest("code, pre, a, button") ? NodeFilter.FILTER_REJECT : re.test(n.data) ? (re.lastIndex = 0, NodeFilter.FILTER_ACCEPT) : NodeFilter.FILTER_SKIP,
+    });
+    const nodes = [];
+    while (walk.nextNode()) nodes.push(walk.currentNode);
+    for (const node of nodes) {
+      const frag = document.createDocumentFragment();
+      let last = 0, hit = false;
+      for (const m of node.data.matchAll(re)) {
+        const c = byId.get(+m[2]);
+        if (!c) continue;
+        const at = m.index + m[1].length;
+        frag.append(node.data.slice(last, at));
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "card-ref";
+        b.dataset.card = c.id;
+        b.title = `${c.title} · ${CARD_COL[c.column] || c.column}`;
+        b.textContent = `#${c.id}`;
+        frag.append(b);
+        last = at + m[2].length + 1;
+        hit = true;
+      }
+      if (!hit) continue;
+      frag.append(node.data.slice(last));
+      node.replaceWith(frag);
+    }
+  }
+}
+
 async function chatView(p, pane, sid) {
   const roles = { lead: "Plans and hands out work", pm: "Stories, notes, updates", qa: "Tests and bug reports", helper: "Anything else" };
-  const mini = localStorage.getItem("chatsMini") !== "0";
+  const mini = localStorage.getItem("chatsMini") === "1";
   pane.classList.toggle("chats-mini", mini);
   pane.innerHTML = `<aside class="sessions" aria-label="Chats">
       <div class="sess-head">
@@ -692,13 +894,38 @@ async function chatView(p, pane, sid) {
   const live = new Set((state.floor.find(r => r.id === p.id)?.agents || []).filter(a => a.state === "working").map(a => a.session_id));
   sessions.forEach(s => { s.running = live.has(s.id); });
   const list = $("#sessionList");
-  list.innerHTML = sessions.length ? sessions.map(s => `<a href="#/p/${p.id}/chat/${s.id}" class="sess ${s.id === sid ? "on" : ""} ${pc(s.agent)}" data-title="${esc(s.title.toLowerCase())}" title="${esc(s.title)}">
-      ${initials(s.agent)}<span class="txt"><span class="t">${esc(s.title)}</span>${sessMeta(s)}</span>
-      <button type="button" class="icon del" data-del="${s.id}" title="Delete chat" aria-label="Delete chat ${esc(s.title)}">${svg(ICON.x, 14)}</button></a>`).join("")
+  sessions.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  const row = s => `<a href="#/p/${p.id}/chat/${s.id}" class="sess ${s.id === sid ? "on" : ""} ${pc(s.agent)}" data-sid="${s.id}" data-title="${esc(s.title.toLowerCase())}" title="${esc(s.title)}">
+      ${initials(s.agent)}<span class="txt"><span class="t">${esc(s.title)}</span>${sessMeta(s)}<span class="snip" hidden></span></span>
+      <button type="button" class="icon del" data-del="${s.id}" title="Delete chat" aria-label="Delete chat ${esc(s.title)}">${svg(ICON.x, 14)}</button></a>`;
+  const groups = [];
+  for (const s of sessions) {
+    const g = dayGroup(s.updated_at), last = groups[groups.length - 1];
+    if (last && last[0] === g) last[1].push(s); else groups.push([g, [s]]);
+  }
+  list.innerHTML = sessions.length ? groups.map(([g, ss]) => `<div class="sess-group" role="group" aria-label="${g}"><div class="sess-day">${g}</div>${ss.map(row).join("")}</div>`).join("")
     : `<div class="empty small sess-empty"><p>No chats yet. Press <b>New</b> to start one.</p></div>`;
+  let searchTimer, searchSeq = 0;
   $("#sessSearch").oninput = e => {
-    const q = e.target.value.trim().toLowerCase();
-    $$(".sess", list).forEach(a => { a.hidden = q && !a.dataset.title.includes(q); });
+    const q = e.target.value.trim(), lq = q.toLowerCase();
+    const show = hits => {
+      $$(".sess", list).forEach(a => {
+        const inTitle = a.dataset.title.includes(lq), hit = hits && hits.get(+a.dataset.sid);
+        a.hidden = !!q && !inTitle && !hit;
+        const sn = $(".snip", a);
+        sn.hidden = !hit || inTitle;
+        sn.textContent = hit && !inTitle ? hit : "";
+      });
+      $$(".sess-group", list).forEach(g => { g.hidden = !$$(".sess", g).some(a => !a.hidden); });
+    };
+    clearTimeout(searchTimer);
+    const my = ++searchSeq;
+    show(null);
+    if (q.length < 2) return;
+    searchTimer = setTimeout(async () => {
+      const r = await api("GET", `/api/search?q=${encodeURIComponent(q)}&project=${p.id}`).catch(() => null);
+      if (r && my === searchSeq) show(new Map(r.chats.map(h => [h.id, h.snippet])));
+    }, 250);
   };
   $$("[data-del]", list).forEach(b => b.onclick = async e => {
     e.preventDefault();
@@ -728,8 +955,16 @@ async function renderChat(p, session) {
   chat.className = "chat " + pc(session.agent);
   chat.innerHTML = `<div class="chat-head">${initials(session.agent, "lg")}
       <div class="who"><b class="title">${esc(session.title)}</b><span class="sub">${esc(per.name)} agent${p.chrome ? " · Chrome on" : ""}<span id="chatCost"></span></span></div>
-      <div class="right"><span id="pageSlot"></span><span class="pill live" id="livePill" hidden><span class="live-dot"></span>Working</span><button type="button" id="renameBtn">Rename</button></div></div>
+      <div class="right">${session.card_id ? `<button type="button" class="card-chip" data-act="card" title="Open card #${session.card_id}">#${session.card_id}<span id="cardTitle"></span></button>` : ""}<span id="pageSlot"></span><span class="pill live" id="livePill" hidden><span class="live-dot"></span>Working</span>
+        <div class="split dd chat-more"><details><summary title="Chat options" aria-label="Chat options">${svg(ICON.dots, 18)}</summary>
+          <div class="menu" role="menu">
+            <button type="button" role="menuitem" data-act="rename">${svg(ICON.edit, 15)}Rename</button>
+            <button type="button" role="menuitem" data-act="copy">${svg(ICON.copy, 15)}Copy as Markdown</button>
+            ${session.card_id ? `<button type="button" role="menuitem" data-act="card">${svg(ICON.plusbox, 15)}Open card #${session.card_id}</button>` : ""}
+            <button type="button" role="menuitem" class="danger-item" data-act="delete">${svg(ICON.x, 15)}Delete chat</button>
+          </div></details></div></div></div>
     <div class="msgs" id="msgs"></div>
+    <div class="jump-wrap"><button type="button" id="jumpBtn" class="jump" hidden>${svg(ICON.down, 14)}Latest</button></div>
     <div class="quick" id="quick" hidden></div>
     <div class="pending" id="pendingBox" hidden></div>
     <div class="tray" id="tray" hidden></div>
@@ -742,13 +977,42 @@ async function renderChat(p, session) {
       <button type="button" id="stopBtn" class="stop" hidden aria-label="Stop ${esc(per.name)}">Stop</button>
       <button type="submit" id="send" class="primary">Send</button>
     </form>
-    <div class="composer-hint">Enter to send · While ${esc(per.name)} works, questions get a quick answer and instructions steer the work</div>`;
-  $("#renameBtn").onclick = async () => {
-    const t = await askText({ title: "Rename chat", label: "Title", value: $(".chat-head .title", chat).textContent });
-    if (t && (await attempt(() => api("PATCH", `/api/sessions/${session.id}`, { title: t })))) route();
+`;
+  let cards = null;
+  const loadCards = async () => {
+    if (!cards) {
+      const cs = await api("GET", `/api/projects/${p.id}/cards`).catch(() => []);
+      cards = cs.sort((a, b) => (a.column === "done") - (b.column === "done") || b.id - a.id);
+    }
+    return cards;
   };
+  const act = async a => {
+    const more = $(".chat-more details", chat);
+    if (more) more.open = false;
+    if (a === "rename") {
+      const t = await askText({ title: "Rename chat", label: "Title", value: $(".chat-head .title", chat).textContent });
+      if (t && (await attempt(() => api("PATCH", `/api/sessions/${session.id}`, { title: t })))) route();
+    } else if (a === "copy") {
+      navigator.clipboard.writeText(chatMarkdown($(".chat-head .title", chat).textContent, per, data.messages)).then(() => toast("Copied as Markdown", "ok"), () => toast("Copy failed"));
+    } else if (a === "card") {
+      const c = (await loadCards()).find(x => x.id === session.card_id);
+      if (c) cardModal(p, c); else toast("This card no longer exists.", "err");
+    } else if (a === "delete") {
+      const title = $(".chat-head .title", chat).textContent;
+      if (!(await askConfirm({ title: "Delete this chat?", body: `“${title}” and its messages will be removed.`, ok: "Delete", danger: true }))) return;
+      if (!(await attempt(() => api("DELETE", `/api/sessions/${session.id}`)))) return;
+      toast("Chat deleted", "ok");
+      location.hash = `#/p/${p.id}/chat`;
+    }
+  };
+  $$("[data-act]", chat).forEach(b => b.onclick = () => act(b.dataset.act));
+  if (session.card_id) loadCards().then(cs => { const c = cs.find(x => x.id === session.card_id), el = $("#cardTitle", chat); if (c && el) el.textContent = c.title; });
   const msgs = $("#msgs");
+  const jump = $("#jumpBtn", chat);
+  msgs.onscroll = () => { jump.hidden = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 240; };
+  jump.onclick = () => msgs.scrollTo({ top: msgs.scrollHeight, behavior: "smooth" });
   const data = await api("GET", `/api/sessions/${session.id}/messages`);
+  const lastUser = [...data.messages].reverse().find(m => m.role === "user");
   markSeen("sessions", session.id);
   if (data.usage && data.usage.runs) {
     const c = $("#chatCost", chat);
@@ -757,15 +1021,57 @@ async function renderChat(p, session) {
   }
   const page = lastPage(data.messages);
   if (page) $("#pageSlot", chat).innerHTML = pageLinkHTML(page);
-  msgs.innerHTML = renderMsgs(data.messages) || `<div class="empty small"><div class="empty-icon">${svg(ICON[per.key] || ICON.helper, 24)}</div><p>Say hello to ${esc(per.name)}.</p></div>`;
+  msgs.innerHTML = renderMsgs(data.messages) || startersHTML(per);
   msgs.scrollTop = msgs.scrollHeight;
   bindProposals(msgs, p, session);
+  loadCards().then(cs => linkCards(msgs, cs));
+  msgs.addEventListener("click", async e => {
+    const ref = e.target.closest(".card-ref");
+    if (!ref) return;
+    const c = (await loadCards()).find(x => x.id === +ref.dataset.card);
+    if (c) cardModal(p, c); else toast("This card no longer exists.", "err");
+  });
 
   const input = $("#input"), send = $("#send"), stopBtn = $("#stopBtn");
   input.value = draft;
   const grow = () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 240) + "px"; };
   input.oninput = grow;
-  input.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#composer").requestSubmit(); } };
+  const fillInput = text => { input.value = text; grow(); input.focus(); input.setSelectionRange(text.length, text.length); };
+  const editLast = () => fillInput(lastUser.content);
+  const suggest = cardSuggest(input, loadCards, $("#composer", chat));
+  input.onkeydown = e => {
+    if (suggest.handle(e)) return;
+    if (e.key === "ArrowUp" && !input.value && lastUser?.content && !chat.classList.contains("busy")) { e.preventDefault(); editLast(); return; }
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#composer").requestSubmit(); }
+  };
+  const starters = $("#starters", msgs);
+  if (starters) {
+    $$("[data-say]", starters).forEach(b => b.onclick = () => fillInput(b.dataset.say));
+    api("GET", `/api/templates?project=${p.id}`).catch(() => []).then(all => {
+      const ts = all.filter(t => t.kind === "prompt").slice(0, 3);
+      if (!starters.isConnected || !ts.length) return;
+      starters.insertAdjacentHTML("beforeend", ts.map(t => `<button type="button" class="starter tpl" data-tpl="${t.id}" title="Template">${svg(ICON.doc, 14)}<span>${esc(t.name)}</span></button>`).join(""));
+      $$("[data-tpl]", starters).forEach(b => b.onclick = async () => {
+        const t = ts.find(x => x.id === +b.dataset.tpl);
+        const v = await askTemplate(t);
+        if (v) fillInput(fillTemplate(t.body, v));
+      });
+    });
+  }
+  const decorate = () => {
+    if (!lastUser || chat.classList.contains("busy")) return;
+    const users = $$(".msg.user", msgs), u = users[users.length - 1];
+    if (u && lastUser.content) {
+      u.insertAdjacentHTML("beforeend", `<button type="button" class="icon edit" title="Edit and send again (↑)" aria-label="Edit and send again">${svg(ICON.edit, 14)}</button>`);
+      $(".edit", u).onclick = editLast;
+    }
+    const tail = data.messages.slice(data.messages.lastIndexOf(lastUser) + 1);
+    if (tail.some(m => m.role === "assistant") || !tail.some(m => m.role === "error" || m.role === "system")) return;
+    const ends = $$(".msg.error, .msg.system", msgs), end = ends[ends.length - 1];
+    if (!end) return;
+    end.insertAdjacentHTML("beforeend", `<button type="button" class="retry">${svg(ICON.retry, 13)}Retry</button>`);
+    $(".retry", end).onclick = () => { input.value = lastUser.content || "Try again."; $("#composer").requestSubmit(); };
+  };
   const quick = $("#quick");
   const showQuick = () => {
     const last = data.messages.filter(m => !["tool", "note", "proposal", "btw"].includes(m.role)).pop();
@@ -812,13 +1118,15 @@ async function renderChat(p, session) {
         const stick = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
         msgs.innerHTML = renderMsgs(d.messages);
         bindProposals(msgs, p, session);
+        cards = null;
+        loadCards().then(cs => linkCards(msgs, cs));
         if (stick) msgs.scrollTop = msgs.scrollHeight;
       }
       if (!d.running && !d.queued.length) { clearInterval(t); renderChat(p, (await refreshSession(p, session.id)) || session); }
     }, 1500);
   };
   let streaming = false;
-  if (data.running || data.queued?.length) { setBusy(true); watch(); } else showQuick();
+  if (data.running || data.queued?.length) { setBusy(true); watch(); } else { showQuick(); decorate(); }
   const tray = attachTray(chat, session);
   const askBtw = async q => {
     if (!q) { toast("Type a question after /btw"); return; }
@@ -1141,10 +1449,10 @@ function msgHTML(m) {
   if (m.role === "note") return `<div class="note">${md(m.content)}</div>`;
   if (m.role === "proposal") return proposalHTML(m);
   if (m.role === "btw") { try { return btwHTML(JSON.parse(m.content)); } catch { return ""; } }
-  if (m.role === "error") return `<div class="msg error" role="alert">${esc(m.content)}</div>`;
+  if (m.role === "error") return `<div class="msg error" role="alert">${esc(m.content)}${timeHTML(m)}</div>`;
   if (m.role === "system") return `<div class="msg system">${esc(m.content)}</div>`;
-  if (m.role === "user") return `<div class="msg user">${m.content ? `<div class="body">${esc(m.content).replace(/\n/g, "<br>")}</div>` : ""}${attachmentsHTML(m.attachments)}</div>`;
-  return `<div class="msg assistant"><div class="body">${md(m.content)}</div><button type="button" class="icon copy" title="Copy" aria-label="Copy message" data-copy="${esc(m.content)}">${svg(ICON.copy, 15)}</button></div>`;
+  if (m.role === "user") return `<div class="msg user">${m.content ? `<div class="body">${esc(m.content).replace(/\n/g, "<br>")}</div>` : ""}${attachmentsHTML(m.attachments)}${timeHTML(m)}</div>`;
+  return `<div class="msg assistant"><div class="body">${md(m.content)}</div><button type="button" class="icon copy" title="Copy" aria-label="Copy message" data-copy="${esc(m.content)}">${svg(ICON.copy, 15)}</button>${timeHTML(m)}</div>`;
 }
 
 async function stream(url, body, on) {
@@ -1282,10 +1590,52 @@ async function startRun(p, c, agent) {
 }
 
 function cardModal(p, c) {
-  const isNew = !c.id;
+  return c.id ? cardDetail(p, c) : cardForm(p, c);
+}
+
+const WHO = a => a === "you" ? "You" : a === "agent" ? "An agent" : a ? persona(a).name : "";
+const EVENT_ICON = { created: "plus", moved: "lines", edited: "edit", priority: "warn", waits: "wait", approved: "check", sent_back: "retry" };
+
+function eventItemHTML(e, at) {
+  const who = WHO(e.actor), b = who ? `<b>${esc(who)}</b> ` : "";
+  const [from, to] = (e.detail || "").split(">");
+  const col = k => `<span class="tl-col">${esc(COLNAME[k] || k)}</span>`;
+  const text = {
+    created: () => (who ? `${b}created this card` : "Card created") + (e.detail ? ` in ${col(e.detail)}` : ""),
+    moved: () => `${b}moved it ${col(from)} → ${col(to)}`,
+    edited: () => `${b}edited the ${esc(e.detail)}`,
+    priority: () => `${b}changed priority ${esc(from)} → <b>${esc(to)}</b>`,
+    waits: () => e.detail ? `${b}set it to wait for ${esc(e.detail)}` : `${b}removed what it waits for`,
+    approved: () => `${b}approved it`,
+    sent_back: () => `${b}sent it back`,
+  }[e.kind];
+  return `<li class="tl ev-${esc(e.kind)}"><span class="tl-icon">${svg(ICON[EVENT_ICON[e.kind]] || ICON.lines, 13)}</span>
+    <div class="tl-main"><div class="tl-text">${text ? text() : `${b}${esc(e.kind)}`}</div>
+    ${e.kind === "sent_back" && e.detail ? `<blockquote class="tl-note">${esc(e.detail)}</blockquote>` : ""}
+    <time class="tl-time" title="${esc(new Date(at).toLocaleString())}">${esc(clock(at))}</time></div></li>`;
+}
+
+function runItemHTML(p, r) {
+  const secs = Math.max(0, Math.round(((r.ended_at ? new Date(r.ended_at) : Date.now()) - new Date(r.started_at)) / 1000));
+  const live = r.status === "running";
+  return `<li class="tl run st-${esc(r.status)}"><span class="tl-icon">${live ? `<span class="live-dot"></span>` : svg(ICON.play, 11, 0, "currentColor")}</span>
+    <div class="tl-main"><div class="tl-text"><b>${esc(persona(r.agent).name)}</b> ${live ? "is working on it" : "ran it"} <span class="run-status ${esc(r.status)}">${RUN_STATUS[r.status] || esc(r.status)}</span></div>
+    ${r.error && r.status === "error" ? `<div class="tl-err">${esc(r.error)}</div>` : ""}
+    <div class="tl-meta"><time title="${esc(new Date(r.started_at).toLocaleString())}">${esc(clock(r.started_at))}</time> · ${dur(secs)}${live ? "" : ` · <span title="${esc(usageTitle(r))}">${usd(r.cost_usd)}</span>`}${r.session_id ? ` · <a href="#/p/${p.id}/chat/${r.session_id}">Open thread</a>` : ""}</div></div></li>`;
+}
+
+function timelineHTML(p, c, d) {
+  const items = d.events.map(e => ({ at: e.created_at, e }));
+  if (!d.events.some(e => e.kind === "created")) items.push({ at: c.created_at, e: { kind: "created", actor: "", detail: "" } });
+  d.runs.forEach(r => items.push({ at: r.started_at, r }));
+  items.sort((x, y) => x.at.localeCompare(y.at));
+  return items.map(x => x.r ? runItemHTML(p, x.r) : eventItemHTML(x.e, x.at)).join("");
+}
+
+function cardDetail(p, c) {
   const onBoard = () => location.hash.startsWith(`#/p/${p.id}/board`);
-  const refresh = () => { if (onBoard()) boardView(p, $("#pane")); else route(); };
-  const review = !isNew && c.column === "qa";
+  const refresh = () => { if (onBoard()) boardView(p, $("#pane")); else if (location.hash.startsWith("#/floor")) route(); };
+  const review = c.column === "qa";
   const who = c.agent ? persona(c.agent).name : "";
   const reviewHTML = !review ? "" : `<section class="review">
       <div class="review-head"><span class="pill review-pill">Waiting for your review</span>${c.agent ? `<span class="review-who">${initials(c.agent)}<span>${esc(who)} finished this</span></span>` : `<span class="muted small">No agent ran this card. It was moved here by hand.</span>`}</div>
@@ -1301,9 +1651,81 @@ function cardModal(p, c) {
         <div class="review-acts"><button type="button" id="backCancel">Cancel</button><button type="button" class="primary" id="backSend">Send back</button></div>
       </div>
     </section>`;
+  const runAgent = c.run_agent || suggestAgent(c);
+  const canRun = !c.running && !c.blocked && (c.column === "todo" || c.column === "doing");
+  const fact = (label, value) => `<div class="cd-fact"><span>${label}</span><div>${value}</div></div>`;
+  modal(`<div class="card-detail">
+      <div class="cd-head">
+        <span class="cd-id">#${c.id}</span><h3>${esc(c.title)}</h3>
+        <div class="cd-tags"><span class="tag col-tag col-${esc(c.column)}">${esc(COLNAME[c.column] || c.column)}</span><span class="tag kind-${esc(c.kind)}">${esc(c.kind)}</span>${c.priority !== "normal" ? `<span class="tag prio-${esc(c.priority)}">${esc(c.priority)}</span>` : ""}${c.blocked ? `<span class="tag wait-tag">${svg(ICON.wait, 12)}waiting</span>` : ""}${c.running ? `<span class="pill live"><span class="live-dot"></span>${esc(persona(c.agent).name)} working</span>` : ""}</div>
+      </div>
+      <div class="cd-grid">
+        <div class="cd-main">
+          ${reviewHTML}
+          <section class="cd-sec"><h4>Details</h4>${(c.body || "").trim() ? `<div class="cd-body body">${md(c.body)}</div>` : `<p class="muted">No details yet. <button type="button" class="link-btn" data-edit>Add details</button></p>`}</section>
+          <section class="cd-facts">
+            ${fact("Waits for", (c.waits_for || []).length ? c.waits_for.map(id => `<button type="button" class="card-ref" data-card="${id}">#${id}</button>`).join(" ") : `<span class="muted">Nothing</span>`)}
+            ${fact("Runs with", c.run_agent ? `<span class="cd-agent">${initials(c.run_agent)}${esc(persona(c.run_agent).name)}</span>` : `<span class="muted">Picked when you run it</span>`)}
+            ${fact("Created", `<span title="${esc(new Date(c.created_at).toLocaleString())}">${esc(ago(c.created_at))}</span>`)}
+            ${c.session_id ? fact("Thread", `<a href="#/p/${p.id}/chat/${c.session_id}">Open agent thread</a>`) : ""}
+          </section>
+        </div>
+        <aside class="cd-side" aria-label="Activity">
+          <div class="cd-side-head"><h4>Activity</h4><span class="muted small" id="cdUsage"></span></div>
+          <ol class="timeline" id="timeline"><li class="muted small">Loading…</li></ol>
+        </aside>
+      </div>
+      <div class="actions">
+        <button type="button" class="danger" id="delCard">Delete</button>
+        <span class="grow"></span>
+        ${canRun ? `<button type="button" id="cdRun">${svg(ICON.play, 11, 0, "currentColor")}Run with ${esc(persona(runAgent).name)}</button>` : ""}
+        <button type="button" data-close>Close</button>
+        <button type="button" class="primary" data-edit>${svg(ICON.edit, 15)}Edit</button>
+      </div>
+    </div>`, (el, close) => {
+    markSeen("cards", c.id);
+    if (review) mountReview(el, close, p, c, refresh);
+    $$("[data-edit]", el).forEach(b => b.onclick = () => cardForm(p, c));
+    const run = $("#cdRun", el);
+    if (run) run.onclick = () => { close(); startRun(p, c, runAgent); };
+    $("#delCard", el).onclick = async () => {
+      if (!(await askConfirm({ title: `Delete card #${c.id}?`, body: c.title, ok: "Delete", danger: true }))) { cardDetail(p, c); return; }
+      if (!(await attempt(() => api("DELETE", `/api/cards/${c.id}`)))) return;
+      if (onBoard()) boardView(p, $("#pane")); else route();
+    };
+    let cards = [];
+    api("GET", `/api/projects/${p.id}/cards`).then(cs => {
+      cards = cs;
+      if (!el.isConnected) return;
+      linkCards(el, cs, ".cd-body, .tl-note");
+      $$(".cd-facts .card-ref", el).forEach(b => { const o = cs.find(x => x.id === +b.dataset.card); if (o) { b.title = `${o.title} · ${COLNAME[o.column] || o.column}`; b.classList.toggle("done", o.column === "done"); } });
+    }).catch(() => {});
+    el.addEventListener("click", e => {
+      const ref = e.target.closest(".card-ref");
+      if (!ref) return;
+      const o = cards.find(x => x.id === +ref.dataset.card);
+      if (o) cardDetail(p, o); else toast("This card no longer exists.", "err");
+    });
+    const tl = $("#timeline", el);
+    const load = async () => {
+      const d = await api("GET", `/api/cards/${c.id}/activity`).catch(() => null);
+      if (!d || !tl.isConnected) return;
+      const stick = tl.scrollHeight - tl.scrollTop - tl.clientHeight < 40;
+      tl.innerHTML = timelineHTML(p, c, d);
+      if (stick) tl.scrollTop = tl.scrollHeight;
+      $("#cdUsage", el).textContent = d.usage.runs ? `${d.usage.runs} run${d.usage.runs > 1 ? "s" : ""} · ${usd(d.usage.cost_usd)}` : "";
+      if (d.runs.some(r => r.status === "running")) setTimeout(load, 3000);
+    };
+    load();
+  }, { cls: "wide xwide" });
+}
+
+function cardForm(p, c) {
+  const isNew = !c.id;
+  const onBoard = () => location.hash.startsWith(`#/p/${p.id}/board`);
+  const refresh = () => { if (onBoard()) boardView(p, $("#pane")); else if (location.hash.startsWith("#/floor")) route(); };
   modal(`<form class="form" id="cardForm">
-      <h3>${isNew ? "New card" : "Card #" + c.id}${isNew && !onBoard() ? ` <span class="muted small">in ${esc(p.name)}</span>` : review ? ` <span class="review-title">${esc(c.title)}</span>` : ""}</h3>
-      ${reviewHTML}${review ? `<details class="edit-more"><summary>Edit card</summary><div class="edit-body">` : ""}
+      <h3>${isNew ? "New card" : "Edit card #" + c.id}${isNew && !onBoard() ? ` <span class="muted small">in ${esc(p.name)}</span>` : ""}</h3>
       ${isNew ? `<div class="tpl-pick"><label>Start from<select id="tplPick"><option value="">Blank card</option></select></label><div class="tpl-fill" id="tplFillBox" hidden></div></div>` : ""}
       <label>Title<input name="title" required value="${esc(c.title)}"></label>
       <div class="row2">
@@ -1317,18 +1739,15 @@ function cardModal(p, c) {
         <label class="deps-run">Runs with <span class="muted" id="depRunHint"></span>
           <select name="run_agent"><option value="">Pick when I run it</option>${state.meta.personas.filter(x => x.key !== "lead").map(x => `<option value="${x.key}" ${c.run_agent === x.key ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
       </div>
-      ${isNew ? "" : `<section class="card-runs" id="cardRuns" hidden></section>`}
       <div class="actions">
-        ${isNew ? "" : `<button type="button" class="danger" id="delCard">Delete</button>`}
-        ${!isNew && c.session_id ? `<a class="btn-link" href="#/p/${p.id}/chat/${c.session_id}">Open agent thread</a>` : ""}
         <span class="grow"></span>
-        <button type="button" data-close>Cancel</button>
+        ${isNew ? `<button type="button" data-close>Cancel</button>` : `<button type="button" id="backDetail">Cancel</button>`}
         <button class="primary">${isNew ? "Add card" : "Save"}</button>
-      </div>${review ? "</div></details>" : ""}
+      </div>
     </form>`, (el, close) => {
-    if (review) mountReview(el, close, p, c, refresh);
-    else $("[name=title]", el).focus();
-    if (!isNew) { loadCardRuns($("#cardRuns", el), p, c); markSeen("cards", c.id); }
+    $("[name=title]", el).focus();
+    const back = $("#backDetail", el);
+    if (back) back.onclick = () => cardDetail(p, c);
     const deps = [...(c.waits_for || [])];
     let others = [];
     const drawDeps = () => {
@@ -1380,48 +1799,22 @@ function cardModal(p, c) {
       const f = Object.fromEntries(new FormData(e.target));
       f.waits_for = deps;
       try {
-        if (isNew) await api("POST", `/api/projects/${p.id}/cards`, { ...f, column: c.column });
-        else await api("PUT", `/api/cards/${c.id}`, f);
+        if (!isNew) {
+          const saved = await api("PUT", `/api/cards/${c.id}`, f);
+          refresh();
+          cardDetail(p, { ...c, ...saved });
+          return;
+        }
+        await api("POST", `/api/projects/${p.id}/cards`, { ...f, column: c.column });
         close();
         if (onBoard()) boardView(p, $("#pane"));
-        else { toast(isNew ? `Added to ${p.name}` : "Saved", "ok"); if (location.hash.startsWith("#/floor")) route(); }
+        else { toast(`Added to ${p.name}`, "ok"); if (location.hash.startsWith("#/floor")) route(); }
       } catch (err) { toast(err.message); }
     };
-    const del = $("#delCard", el);
-    if (del) del.onclick = async () => {
-      if (!(await askConfirm({ title: `Delete card #${c.id}?`, body: c.title, ok: "Delete", danger: true }))) { cardModal(p, c); return; }
-      if (!(await attempt(() => api("DELETE", `/api/cards/${c.id}`)))) return;
-      if (onBoard()) boardView(p, $("#pane")); else route();
-    };
-  }, { cls: review ? "wide" : "" });
+  });
 }
 
 const RUN_STATUS = { running: "Working", ok: "Finished", error: "Failed", stopped: "Stopped" };
-
-function runRowHTML(p, r) {
-  const secs = r.ended_at ? Math.max(0, Math.round((new Date(r.ended_at) - new Date(r.started_at)) / 1000)) : Math.round((Date.now() - new Date(r.started_at)) / 1000);
-  const when = new Date(r.started_at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-  const cost = r.status === "running" ? "" : `<span class="run-cost" title="${esc(usageTitle(r))}">${usd(r.cost_usd)}</span>`;
-  const open = r.session_id ? `<a class="icon-link" href="#/p/${p.id}/chat/${r.session_id}" title="Open this run's thread" aria-label="Open this run's thread">${svg(ICON.chat, 15)}</a>` : "";
-  return `<li class="run-row">
-      ${initials(r.agent)}
-      <span class="run-main"><b>${esc(persona(r.agent).name)}</b><span class="muted small" title="${esc(r.started_at)}">${esc(when)} · ${dur(secs)}</span></span>
-      <span class="run-status ${esc(r.status)}"${r.error ? ` title="${esc(r.error)}"` : ""}>${RUN_STATUS[r.status] || esc(r.status)}</span>
-      ${cost}${open}
-    </li>
-    ${r.error && r.status === "error" ? `<li class="run-err">${esc(r.error)}</li>` : ""}`;
-}
-
-async function loadCardRuns(box, p, c) {
-  let d;
-  try { d = await api("GET", `/api/cards/${c.id}/runs`); } catch { return; }
-  if (!box.isConnected || !d.runs.length) return;
-  const u = d.usage;
-  box.innerHTML = `<div class="card-runs-head"><h4>Runs</h4><span class="muted small" title="${esc(usageTitle(u))}">${u.runs} run${u.runs > 1 ? "s" : ""} · ${usd(u.cost_usd)}</span></div>
-    <ul class="run-list">${d.runs.map(r => runRowHTML(p, r)).join("")}</ul>`;
-  box.hidden = false;
-  if (d.runs.some(r => r.status === "running")) setTimeout(() => { if (box.isConnected) loadCardRuns(box, p, c); }, 2000);
-}
 
 function mountReview(el, close, p, c, refresh) {
   const box = $("#backBox", el), acts = $("#reviewActs", el), note = $("#backNote", el);
@@ -1569,8 +1962,7 @@ function projectForm(p) {
       </label>
       <input name="model_custom" aria-label="Custom model id" placeholder="claude-sonnet-5-5" value="${known ? "" : esc(p.model)}" ${known ? "hidden" : ""}>
       <div class="field"><span class="field-label">Folder <span class="muted">Where agents read and write files. Leave empty for a private workspace.</span></span>
-        <div class="folder-row"><input name="dir" aria-label="Folder" placeholder="~/Documents/my-project" value="${esc(p.dir)}"><button type="button" class="browse">${svg(ICON.folder, 16)}Browse</button></div>
-        <div class="picker" hidden></div>
+        <div class="folder-row"><input name="dir" aria-label="Folder" placeholder="~/Documents/my-project" value="${esc(p.dir)}"><button type="button" class="browse">${svg(ICON.folder, 16)}Browse…</button></div>
       </div>
     </section>
     <section class="section"><h4>Agents</h4>
@@ -1595,32 +1987,25 @@ function mountProjectForm(form, pid) {
   const dir = $("[name=dir]", form);
   const box = $(".skill-pick", form);
   const refresh = () => skillPicker(box, dir.value, pid ? pickScopeApi(form, pid) : "/api/skills");
-  folderPicker($(".browse", form), $(".picker", form), dir, refresh);
+  folderPicker($(".browse", form), dir, refresh, "Choose the project folder");
   let t;
   dir.addEventListener("input", () => { clearTimeout(t); t = setTimeout(refresh, 400); });
   $$("[name=skill_scope]", form).forEach(r => r.addEventListener("change", refresh));
   refresh();
 }
 
-function folderPicker(btn, box, input, onPick) {
-  const load = async path => {
-    let d;
-    try { d = await api("GET", "/api/fs?path=" + encodeURIComponent(path || "")); } catch (err) { if (path) return load(""); box.innerHTML = `<p class="muted small">${esc(err.message)}</p>`; return; }
-    box.innerHTML = `<div class="picker-head">
-        <button type="button" class="icon" data-go="${esc(d.parent)}" ${d.parent ? "" : "disabled"} title="Up one folder" aria-label="Up one folder">${svg(ICON.up, 16)}</button>
-        <button type="button" class="icon" data-go="${esc(d.home)}" title="Home folder" aria-label="Home folder">${svg(ICON.home, 16)}</button>
-        <code class="grow" title="${esc(d.path)}">${esc(d.display)}</code>
-        <button type="button" class="primary" data-use>Use this folder</button>
-      </div>
-      <div class="picker-list" role="listbox" aria-label="Folders">${d.dirs.map(x => `<button type="button" role="option" data-go="${esc(x.path)}">${svg(ICON.folder, 16)}<span>${esc(x.name)}</span></button>`).join("") || `<p class="muted small">No folders inside.</p>`}</div>`;
-    $$("[data-go]", box).forEach(b => b.onclick = () => load(b.dataset.go));
-    $("[data-use]", box).onclick = () => { input.value = d.display; box.hidden = true; btn.setAttribute("aria-expanded", "false"); onPick && onPick(); };
-  };
-  btn.setAttribute("aria-expanded", "false");
-  btn.onclick = () => {
-    box.hidden = !box.hidden;
-    btn.setAttribute("aria-expanded", String(!box.hidden));
-    if (!box.hidden) load(input.value.trim());
+function folderPicker(btn, input, onPick, prompt = "Choose a folder") {
+  btn.onclick = async () => {
+    btn.disabled = true;
+    try {
+      const d = await api("POST", "/api/pick-folder", { start: input.value.trim(), prompt });
+      if (d.path) { input.value = d.display; onPick && onPick(); }
+    } catch (err) {
+      toast(err.message, "err");
+      if (input.type !== "hidden") input.focus();
+    } finally {
+      btn.disabled = false;
+    }
   };
 }
 
@@ -1633,7 +2018,7 @@ async function skillPicker(box, dir, base = "/api/skills") {
   let d;
   try { d = await api("GET", `${base}/importable?dir=${encodeURIComponent((dir || "").trim())}&src=${encodeURIComponent(src)}`); } catch (err) { box.innerHTML = `<p class="muted small">${esc(err.message)}</p>`; return; }
   const keep = new Set($$("input[data-path]:checked", box).map(x => x.dataset.path));
-  const other = `<div class="pick-other"><button type="button" data-other>${svg(ICON.folder, 15)}Other folder…</button>${src ? `<code>${esc(tilde(src))}</code><button type="button" class="icon" data-clear-src title="Remove folder" aria-label="Remove chosen folder">${svg(ICON.x, 13)}</button>` : `<span class="muted small">A plugin folder, a skills folder or one skill</span>`}</div><div class="picker" hidden></div><input type="hidden" data-src-input>`;
+  const other = `<div class="pick-other"><button type="button" data-other>${svg(ICON.folder, 15)}Other folder…</button>${src ? `<code>${esc(tilde(src))}</code><button type="button" class="icon" data-clear-src title="Remove folder" aria-label="Remove chosen folder">${svg(ICON.x, 13)}</button>` : `<span class="muted small">A plugin folder, a skills folder or one skill</span>`}</div><input type="hidden" data-src-input>`;
   const groups = d.sources.map(sr => {
     const list = d.skills.filter(x => x.source === sr.path);
     if (!list.length) return "";
@@ -1659,7 +2044,7 @@ async function skillPicker(box, dir, base = "/api/skills") {
   }
   const srcInput = $("[data-src-input]", box);
   srcInput.value = src;
-  folderPicker($("[data-other]", box), $(".picker", box), srcInput, () => { box.dataset.src = srcInput.value; skillPicker(box, dir, base); });
+  folderPicker($("[data-other]", box), srcInput, () => { box.dataset.src = srcInput.value; skillPicker(box, dir, base); }, "Choose a folder with skills");
   const clear = $("[data-clear-src]", box);
   if (clear) clear.onclick = () => { box.dataset.src = ""; skillPicker(box, dir, base); };
   const all = $("[data-all]", box);
@@ -2016,6 +2401,8 @@ function listen() {
   $("#collapseBtn").onclick = () => setCollapsed(!document.body.classList.contains("side-mini"));
   $(".skip").onclick = e => { e.preventDefault(); $("#main").focus(); };
   setupNotifyButton();
+  setupThemeButton();
+  setupBreaks();
   loadUpdate();
   await loadProjects();
   loadUnseen();

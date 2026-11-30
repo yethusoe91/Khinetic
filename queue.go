@@ -20,7 +20,7 @@ func (a *App) buildInput(s Session, text string, attIDs []int64) (RunInput, erro
 		return RunInput{}, err
 	}
 	in := RunInput{Shown: strings.TrimSpace(text), Attachments: atts}
-	in.Prompt = in.Shown
+	in.Prompt = in.Shown + a.cardContext(s.ProjectID, in.Shown)
 	if len(atts) > 0 {
 		if in.Prompt == "" {
 			in.Prompt = "Look at the attached files."

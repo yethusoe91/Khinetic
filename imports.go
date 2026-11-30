@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"io"
 	"io/fs"
 	"net/http"
@@ -203,49 +202,6 @@ func copyFile(src, dst string, perm fs.FileMode) error {
 		return err
 	}
 	return out.Close()
-}
-
-type dirEntry struct {
-	Name string `json:"name"`
-	Path string `json:"path"`
-}
-
-func (a *App) listDirs(w http.ResponseWriter, r *http.Request) {
-	home := homeDir()
-	p := expandHome(strings.TrimSpace(r.URL.Query().Get("path")))
-	if p == "" {
-		p = home
-	}
-	p = filepath.Clean(p)
-	if !filepath.IsAbs(p) {
-		bad(w, "folder must be an absolute path or start with ~/")
-		return
-	}
-	entries, err := os.ReadDir(p)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			http.Error(w, "folder "+p+" does not exist", http.StatusNotFound)
-			return
-		}
-		fail(w, err)
-		return
-	}
-	dirs := []dirEntry{}
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".") {
-			continue
-		}
-		full := filepath.Join(p, e.Name())
-		if st, err := os.Stat(full); err == nil && st.IsDir() {
-			dirs = append(dirs, dirEntry{e.Name(), full})
-		}
-	}
-	sort.Slice(dirs, func(i, j int) bool { return strings.ToLower(dirs[i].Name) < strings.ToLower(dirs[j].Name) })
-	parent := filepath.Dir(p)
-	if parent == p {
-		parent = ""
-	}
-	writeJSON(w, map[string]any{"path": p, "display": tildePath(p), "parent": parent, "home": home, "dirs": dirs})
 }
 
 func tildePath(p string) string {

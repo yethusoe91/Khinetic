@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -41,7 +42,7 @@ var (
 )
 
 var mcpTools = []mcpTool{
-	{"board_list", "List cards on this project's board, grouped by column (todo, doing, qa, done). Bodies are shortened and done shows only the latest cards; pass id for one card in full, or column for every card in that column.", obj(map[string]any{"column": columnEnum, "id": num("card id to show in full")})},
+	{"board_list", "List cards on this project's board, grouped by column (todo, doing, qa, done). Bodies are shortened and done shows only the latest cards; pass id for one card in full with its history (who moved or edited it, runs, review notes), or column for every card in that column.", obj(map[string]any{"column": columnEnum, "id": num("card id to show in full")})},
 	{"board_add", "Add a card to the board. kind is task, story, or bug. priority is low, normal, high, or urgent. waits_for lists card ids that must be done first; with agent set, that agent starts the card by itself once they are all done.", obj(map[string]any{
 		"title": str("short card title"), "body": str("details in markdown: acceptance criteria, repro steps, notes"),
 		"kind":      kindEnum,
@@ -248,7 +249,12 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 		if err != nil {
 			return "", err
 		}
-		return boardText(cards, argStr(args, "column"), argInt(args, "id")), nil
+		id := argInt(args, "id")
+		out := boardText(cards, argStr(args, "column"), id)
+		if slices.ContainsFunc(cards, func(c Card) bool { return c.ID == id }) {
+			out = strings.TrimRight(out, "\n") + a.store.historyText(id)
+		}
+		return out, nil
 	case "board_add":
 		title := argStr(args, "title")
 		if title == "" {
@@ -256,7 +262,7 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 		}
 		c, err := a.store.SaveCard(Card{ProjectID: pid, Title: title, Body: argStr(args, "body"),
 			Kind: argStr(args, "kind"), Priority: argStr(args, "priority"), Column: argStr(args, "column"),
-			WaitsFor: argInts(args, "waits_for"), RunAgent: argStr(args, "agent")})
+			WaitsFor: argInts(args, "waits_for"), RunAgent: argStr(args, "agent"), By: a.mcpActor(sid)})
 		if err != nil {
 			return "", err
 		}
@@ -277,6 +283,7 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 				c.WaitsFor = []int64{}
 			}
 		}
+		c.By = a.mcpActor(sid)
 		if c, err = a.store.SaveCard(c); err != nil {
 			return "", err
 		}
@@ -286,7 +293,7 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 		if err != nil {
 			return "", err
 		}
-		c, err = a.store.MoveCard(c.ID, argStr(args, "column"), -1)
+		c, err = a.store.MoveCardBy(c.ID, argStr(args, "column"), -1, a.mcpActor(sid))
 		if err != nil {
 			return "", err
 		}

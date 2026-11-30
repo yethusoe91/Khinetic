@@ -68,6 +68,7 @@ type Card struct {
 	SessionID *int64  `json:"session_id,omitempty"`
 	Agent     string  `json:"agent,omitempty"`
 	Running   bool    `json:"running,omitempty"`
+	By        string  `json:"-"`
 }
 
 type Memory struct {
@@ -178,7 +179,7 @@ func OpenStore(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema + runsSchema + attachSchema + depsSchema + templatesSchema); err != nil {
+	if _, err := db.Exec(schema + runsSchema + attachSchema + depsSchema + templatesSchema + cardEventsSchema); err != nil {
 		return nil, err
 	}
 	for _, m := range []string{
@@ -498,6 +499,7 @@ func (s *Store) SaveCard(c Card) (Card, error) {
 	}
 	saved, err := s.Card(id)
 	if err == nil {
+		s.logChanges(old, saved, c.ID == 0, c.WaitsFor != nil, c.By)
 		s.maybeReady(saved)
 	}
 	return saved, err
@@ -537,6 +539,10 @@ func (s *Store) doneMoved(id int64, from, to string) {
 }
 
 func (s *Store) MoveCard(id int64, col string, position int) (Card, error) {
+	return s.MoveCardBy(id, col, position, "")
+}
+
+func (s *Store) MoveCardBy(id int64, col string, position int, by string) (Card, error) {
 	c, err := s.Card(id)
 	if err != nil {
 		return c, err
@@ -577,6 +583,9 @@ func (s *Store) MoveCard(id int64, col string, position int) (Card, error) {
 	}
 	if err := tx.Commit(); err != nil {
 		return c, err
+	}
+	if c.Column != col {
+		s.LogCard(id, "moved", by, c.Column+">"+col)
 	}
 	s.doneMoved(id, c.Column, col)
 	return s.Card(id)

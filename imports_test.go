@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"os"
@@ -62,29 +63,38 @@ func TestSkillImport(t *testing.T) {
 	}
 }
 
-func TestListDirs(t *testing.T) {
+func TestPickFolder(t *testing.T) {
 	a := newTestApp(t)
 	h := a.routes()
 	t.Setenv("HOME", t.TempDir())
-	os.MkdirAll(filepath.Join(homeDir(), "Documents", "qa"), 0o755)
-	os.MkdirAll(filepath.Join(homeDir(), ".hidden"), 0o755)
-	os.WriteFile(filepath.Join(homeDir(), "file.txt"), nil, 0o644)
-	var got struct {
-		Path, Display, Parent string
-		Dirs                  []dirEntry
+	docs := filepath.Join(homeDir(), "Documents")
+	os.MkdirAll(docs, 0o755)
+	var gotStart, gotPrompt, answer string
+	old := pickFolder
+	t.Cleanup(func() { pickFolder = old })
+	pickFolder = func(_ context.Context, start, prompt string) (string, error) {
+		gotStart, gotPrompt = start, prompt
+		return answer, nil
 	}
-	do(t, h, "GET", "/api/fs", nil).json(t, &got)
-	if got.Display != "~" || len(got.Dirs) != 1 || got.Dirs[0].Name != "Documents" {
-		t.Fatalf("home: %+v", got)
+	var got struct{ Path, Display string }
+	answer = filepath.Join(docs, "shop") + "/"
+	do(t, h, "POST", "/api/pick-folder", map[string]any{"start": "~/Documents/gone/deeper", "prompt": "Project folder"}).json(t, &got)
+	if gotStart != docs || gotPrompt != "Project folder" || got.Path != filepath.Join(docs, "shop") || got.Display != "~/Documents/shop" {
+		t.Fatalf("pick: start=%q prompt=%q got=%+v", gotStart, gotPrompt, got)
 	}
-	do(t, h, "GET", "/api/fs?path=~/Documents", nil).json(t, &got)
-	if got.Display != "~/Documents" || got.Dirs[0].Name != "qa" {
-		t.Fatalf("docs: %+v", got)
+	answer = ""
+	do(t, h, "POST", "/api/pick-folder", map[string]any{"start": "relative"}).json(t, &got)
+	if gotStart != homeDir() || gotPrompt != "Choose a folder" || got.Path != "" {
+		t.Fatalf("cancel: start=%q got=%+v", gotStart, got)
 	}
-	if r := do(t, h, "GET", "/api/fs?path=relative", nil); r.Code != 400 {
-		t.Fatalf("relative: %d", r.Code)
+	pickFolder = func(context.Context, string, string) (string, error) { return "", errNoPicker }
+	if r := do(t, h, "POST", "/api/pick-folder", map[string]any{}); r.Code != 501 {
+		t.Fatalf("no picker: %d", r.Code)
 	}
-	if r := do(t, h, "GET", "/api/fs?path=~/nope", nil); r.Code != 404 {
-		t.Fatalf("missing: %d", r.Code)
+	pickMu.Lock()
+	r := do(t, h, "POST", "/api/pick-folder", map[string]any{})
+	pickMu.Unlock()
+	if r.Code != 409 {
+		t.Fatalf("second window: %d", r.Code)
 	}
 }

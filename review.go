@@ -53,6 +53,7 @@ func (a *App) reviewCard(w http.ResponseWriter, r *http.Request) {
 			fail(w, err)
 			return
 		}
+		a.store.LogCard(c.ID, "approved", "you", "")
 		a.events.Publish(c.ProjectID)
 		writeJSON(w, ReviewResult{Card: c})
 	case "back":
@@ -70,6 +71,7 @@ func (a *App) reviewCard(w http.ResponseWriter, r *http.Request) {
 				fail(w, err)
 				return
 			}
+			a.store.LogCard(c.ID, "sent_back", "you", in.Note)
 			a.events.Publish(c.ProjectID)
 			writeJSON(w, ReviewResult{Card: c})
 			return
@@ -94,6 +96,7 @@ func (a *App) reviewCard(w http.ResponseWriter, r *http.Request) {
 			fail(w, err)
 			return
 		}
+		a.store.LogCard(c.ID, "sent_back", "you", in.Note)
 		a.events.Publish(c.ProjectID)
 		sid := s.ID
 		writeJSON(w, ReviewResult{Card: c, SessionID: &sid})

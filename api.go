@@ -75,6 +75,7 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/digest", a.digest)
 	mux.HandleFunc("GET /api/metrics", a.metrics)
 	a.templateRoutes(mux)
+	a.cardActivityRoutes(mux)
 	mux.HandleFunc("GET /api/events", a.sse)
 
 	mux.HandleFunc("GET /api/projects", func(w http.ResponseWriter, r *http.Request) {
@@ -227,7 +228,7 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 			fail(w, err)
 			return
 		}
-		c.ID, c.ProjectID = 0, id
+		c.ID, c.ProjectID, c.By = 0, id, "you"
 		c, err := a.store.SaveCard(c)
 		if err != nil {
 			fail(w, err)
@@ -256,6 +257,7 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 		if in.RunAgent != nil {
 			c.RunAgent = *in.RunAgent
 		}
+		c.By = "you"
 		c, err = a.store.SaveCard(c)
 		if err != nil {
 			fail(w, err)
@@ -275,7 +277,7 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 			badBody(w, err, "invalid JSON body")
 			return
 		}
-		c, err := a.store.MoveCard(id, in.Column, in.Position)
+		c, err := a.store.MoveCardBy(id, in.Column, in.Position, "you")
 		if err != nil {
 			fail(w, err)
 			return
@@ -396,7 +398,7 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/artifacts/{id}/raw", a.artifactRaw)
 
-	mux.HandleFunc("GET /api/fs", a.listDirs)
+	mux.HandleFunc("POST /api/pick-folder", a.chooseFolder)
 	global := func(*http.Request) (Skills, error) { return a.skills, nil }
 	a.skillRoutes(mux, "/api/skills", global)
 	a.runRoutes(mux)
