@@ -8,17 +8,23 @@ import (
 	"strings"
 )
 
-const maxCardRefs = 5
+const (
+	maxCardRefs  = 5
+	maxRefChecks = 20
+)
 
 var cardRef = regexp.MustCompile(`(?:^|\s)#(\d{1,9})\b`)
 
 func (a *App) cardContext(projectID int64, text string) string {
 	var seen []int64
 	var b strings.Builder
-	for _, m := range cardRef.FindAllStringSubmatch(text, -1) {
+	for _, m := range cardRef.FindAllStringSubmatch(text, maxRefChecks) {
 		id, _ := strconv.ParseInt(m[1], 10, 64)
-		if slices.Contains(seen, id) || len(seen) >= maxCardRefs {
+		if slices.Contains(seen, id) {
 			continue
+		}
+		if len(seen) >= maxCardRefs {
+			break
 		}
 		c, err := a.store.Card(id)
 		if err != nil || c.ProjectID != projectID {

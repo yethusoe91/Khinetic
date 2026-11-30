@@ -36,6 +36,10 @@ func TestCardMentionsReachTheAgent(t *testing.T) {
 	if strings.Count(in.Prompt, "Login regression") != 1 || strings.Contains(in.Prompt, "Blog secret") {
 		t.Fatalf("wrong cards: %q", in.Prompt)
 	}
+	flood := strings.Repeat("#999 ", 50) + fmt.Sprintf("#%d", login.ID)
+	if in, _ := a.buildInput(s, flood, nil); strings.Contains(in.Prompt, "Cards mentioned") {
+		t.Fatalf("refs past the check limit were looked up")
+	}
 	plain, _ := a.buildInput(s, "no cards here", nil)
 	if plain.Prompt != "no cards here" {
 		t.Fatalf("plain: %q", plain.Prompt)

@@ -569,6 +569,10 @@ func (s *Store) MoveCardBy(id int64, col string, position int, by string) (Card,
 	if position < 0 || position > len(ids) {
 		position = len(ids)
 	}
+	var from string
+	if err := tx.QueryRow(`SELECT col FROM cards WHERE id=?`, id).Scan(&from); err != nil {
+		return c, err
+	}
 	ids = append(ids[:position], append([]int64{id}, ids[position:]...)...)
 	t := now()
 	for i, x := range ids {
@@ -584,10 +588,10 @@ func (s *Store) MoveCardBy(id int64, col string, position int, by string) (Card,
 	if err := tx.Commit(); err != nil {
 		return c, err
 	}
-	if c.Column != col {
-		s.LogCard(id, "moved", by, c.Column+">"+col)
+	if from != col {
+		s.LogCard(id, "moved", by, from+">"+col)
 	}
-	s.doneMoved(id, c.Column, col)
+	s.doneMoved(id, from, col)
 	return s.Card(id)
 }
 

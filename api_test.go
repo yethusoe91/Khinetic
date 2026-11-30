@@ -155,6 +155,10 @@ func TestAPIErrors(t *testing.T) {
 		{"rebinding mcp", "POST", fmt.Sprintf("/mcp/%d", p.ID), `{"jsonrpc":"2.0","id":1,"method":"ping"}`, 421, []string{"Host", "attacker.example"}},
 		{"lookalike host", "GET", "/api/projects", nil, 421, []string{"Host", "khinetic.localhost.evil.test"}},
 		{"lan ip", "GET", "/api/projects", nil, 421, []string{"Host", "192.168.1.5:7790"}},
+		{"cross site post", "POST", "/api/pick-folder", `{}`, 403, []string{"Sec-Fetch-Site", "cross-site"}},
+		{"same site post", "POST", fmt.Sprintf("/api/projects/%d/cards", p.ID), map[string]any{"title": "x"}, 403, []string{"Sec-Fetch-Site", "same-site"}},
+		{"same origin post", "POST", fmt.Sprintf("/api/projects/%d/cards", p.ID), map[string]any{"title": "x"}, 200, []string{"Sec-Fetch-Site", "same-origin"}},
+		{"cross site get", "GET", "/api/projects", nil, 200, []string{"Sec-Fetch-Site", "cross-site"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

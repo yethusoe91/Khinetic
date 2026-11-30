@@ -152,7 +152,10 @@ func (a *App) cardActivityRoutes(mux *http.ServeMux) {
 	})
 }
 
-const maxHistoryLines = 30
+const (
+	maxHistoryLines = 30
+	maxHistoryError = 300
+)
 
 type historyLine struct {
 	at   string
@@ -206,7 +209,11 @@ func (s *Store) historyText(cardID int64) string {
 			t += fmt.Sprintf(", $%.2f", r.CostUSD)
 		}
 		if r.Error != "" {
-			t += " (" + r.Error + ")"
+			msg := strings.Join(strings.Fields(r.Error), " ")
+			if rs := []rune(msg); len(rs) > maxHistoryError {
+				msg = string(rs[:maxHistoryError]) + "…"
+			}
+			t += " (" + msg + ")"
 		}
 		lines = append(lines, historyLine{r.StartedAt, t})
 	}

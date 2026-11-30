@@ -1634,7 +1634,7 @@ function timelineHTML(p, c, d) {
 
 function cardDetail(p, c) {
   const onBoard = () => location.hash.startsWith(`#/p/${p.id}/board`);
-  const refresh = () => { if (onBoard()) boardView(p, $("#pane")); else if (location.hash.startsWith("#/floor")) route(); };
+  const refresh = () => { if (onBoard()) boardView(p, $("#pane")); else route(); };
   const review = c.column === "qa";
   const who = c.agent ? persona(c.agent).name : "";
   const reviewHTML = !review ? "" : `<section class="review">
@@ -1700,7 +1700,7 @@ function cardDetail(p, c) {
       linkCards(el, cs, ".cd-body, .tl-note");
       $$(".cd-facts .card-ref", el).forEach(b => { const o = cs.find(x => x.id === +b.dataset.card); if (o) { b.title = `${o.title} · ${COLNAME[o.column] || o.column}`; b.classList.toggle("done", o.column === "done"); } });
     }).catch(() => {});
-    el.addEventListener("click", e => {
+    $(".card-detail", el).addEventListener("click", e => {
       const ref = e.target.closest(".card-ref");
       if (!ref) return;
       const o = cards.find(x => x.id === +ref.dataset.card);
@@ -1723,7 +1723,7 @@ function cardDetail(p, c) {
 function cardForm(p, c) {
   const isNew = !c.id;
   const onBoard = () => location.hash.startsWith(`#/p/${p.id}/board`);
-  const refresh = () => { if (onBoard()) boardView(p, $("#pane")); else if (location.hash.startsWith("#/floor")) route(); };
+  const refresh = () => { if (onBoard()) boardView(p, $("#pane")); else route(); };
   modal(`<form class="form" id="cardForm">
       <h3>${isNew ? "New card" : "Edit card #" + c.id}${isNew && !onBoard() ? ` <span class="muted small">in ${esc(p.name)}</span>` : ""}</h3>
       ${isNew ? `<div class="tpl-pick"><label>Start from<select id="tplPick"><option value="">Blank card</option></select></label><div class="tpl-fill" id="tplFillBox" hidden></div></div>` : ""}
