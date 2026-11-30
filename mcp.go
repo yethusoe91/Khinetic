@@ -347,7 +347,7 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 			if x.CardID == nil {
 				continue
 			}
-			if _, ok := pick[*x.CardID]; !ok || a.runner.Running(x.ID) {
+			if cur, ok := pick[*x.CardID]; !ok || a.runner.Running(x.ID) && !a.runner.Running(cur) {
 				pick[*x.CardID] = x.ID
 			}
 		}

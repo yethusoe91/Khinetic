@@ -102,7 +102,7 @@ func TestMemoryBlockStaysInBudget(t *testing.T) {
 	for i := 1; i <= 200; i++ {
 		mems = append(mems, Memory{ID: int64(i), Seq: int64(i), Content: strings.Repeat("long fact ", 80)})
 	}
-	text, top := memoryLines(mems, memoryBudget)
+	text, _, top := memoryLines(mems, memoryBudget)
 	if len(text) > memoryBudget+100 || !strings.Contains(text, "recall") || top != 200 {
 		t.Fatalf("len %d top %d", len(text), top)
 	}
@@ -159,7 +159,7 @@ func TestPageTextPagesLongContent(t *testing.T) {
 
 func TestGlobalMemoryComesFirst(t *testing.T) {
 	pid := int64(1)
-	text, _ := memoryLines([]Memory{{ID: 2, Seq: 2, ProjectID: &pid, Content: "project fact"}, {ID: 1, Seq: 1, Content: "global fact"}}, memoryBudget)
+	text, _, _ := memoryLines(globalsFirst([]Memory{{ID: 2, Seq: 2, ProjectID: &pid, Content: "project fact"}, {ID: 1, Seq: 1, Content: "global fact"}}), memoryBudget)
 	if strings.Index(text, "global fact") > strings.Index(text, "project fact") {
 		t.Fatal(text)
 	}
@@ -200,5 +200,68 @@ func TestStaleSessionStillResumes(t *testing.T) {
 	}
 	if in := readFile(t, stdinFile); in != "stale" {
 		t.Fatalf("stale session resent memory: %q", in)
+	}
+}
+
+func TestNewMemoryOverBudgetArrivesNextTurn(t *testing.T) {
+	_, stdinFile := recordingClaude(t)
+	a := newTestApp(t)
+	p := mustProject(t, a.store, "Shop")
+	s, _ := a.store.CreateSession(p.ID, "New chat", "qa", nil)
+	runOnce(t, a, s.ID, "first")
+	for i := 0; i < 8; i++ {
+		_, _ = a.store.AddMemory(&p.ID, fmt.Sprintf("Fact%d %s", i, strings.Repeat("x", 250)), "")
+	}
+	got := map[string]bool{}
+	for turn := 0; turn < 4; turn++ {
+		runOnce(t, a, s.ID, "turn")
+		for i := 0; i < 8; i++ {
+			if strings.Contains(readFile(t, stdinFile), fmt.Sprintf("Fact%d ", i)) {
+				got[fmt.Sprintf("Fact%d", i)] = true
+			}
+		}
+	}
+	if len(got) != 8 {
+		t.Fatalf("only %d of 8 new memories reached the agent", len(got))
+	}
+}
+
+func TestFailedRunDoesNotMarkMemorySent(t *testing.T) {
+	dir := t.TempDir()
+	stdinFile, fail := filepath.Join(dir, "stdin"), filepath.Join(dir, "fail")
+	fakeClaude(t, `cat > "`+stdinFile+`"
+if [ -f "`+fail+`" ]; then echo 'not logged in' >&2; exit 1; fi
+echo '{"type":"result","session_id":"sess-1","result":"ok"}'
+`)
+	a := newTestApp(t)
+	p := mustProject(t, a.store, "Shop")
+	s, _ := a.store.CreateSession(p.ID, "New chat", "qa", nil)
+	runOnce(t, a, s.ID, "first")
+	_, _ = a.store.AddMemory(&p.ID, "Fresh fact", "")
+	_ = os.WriteFile(fail, nil, 0o644)
+	fs, _ := a.store.Session(s.ID)
+	_ = a.runner.Run(context.Background(), fs, "broken", func(string, any) {})
+	os.Remove(fail)
+	runOnce(t, a, s.ID, "again")
+	if in := readFile(t, stdinFile); !strings.Contains(in, "Fresh fact") {
+		t.Fatalf("memory lost after failed run:\n%s", in)
+	}
+}
+
+func TestLegacyMemoryRowsGetFreshSeq(t *testing.T) {
+	a := newTestApp(t)
+	p := mustProject(t, a.store, "Shop")
+	m1, _ := a.store.AddMemory(&p.ID, "one", "")
+	if _, err := a.store.db.Exec(`INSERT INTO memories(project_id,content,tags,created_at) VALUES(?,?,?,?)`, p.ID, "from old build", "", now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.store.db.Exec(`UPDATE memories SET seq = id + COALESCE((SELECT value FROM counters WHERE name='memory'), 0) WHERE seq=0`); err != nil {
+		t.Fatal(err)
+	}
+	mems, _ := a.store.Memories(p.ID, "")
+	for _, m := range mems {
+		if m.Content == "from old build" && m.Seq <= m1.Seq {
+			t.Fatalf("legacy seq %d not above %d", m.Seq, m1.Seq)
+		}
 	}
 }

@@ -180,7 +180,8 @@ func OpenStore(path string) (*Store, error) {
 		`ALTER TABLE sessions ADD COLUMN mem_seen INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE memories ADD COLUMN seq INTEGER NOT NULL DEFAULT 0`,
 		`CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL)`,
-		`UPDATE memories SET seq=id WHERE seq=0`,
+		`UPDATE memories SET seq = id + COALESCE((SELECT value FROM counters WHERE name='memory'), 0) WHERE seq=0`,
+		`UPDATE counters SET value = (SELECT MAX(seq) FROM memories) WHERE name='memory' AND value < (SELECT MAX(seq) FROM memories)`,
 	} {
 		if _, err := db.Exec(m); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return nil, err
