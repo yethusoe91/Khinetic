@@ -22,10 +22,11 @@ import (
 var webFS embed.FS
 
 type App struct {
-	store  *Store
-	runner *Runner
-	skills Skills
-	events *Hub
+	store   *Store
+	runner  *Runner
+	skills  Skills
+	events  *Hub
+	updates updater
 }
 
 var version = "dev"
@@ -125,6 +126,7 @@ func run(ctx context.Context, cfg config) error {
 	}
 	url := browserURL(cfg)
 	log.Printf("khinetic %s on %s  (data %s)", version, url, cfg.dataDir)
+	go app.checkUpdates(ctx)
 	if findClaude() == "" {
 		log.Printf("warning: claude CLI not found, chat will not work until Claude Code is installed")
 	}

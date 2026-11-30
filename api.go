@@ -71,6 +71,7 @@ func decode(r *http.Request, v any) error {
 func (a *App) apiRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/meta", a.meta)
 	mux.HandleFunc("GET /api/floor", a.floor)
+	a.updateRoutes(mux)
 	mux.HandleFunc("GET /api/events", a.sse)
 
 	mux.HandleFunc("GET /api/projects", func(w http.ResponseWriter, r *http.Request) {
@@ -481,6 +482,7 @@ func (a *App) meta(w http.ResponseWriter, r *http.Request) {
 		"permission": []string{"default", "acceptEdits", "plan", "bypassPermissions"},
 		"models":     Models,
 		"home":       homeDir(),
+		"version":    version,
 	})
 }
 

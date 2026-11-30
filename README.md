@@ -36,7 +36,7 @@ curl -fsSL https://raw.githubusercontent.com/yethusoe91/Khinetic/main/install.sh
 
 Set `KHINETIC_VERSION=v0.1.0` to install a specific release, or `KHINETIC_BIN_DIR` to install somewhere else.
 
-Update with `khinetic update`. It downloads the latest release, checks its SHA-256, replaces the binary and restarts Khinetic with the same port and data folder. It waits while agents are working; add `-force` to update anyway.
+Khinetic checks GitHub for a new release every few hours and shows a notice in the sidebar; press **Update** there, or run `khinetic update`. It downloads the latest release, checks its SHA-256, replaces the binary and restarts Khinetic with the same port and data folder. It waits while agents are working; add `-force` to update anyway.
 
 Uninstall with `khinetic uninstall`. It stops Khinetic and removes the LaunchAgent and Khinetic.app; your data stays in `~/.khinetic`. Delete that folder too to remove everything.
 

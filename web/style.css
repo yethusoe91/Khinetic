@@ -798,3 +798,7 @@ body.side-mini .side-search .label { display: none; }
 .pend.checking .pend-tag { color: var(--muted); }
 .pend.checking .pend-tag::after { content: "…"; }
 .btw-tag { font-family: inherit; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.side-update { margin: 14px 4px 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--accent); background: var(--accent-soft); display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--ink); }
+.side-update small { color: var(--ink-2); }
+.side-update button { margin-top: 6px; align-self: flex-start; height: 30px; padding: 0 14px; border-radius: 10px; font-size: 12.5px; }
+body.side-mini .side-update { display: none; }

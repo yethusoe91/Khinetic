@@ -1495,6 +1495,32 @@ async function confirmDiscard() {
   return true;
 }
 
+async function loadUpdate() {
+  const u = await api("GET", "/api/update").catch(() => null);
+  const box = $("#updateBox");
+  if (!u || !u.available) { box.hidden = true; return; }
+  box.hidden = false;
+  box.innerHTML = `<b>Khinetic ${esc(u.latest)} is available</b><small>You have ${esc(u.current)}.</small>` +
+    (u.can_apply ? `<button type="button" class="primary" id="updateNow">Update</button>` : `<small>Run <code>khinetic update</code> in Terminal.</small>`);
+  const btn = $("#updateNow", box);
+  if (btn) btn.onclick = () => applyUpdate(u);
+}
+
+async function applyUpdate(u) {
+  const ok = await askConfirm({ title: `Update to ${u.latest}?`, body: "Khinetic restarts for a few seconds. Your projects and chats stay as they are.", ok: "Update and restart" });
+  if (!ok) return;
+  const r = await attempt(() => api("POST", "/api/update"));
+  if (!r) return;
+  const box = $("#updateBox");
+  box.innerHTML = `<b>Updating to ${esc(u.latest)}…</b><small>The page reloads when Khinetic is back.</small>`;
+  const end = Date.now() + 120000;
+  const t = setInterval(async () => {
+    const m = await fetch("/api/meta").then(x => x.ok ? x.json() : null).catch(() => null);
+    if (m && m.version === u.latest) { clearInterval(t); location.reload(); }
+    else if (Date.now() > end) { clearInterval(t); box.innerHTML = `<b>Update is taking long</b><small>Check <code>khinetic.log</code> in your data folder, or run <code>khinetic update</code> in Terminal.</small>`; }
+  }, 1500);
+}
+
 async function loadUnseen() {
   state.unseen = await api("GET", "/api/runs/unseen").catch(() => state.unseen);
   drawProjectList();
@@ -1619,6 +1645,7 @@ function openSearch() {
 function listen() {
   const es = new EventSource("/api/events");
   es.addEventListener("run", e => onRunFinished(JSON.parse(e.data)));
+  es.addEventListener("update", () => loadUpdate());
   es.addEventListener("open", () => loadUnseen());
   es.addEventListener("changed", e => {
     const { project } = JSON.parse(e.data);
@@ -1649,6 +1676,7 @@ function listen() {
   $("#collapseBtn").onclick = () => setCollapsed(!document.body.classList.contains("side-mini"));
   $(".skip").onclick = e => { e.preventDefault(); $("#main").focus(); };
   setupNotifyButton();
+  loadUpdate();
   await loadProjects();
   loadUnseen();
   let lastHash = location.hash;
