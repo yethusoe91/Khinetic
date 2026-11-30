@@ -881,3 +881,6 @@ g:hover > .m-hit { fill: var(--chip); }
 #tplForm .seg input { width: auto; margin: 0; accent-color: var(--accent); }
 .tpl-list a b { font-family: var(--body); }
 #tplForm .seg label { flex-direction: row; gap: 8px; padding: 0 14px; height: 38px; font-size: 13.5px; }
+.side-foot { position: sticky; bottom: -14px; z-index: 2; margin: auto -16px -14px; padding: 12px 16px 14px; background: var(--panel); display: flex; flex-direction: column; gap: 4px; }
+#side .side-bottom { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+body.side-mini .side-foot { margin: auto -10px -14px; padding: 12px 10px 14px; }

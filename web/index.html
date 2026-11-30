@@ -21,7 +21,6 @@
   <nav aria-label="Main">
     <a href="#/floor" data-nav="floor" title="Floor"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg><span class="label">Floor</span></a>
     <a href="#/summary" data-nav="summary" title="Summary"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4M8 14h4M8 17h7"/></svg><span class="label">Summary</span></a>
-    <a href="#/metrics" data-nav="metrics" title="Metrics"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg><span class="label">Metrics</span></a>
     <a href="#/skills" data-nav="skills" title="Skills"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M14 3l7 7-7 7"/><path d="M3 10h18"/></svg><span class="label">Skills</span></a>
     <a href="#/templates" data-nav="templates" title="Templates"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h5M8 16h3"/><path d="M15 15l2 2 3-4"/></svg><span class="label">Templates</span></a>
   </nav>
@@ -29,9 +28,14 @@
   <nav id="projectList" aria-labelledby="projectsHead"></nav>
   <div class="side-head" id="recentHead" hidden>Recent chats</div>
   <nav id="recentList" aria-labelledby="recentHead" hidden></nav>
-  <div id="updateBox" class="side-update" role="status" hidden></div>
-  <button id="notifyBtn" class="side-notify" type="button" hidden>Notify me when runs finish</button>
-  <div id="claudeWarn" class="warn" role="status" hidden>Claude Code not found. Install it and run <code>claude</code> once to log in.</div>
+  <div class="side-foot">
+    <div id="updateBox" class="side-update" role="status" hidden></div>
+    <button id="notifyBtn" class="side-notify" type="button" hidden>Notify me when runs finish</button>
+    <div id="claudeWarn" class="warn" role="status" hidden>Claude Code not found. Install it and run <code>claude</code> once to log in.</div>
+    <nav class="side-bottom" aria-label="Insights">
+      <a href="#/metrics" data-nav="metrics" title="Metrics"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg><span class="label">Metrics</span></a>
+    </nav>
+  </div>
 </aside>
 <main id="main" tabindex="-1"></main>
 <div id="modal" hidden><div class="modal-card" role="dialog" aria-modal="true"></div></div>
