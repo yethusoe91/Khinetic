@@ -1,0 +1,228 @@
+package main
+
+import (
+	"archive/tar"
+	"bufio"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+)
+
+var (
+	githubURL   = "https://github.com"
+	releaseRepo = "yethusoe91/Khinetic"
+	httpClient  = &http.Client{Timeout: 5 * time.Minute}
+)
+
+const maxDownload = 200 << 20
+
+type updateOpts struct {
+	force     bool
+	exe       string
+	reinstall func(exe string, args []string) error
+}
+
+func updateCommand(args []string) error {
+	fs := flag.NewFlagSet("update", flag.ContinueOnError)
+	force := fs.Bool("force", false, "update even if agents are working or this version is current")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if exe, err = filepath.EvalSymlinks(exe); err != nil {
+		return err
+	}
+	return selfUpdate(updateOpts{force: *force, exe: exe, reinstall: func(exe string, args []string) error {
+		cmd := exec.Command(exe, append([]string{"install"}, args...)...)
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		return cmd.Run()
+	}})
+}
+
+func selfUpdate(o updateOpts) error {
+	tag, err := latestTag()
+	if err != nil {
+		return err
+	}
+	if tag == version && !o.force {
+		fmt.Printf("Khinetic %s is up to date.\n", version)
+		return nil
+	}
+	raw, plistErr := os.ReadFile(agentPath())
+	installed := plistErr == nil
+	if installed && !o.force {
+		if n := workingAgents(plistArg(raw, "-addr")); n > 0 {
+			return fmt.Errorf("%d agent(s) are working; wait for them to finish or run khinetic update -force", n)
+		}
+	}
+	asset := "khinetic-darwin-" + runtime.GOARCH + ".tar.gz"
+	base := fmt.Sprintf("%s/%s/releases/download/%s/", githubURL, releaseRepo, tag)
+	fmt.Printf("Downloading Khinetic %s…\n", tag)
+	sums, err := download(base + "checksums.txt")
+	if err != nil {
+		return err
+	}
+	archive, err := download(base + asset)
+	if err != nil {
+		return err
+	}
+	if err := verifySum(sums, asset, archive); err != nil {
+		return err
+	}
+	bin, err := extractBinary(archive)
+	if err != nil {
+		return err
+	}
+	if err := replaceFile(o.exe, bin); err != nil {
+		return fmt.Errorf("replace %s: %w", o.exe, err)
+	}
+	fmt.Printf("Updated %s from %s to %s.\n", o.exe, version, tag)
+	if !installed {
+		fmt.Println("Restart Khinetic to use the new version.")
+		return nil
+	}
+	var args []string
+	for _, f := range []string{"-addr", "-data", "-host"} {
+		if v := plistArg(raw, f); v != "" {
+			args = append(args, f, v)
+		}
+	}
+	return o.reinstall(o.exe, append(args, "-no-open"))
+}
+
+func latestTag() (string, error) {
+	client := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Get(fmt.Sprintf("%s/%s/releases/latest", githubURL, releaseRepo))
+	if err != nil {
+		return "", fmt.Errorf("check for updates: %w", err)
+	}
+	res.Body.Close()
+	loc := res.Header.Get("Location")
+	if res.StatusCode/100 != 3 || !strings.Contains(loc, "/releases/tag/") {
+		return "", fmt.Errorf("no Khinetic release found at %s/%s (is the repository public?)", githubURL, releaseRepo)
+	}
+	tag := path.Base(loc)
+	if tag == "" || tag == "." || tag == "/" {
+		return "", errors.New("could not read the latest release tag")
+	}
+	return tag, nil
+}
+
+func download(url string) ([]byte, error) {
+	res, err := httpClient.Get(url)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("download %s: %s", url, res.Status)
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxDownload+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxDownload {
+		return nil, fmt.Errorf("download %s: too large", url)
+	}
+	return data, nil
+}
+
+func verifySum(sums []byte, name string, data []byte) error {
+	sc := bufio.NewScanner(bytes.NewReader(sums))
+	for sc.Scan() {
+		f := strings.Fields(sc.Text())
+		if len(f) == 2 && strings.TrimPrefix(f[1], "*") == name {
+			got := sha256.Sum256(data)
+			if !strings.EqualFold(f[0], hex.EncodeToString(got[:])) {
+				return fmt.Errorf("checksum mismatch for %s; not installing it", name)
+			}
+			return nil
+		}
+	}
+	return fmt.Errorf("%s is not listed in checksums.txt", name)
+}
+
+func extractBinary(archive []byte) ([]byte, error) {
+	gz, err := gzip.NewReader(bytes.NewReader(archive))
+	if err != nil {
+		return nil, err
+	}
+	tr := tar.NewReader(gz)
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			return nil, errors.New("the release archive has no khinetic binary")
+		}
+		if err != nil {
+			return nil, err
+		}
+		if h.Typeflag == tar.TypeReg && path.Base(h.Name) == "khinetic" {
+			return io.ReadAll(io.LimitReader(tr, maxDownload))
+		}
+	}
+}
+
+func replaceFile(dst string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".khinetic-update-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), 0o755); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), dst)
+}
+
+func workingAgents(addr string) int {
+	if addr == "" {
+		return 0
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	res, err := client.Get("http://" + addr + "/api/floor")
+	if err != nil {
+		return 0
+	}
+	defer res.Body.Close()
+	var floor []struct {
+		Agents []struct {
+			State string `json:"state"`
+		} `json:"agents"`
+	}
+	if json.NewDecoder(res.Body).Decode(&floor) != nil {
+		return 0
+	}
+	n := 0
+	for _, p := range floor {
+		for _, a := range p.Agents {
+			if a.State == "working" {
+				n++
+			}
+		}
+	}
+	return n
+}

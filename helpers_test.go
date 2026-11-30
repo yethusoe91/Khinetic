@@ -100,3 +100,7 @@ func do(t *testing.T, h http.Handler, method, path string, body any, hdr ...stri
 	h.ServeHTTP(rec, req)
 	return resp{Code: rec.Code, Body: rec.Body.Bytes()}
 }
+
+func init() {
+	lsregister = ""
+}

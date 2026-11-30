@@ -25,6 +25,7 @@ curl -fsSL https://raw.githubusercontent.com/yethusoe91/Khinetic/main/install.sh
 This downloads the latest release for your Mac to `~/.local/bin/khinetic`, checks its SHA-256, and runs `khinetic install`, which:
 
 - starts Khinetic now and at every login (a LaunchAgent at `~/Library/LaunchAgents/dev.khinetic.plist`, restarted if it crashes),
+- adds **Khinetic.app** to `~/Applications`, so you can open it from Launchpad, Spotlight or the Dock,
 - opens **http://khinetic.localhost:7790**.
 
 `*.localhost` always points at your own Mac, so the name needs no `sudo`, no `/etc/hosts` entry and no extra software. Pass flags through to choose a port or data folder:
@@ -35,7 +36,9 @@ curl -fsSL https://raw.githubusercontent.com/yethusoe91/Khinetic/main/install.sh
 
 Set `KHINETIC_VERSION=v0.1.0` to install a specific release, or `KHINETIC_BIN_DIR` to install somewhere else.
 
-Uninstall with `khinetic uninstall`. It stops Khinetic and removes the LaunchAgent; your data stays in `~/.khinetic`. Delete that folder too to remove everything.
+Update with `khinetic update`. It downloads the latest release, checks its SHA-256, replaces the binary and restarts Khinetic with the same port and data folder. It waits while agents are working; add `-force` to update anyway.
+
+Uninstall with `khinetic uninstall`. It stops Khinetic and removes the LaunchAgent and Khinetic.app; your data stays in `~/.khinetic`. Delete that folder too to remove everything.
 
 ## Run from source
 

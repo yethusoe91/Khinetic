@@ -102,6 +102,8 @@ func command(name string, args []string) error {
 		return nil
 	case "uninstall":
 		return uninstallAgent()
+	case "update":
+		return updateCommand(args)
 	}
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	var cfg config
@@ -149,6 +151,11 @@ func installAgent(cfg config, open bool) error {
 		return fmt.Errorf("Khinetic did not start; see %s", filepath.Join(cfg.dataDir, "khinetic.log"))
 	}
 	fmt.Printf("Khinetic %s is running at %s\nIt starts when you log in. Remove it with: khinetic uninstall\n", version, url)
+	if err := writeApp(url); err != nil {
+		fmt.Println("Could not add Khinetic.app to ~/Applications:", err)
+	} else {
+		fmt.Println("Open it any time from Khinetic in Launchpad or ~/Applications.")
+	}
 	if findClaude() == "" {
 		fmt.Println("Claude Code was not found. Install it and run `claude` once to log in, or the agents can't work.")
 	}
@@ -168,6 +175,9 @@ func uninstallAgent() error {
 	_, _ = launchctl("bootout", agentTarget())
 	err := os.Remove(agentPath())
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := removeApp(); err != nil {
 		return err
 	}
 	fmt.Printf("Khinetic is stopped and won't start at login. Your data is still in %s.\n", dataDir)

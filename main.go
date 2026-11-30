@@ -56,7 +56,7 @@ func serverFlags(fs *flag.FlagSet, cfg *config) {
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
-		case "install", "uninstall", "version":
+		case "install", "uninstall", "update", "version":
 			if err := command(os.Args[1], os.Args[2:]); err != nil {
 				fmt.Fprintln(os.Stderr, "khinetic:", err)
 				os.Exit(1)
