@@ -859,3 +859,25 @@ g:hover > .m-hit { fill: var(--chip); }
 .deps-run { font-size: 13px; }
 .prop-after { display: flex; align-items: center; gap: 4px; color: var(--muted); }
 .prop-n { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 6px; border-radius: 99px; background: var(--chip); font-size: 11px; font-weight: 600; color: var(--ink-2); vertical-align: 1px; }
+.tpl-pick { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--panel-2); }
+.tpl-fill { display: flex; flex-direction: column; gap: 10px; }
+.tpl-fill p { margin: 0; }
+.tpl-fill-acts { display: flex; justify-content: flex-end; }
+.tpl-menu { position: absolute; top: auto; right: auto; bottom: calc(100% + 8px); left: 8px; z-index: 30; width: min(360px, 90vw); max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; }
+.tpl-menu button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; height: auto; padding: 8px 10px; border: 0; background: transparent; text-align: left; font-weight: 400; }
+.tpl-menu button:hover, .tpl-menu button:focus-visible { background: var(--chip); }
+.tpl-menu button b { font-weight: 600; font-size: 13.5px; }
+.tpl-menu button span { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.tpl-menu p { padding: 8px 10px; margin: 0; }
+.tpl-manage { padding: 8px 10px; border-top: 1px solid var(--line-2); font-size: 12.5px; }
+.tpl-preview { white-space: pre-wrap; margin: 0; padding: 12px; border-radius: 10px; background: var(--panel-2); font: 13px/1.5 var(--body); max-height: 50vh; overflow: auto; }
+.row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.tpl-card { display: flex; flex-direction: column; gap: 14px; }
+.tpl-card[hidden] { display: none; }
+.composer { position: relative; }
+#tplForm .seg { display: flex; gap: 8px; }
+#tplForm .seg label { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; font-weight: 500; }
+#tplForm .seg label:has(input:checked) { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-ink); }
+#tplForm .seg input { width: auto; margin: 0; accent-color: var(--accent); }
+.tpl-list a b { font-family: var(--body); }
+#tplForm .seg label { flex-direction: row; gap: 8px; padding: 0 14px; height: 38px; font-size: 13.5px; }

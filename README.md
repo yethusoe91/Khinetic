@@ -10,6 +10,7 @@ A small, local workspace for PM and QA work, with Claude agents.
   - **Board**: To do, Doing, QA and Done columns. Drag cards between columns, or press Enter on a focused card to open it. Each card has a Run button that starts an agent on it in the background (up to 6 at once). A card can wait for other cards: pick the agent to start it, and it starts by itself once they are all Done. The Lead can plan a whole chain in one proposal.
   - **Memory**: facts agents read at the start of every chat, and again when one is added mid-chat. Mark one Global to share it with every project.
   - **Settings**: folder, model, permission mode, an optional Claude in Chrome switch, and "Use my Claude Code setup". New projects run lean: only Khinetic's tools, your project's skills and Claude in Chrome, without your own MCP servers, plugins, hooks or user settings. That saves about a third of the input tokens per turn and keeps your other tools out of the project. Turn the switch on to load your full setup; projects made before this switch existed keep it on.
+- **Templates**: reusable cards and chat prompts, for all projects or one. Write `{{field}}` where a value changes and fill it in when you use the template: from **Start from** in New card, or the templates button next to the message box. Starters: Regression test plan, Bug report, Release checklist, Test this page, Write release notes, Status update.
 - **Skills**: shared by every agent, stored as a Claude Code plugin in `<data>/plugin/skills` and loaded with `--plugin-dir`. Starter skills: write-test-cases, bug-report, user-story, status-update.
 
 Everything stays on this Mac. Data lives in `~/.khinetic/khinetic.db` (SQLite) unless you pass `-data`.
@@ -80,7 +81,7 @@ End-to-end use cases (needs Google Chrome and `node`):
 ./e2e/run.sh
 ```
 
-It builds Khinetic, starts it on a free port with a throwaway data folder, and drives the UI in headless Chrome through 14 PM/QA use cases: plan with the Lead, run a card, review and send back, memory, artifacts, attachments, search, usage with Summary and Metrics, asking and steering a working agent, stop, chained cards, delete. `e2e/bin/claude` stands in for Claude Code: it calls Khinetic's MCP tools the way an agent would, so no tokens are spent and your own data is never touched. Screenshots are saved and their folder is printed at the end; set `E2E_OUT` to keep them somewhere else.
+It builds Khinetic, starts it on a free port with a throwaway data folder, and drives the UI in headless Chrome through 15 PM/QA use cases: plan with the Lead, run a card, review and send back, memory, artifacts, attachments, search, usage with Summary and Metrics, asking and steering a working agent, stop, chained cards, templates, delete. `e2e/bin/claude` stands in for Claude Code: it calls Khinetic's MCP tools the way an agent would, so no tokens are spent and your own data is never touched. Screenshots are saved and their folder is printed at the end; set `E2E_OUT` to keep them somewhere else.
 
 ## How agents work
 

@@ -74,6 +74,7 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 	a.updateRoutes(mux)
 	mux.HandleFunc("GET /api/digest", a.digest)
 	mux.HandleFunc("GET /api/metrics", a.metrics)
+	a.templateRoutes(mux)
 	mux.HandleFunc("GET /api/events", a.sse)
 
 	mux.HandleFunc("GET /api/projects", func(w http.ResponseWriter, r *http.Request) {

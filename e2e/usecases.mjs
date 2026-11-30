@@ -241,8 +241,8 @@ await uc("13 Chain cards: QA starts when the first card is done", async () => {
   await waitFor(`document.querySelector('.card[data-id="${next.id}"]')`, "card on board");
   await ev(`document.querySelector('.card[data-id="${next.id}"] .card-title').click()`);
   await waitFor(`document.querySelector('#depAdd option[value="${first.id}"]')`, "waits-for picker");
-  await ev(`const s = document.querySelector('#depAdd'); s.value = "${first.id}"; s.dispatchEvent(new Event('change'))`);
-  await waitFor("!document.querySelector('#depRun').hidden", "start-with picker");
+  await ev(`{ const s = document.querySelector('#depAdd'); s.value = "${first.id}"; s.dispatchEvent(new Event('change')) }`);
+  await waitFor("document.querySelector('#depRunHint').textContent.includes('by itself')", "start-with hint");
   await ev("document.querySelector('[name=run_agent]').value = 'qa'");
   await shot("13-waits-for");
   await ev("document.querySelector('#cardForm').requestSubmit()");
@@ -258,7 +258,55 @@ await uc("13 Chain cards: QA starts when the first card is done", async () => {
   return `#${next.id} waited for #${first.id}; moving #${first.id} to Done started QA on #${next.id} by itself, now in QA`;
 });
 
-await uc("14 Delete the project", async () => {
+await uc("14 Templates: a card and a chat prompt", async () => {
+  await go("#/templates");
+  await waitFor("document.querySelector('#newTpl')", "templates page");
+  const starters = await ev("document.querySelectorAll('.skill-list a').length");
+  await ev("document.querySelector('#newTpl').click()");
+  await waitFor("document.querySelector('#tplForm')", "editor");
+  await ev("document.querySelector('#tplForm [name=kind][value=prompt]').click(); document.querySelector('#tplForm').dispatchEvent(new Event('input'))");
+  await type("#tplForm [name=name]", "Check a page");
+  await ev(`{ const s = document.querySelector('#tplForm [name=project_id]'); s.value = "${ctx.pid}" }`);
+  await ev("document.querySelector('#tplForm [name=body]').focus()");
+  await type("#tplForm [name=body]", "Open {{url}} and check {{what}}.");
+  await waitFor("document.querySelector('#tplFields').textContent.includes('url, what')", "blanks found");
+  await shot("14-template-editor");
+  await ev("document.querySelector('#tplForm').requestSubmit()");
+  await waitFor(`document.querySelectorAll('.skill-list a').length === ${starters + 1} && /#\\/templates\\/\\d+/.test(location.hash)`, "saved");
+
+  await go(`#/p/${ctx.pid}/board`);
+  await waitFor("document.querySelector('#newCard')", "board");
+  await ev("document.querySelector('#newCard').click()");
+  const regId = await waitFor("[...document.querySelectorAll('#tplPick option')].find(o => o.textContent === 'Regression test plan')?.value", "card templates");
+  await ev(`{ const s = document.querySelector('#tplPick'); s.value = "${regId}"; s.dispatchEvent(new Event('change')) }`);
+  await waitFor("document.querySelector('#tplFillBox [data-field=feature]')", "fill box");
+  await type("#tplFillBox [data-field=feature]", "Checkout");
+  await ev("document.querySelector('#tplFillBox [data-field=url]').focus()");
+  await type("#tplFillBox [data-field=url]", "https://staging.example.com/checkout");
+  await ev("document.querySelector('#tplApply').click()");
+  const title = await waitFor("document.querySelector('#cardForm [name=title]').value", "title filled");
+  check(title === "Regression test: Checkout", "title " + title);
+  await shot("14-card-from-template");
+  await ev("document.querySelector('#cardForm').requestSubmit()");
+  const card = await (async () => { for (let i = 0; i < 30; i++) { const c = (await api(`/api/projects/${ctx.pid}/cards`)).find(x => x.title === "Regression test: Checkout"); if (c) return c; await sleep(100); } })();
+  check(card && card.run_agent === "qa" && card.body.includes("staging.example.com/checkout"), "card " + JSON.stringify(card));
+
+  await go(`#/p/${ctx.pid}/chat/${ctx.pmChat}`);
+  await waitFor("document.querySelector('#tplBtn')", "chat");
+  await ev("document.querySelector('#tplBtn').click()");
+  await waitFor("[...document.querySelectorAll('#tplMenu [data-tpl]')].some(b => b.textContent.includes('Check a page'))", "prompt menu");
+  await shot("14-prompt-menu");
+  await ev("[...document.querySelectorAll('#tplMenu [data-tpl]')].find(b => b.textContent.includes('Check a page')).click()");
+  await waitFor("document.querySelector('#tplFill [data-field=url]')", "fill dialog");
+  await type("#tplFill [data-field=url]", "https://example.com/login");
+  await ev("document.querySelector('#tplFill').requestSubmit()");
+  const msg = await waitFor("document.querySelector('#input').value", "prompt in message box");
+  check(msg === "Open https://example.com/login and check {{what}}.", "message " + msg);
+  await ev("document.querySelector('#input').value = ''");
+  return `prompt template saved for Shop; card "${title}" made from a starter (runs with QA); chat prompt filled: "${msg}"`;
+});
+
+await uc("15 Delete the project", async () => {
   await go(`#/p/${ctx.pid}/settings`);
   await ev("document.querySelector('#delProj').click()");
   await waitFor("document.querySelector('.modal-card button.danger')", "confirm");

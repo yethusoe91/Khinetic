@@ -175,7 +175,7 @@ func OpenStore(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema + runsSchema + attachSchema + depsSchema); err != nil {
+	if _, err := db.Exec(schema + runsSchema + attachSchema + depsSchema + templatesSchema); err != nil {
 		return nil, err
 	}
 	for _, m := range []string{
@@ -211,6 +211,9 @@ BEGIN UPDATE cards SET done_at=CASE WHEN NEW.col='done' THEN strftime('%Y-%m-%dT
 	}
 	st := &Store{db: db}
 	if err := st.interruptRuns(); err != nil {
+		return nil, err
+	}
+	if err := st.seedTemplates(); err != nil {
 		return nil, err
 	}
 	return st, nil

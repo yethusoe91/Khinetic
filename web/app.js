@@ -224,6 +224,7 @@ async function route() {
     if ((m = h.match(/^#\/p\/(\d+)\/(\w+)(?:\/([^/]+))?/))) return await projectView(+m[1], m[2], m[2] === "skills" ? decodeURIComponent(m[3] || "") : m[3] ? +m[3] : null);
     if (h.startsWith("#/summary")) return await summaryView(h.split("/")[2] || "");
     if (h.startsWith("#/metrics")) return await metricsView();
+    if (h.startsWith("#/templates")) return await templatesView(+(h.split("/")[2] || 0));
     if (h.startsWith("#/skills")) return await skillsView(decodeURIComponent(h.split("/")[2] || ""));
     return await floorView(h.split("/")[2] || "");
   } catch (err) {
@@ -441,6 +442,137 @@ async function metricsView() {
   $("#mProject").onchange = e => go(days, e.target.value);
 }
 
+const TPL_KIND = { card: "Card", prompt: "Chat prompt" };
+
+function fillTemplate(text, values) {
+  return text.replace(/\{\{\s*([^{}]{1,40}?)\s*\}\}/g, (all, k) => (values[k] ?? "").trim() || all);
+}
+
+function tplFieldsHTML(t) {
+  return t.fields.map((f, i) => `<label>${esc(f)}<input data-field="${esc(f)}" ${i === 0 ? "autofocus" : ""}></label>`).join("");
+}
+
+function tplValues(root) {
+  return Object.fromEntries($$("[data-field]", root).map(i => [i.dataset.field, i.value]));
+}
+
+function askTemplate(t) {
+  if (!t.fields.length) return Promise.resolve({});
+  return new Promise(resolve => {
+    modal(`<form class="form" id="tplFill"><h3>${esc(t.name)}</h3>
+        <p class="muted small">Fill in the blanks. Anything you leave empty stays as {{…}} so you can edit it after.</p>
+        ${tplFieldsHTML(t)}
+        <div class="actions"><span class="grow"></span><button type="button" data-close>Cancel</button><button class="primary">Use template</button></div></form>`, (el, close) => {
+      $("#tplFill", el).onsubmit = e => { e.preventDefault(); close(tplValues(el)); };
+      const first = $("[data-field]", el); if (first) first.focus();
+    }, { cls: "dialog", done: v => resolve(v && typeof v === "object" ? v : null) });
+  });
+}
+
+async function templatesView(id) {
+  const ts = await api("GET", "/api/templates");
+  const scopeName = t => t.project_id ? (state.projects.find(p => p.id === t.project_id)?.name || "Deleted project") : "All projects";
+  const group = kind => {
+    const xs = ts.filter(t => t.kind === kind);
+    return `<div class="list-head">${kind === "card" ? "Cards" : "Chat prompts"}</div>` + (xs.map(t => `<a href="#/templates/${t.id}" class="${t.id === id ? "on" : ""}"><b>${esc(t.name)}</b><span>${esc(scopeName(t))}${t.fields.length ? " · " + t.fields.length + " blank" + (t.fields.length > 1 ? "s" : "") : ""}</span></a>`).join("") || `<p class="muted small list-empty">None yet.</p>`);
+  };
+  $("#main").innerHTML = `<header class="page-head row"><div><h1>Templates</h1><p class="sub">Reusable cards and chat prompts. Write <code>{{field}}</code> where a value goes; you fill it in each time you use the template.</p></div>
+      <div class="acts"><button class="primary" id="newTpl">New template</button></div></header>
+    <div class="skills"><div class="skill-list tpl-list">${group("card")}${group("prompt")}</div>
+      <div class="skill-edit" id="tplEdit"><div class="empty"><div class="empty-icon">${svg(ICON.doc, 26)}</div><h3>Pick a template</h3><p>Use card templates from <b>New card</b> on a board, and chat prompts from the templates button next to the message box.</p></div></div></div>`;
+  $("#newTpl").onclick = () => tplEditor({ kind: "card", name: "", title: "", body: "", card_kind: "task", priority: "normal", agent: "", project_id: null, fields: [] }, true);
+  if (id) {
+    const t = ts.find(x => x.id === id);
+    if (t) tplEditor(t, false);
+    else { toast("That template no longer exists"); history.replaceState(null, "", "#/templates"); }
+  }
+}
+
+function tplEditor(t, isNew) {
+  const el = $("#tplEdit");
+  const agents = state.meta.personas.filter(x => x.key !== "lead");
+  el.innerHTML = `<form class="form" id="tplForm">
+    ${isNew ? `<div class="seg" role="radiogroup" aria-label="Type">${Object.entries(TPL_KIND).map(([k, v]) => `<label><input type="radio" name="kind" value="${k}" ${t.kind === k ? "checked" : ""}>${v}</label>`).join("")}</div>` : `<p class="scope-note">${svg(ICON.doc, 14)}${TPL_KIND[t.kind]} template</p><input type="hidden" name="kind" value="${t.kind}">`}
+    <div class="row2">
+      <label>Name<input name="name" required maxlength="80" value="${esc(t.name)}" placeholder="${t.kind === "card" ? "Regression test plan" : "Test this page"}"></label>
+      <label>Use in<select name="project_id"><option value="">All projects</option>${state.projects.map(p => `<option value="${p.id}" ${t.project_id === p.id ? "selected" : ""}>${esc(p.name)} only</option>`).join("")}</select></label>
+    </div>
+    <div class="tpl-card">
+      <label>Card title<input name="title" value="${esc(t.title)}" placeholder="Regression test: {{feature}}"></label>
+      <div class="row3">
+        <label>Kind<select name="card_kind">${state.meta.kinds.map(k => `<option ${t.card_kind === k ? "selected" : ""}>${k}</option>`).join("")}</select></label>
+        <label>Priority<select name="priority">${state.meta.priorities.map(k => `<option ${t.priority === k ? "selected" : ""}>${k}</option>`).join("")}</select></label>
+        <label>Runs with<select name="agent"><option value="">Pick when run</option>${agents.map(x => `<option value="${x.key}" ${t.agent === x.key ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
+      </div>
+    </div>
+    <label><span><span class="tpl-body-label">${t.kind === "card" ? "Card details" : "Message"}</span> <span class="muted">markdown</span></span><textarea name="body" rows="12">${esc(t.body)}</textarea></label>
+    <p class="muted small" id="tplFields"></p>
+    <div class="actions">${isNew ? "" : `<button type="button" class="danger" id="delTpl">Delete</button>`}<span class="grow"></span>${isNew ? "" : `<button type="button" id="tryTpl">Try it</button>`}<button class="primary">Save template</button></div>
+  </form>`;
+  const form = $("#tplForm", el);
+  const sync = () => {
+    const kind = form.kind.value || $("[name=kind]:checked", form)?.value;
+    $(".tpl-card", form).hidden = kind !== "card";
+    $(".tpl-body-label", form).textContent = kind === "card" ? "Card details" : "Message";
+    const text = (kind === "card" ? form.title.value + "\n" : "") + form.body.value;
+    const fields = [...new Set([...text.matchAll(/\{\{\s*([^{}]{1,40}?)\s*\}\}/g)].map(m => m[1]))];
+    $("#tplFields", form).textContent = fields.length ? "Blanks to fill in: " + fields.join(", ") : "No blanks. Add {{name}} wherever a value changes each time.";
+  };
+  form.oninput = sync;
+  sync();
+  $("[name=name]", form).focus();
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(form));
+    f.project_id = f.project_id ? +f.project_id : null;
+    const saved = await attempt(() => api(isNew ? "POST" : "PUT", isNew ? "/api/templates" : `/api/templates/${t.id}`, f));
+    if (!saved) return;
+    toast("Saved", "ok");
+    if (location.hash === `#/templates/${saved.id}`) templatesView(saved.id); else location.hash = `#/templates/${saved.id}`;
+  };
+  const del = $("#delTpl", el);
+  if (del) del.onclick = async () => {
+    if (!(await askConfirm({ title: `Delete “${t.name}”?`, body: "Cards and chats made from it stay as they are.", ok: "Delete", danger: true }))) { templatesView(t.id); return; }
+    if (await attempt(() => api("DELETE", `/api/templates/${t.id}`))) location.hash = "#/templates";
+  };
+  const tryBtn = $("#tryTpl", el);
+  if (tryBtn) tryBtn.onclick = async () => {
+    const v = await askTemplate(t);
+    if (!v) return;
+    const out = t.kind === "card" ? `${fillTemplate(t.title, v)}\n\n${fillTemplate(t.body, v)}` : fillTemplate(t.body, v);
+    modal(`<div class="form"><h3>Preview</h3><pre class="tpl-preview">${esc(out)}</pre><div class="actions"><span class="grow"></span><button type="button" data-close>Close</button></div></div>`, null, { cls: "dialog" });
+  };
+}
+
+async function promptTemplateMenu(projectId, input, anchor) {
+  const ts = (await attempt(() => api("GET", `/api/templates?project=${projectId}`)) || []).filter(t => t.kind === "prompt");
+  const old = $("#tplMenu");
+  if (old) { old.remove(); return; }
+  const menu = document.createElement("div");
+  menu.id = "tplMenu";
+  menu.className = "menu tpl-menu";
+  menu.setAttribute("role", "menu");
+  menu.innerHTML = `<div class="menu-label">Chat prompts</div>${ts.map(t => `<button type="button" role="menuitem" data-tpl="${t.id}"><b>${esc(t.name)}</b><span>${esc(stripMd(t.body).slice(0, 80))}</span></button>`).join("") || `<p class="muted small">No chat prompts yet.</p>`}
+    <a href="#/templates" class="tpl-manage">Manage templates</a>`;
+  anchor.parentElement.appendChild(menu);
+  const off = e => { if (!menu.contains(e.target) && e.target !== anchor && !anchor.contains(e.target)) { menu.remove(); document.removeEventListener("mousedown", off); } };
+  document.addEventListener("mousedown", off);
+  menu.onkeydown = e => { if (e.key === "Escape") { menu.remove(); anchor.focus(); } };
+  $$("[data-tpl]", menu).forEach(b => b.onclick = async () => {
+    menu.remove();
+    document.removeEventListener("mousedown", off);
+    const t = ts.find(x => x.id === +b.dataset.tpl);
+    const v = await askTemplate(t);
+    if (!v) { input.focus(); return; }
+    const text = fillTemplate(t.body, v);
+    input.value = input.value.trim() ? input.value.replace(/\s*$/, "\n\n") + text : text;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  });
+  const first = $("button", menu); if (first) first.focus();
+}
+
 async function floorView(filter = "") {
   if (!FLOOR_FILTERS[filter]) filter = "";
   const main = $("#main");
@@ -604,6 +736,7 @@ async function renderChat(p, session) {
     <form class="composer" id="composer">
       <input type="file" id="fileInput" multiple hidden>
       <button type="button" class="attach" id="attachBtn" title="Attach files (or paste a screenshot)" aria-label="Attach files">${svg(ICON.clip, 18)}</button>
+      <button type="button" class="attach" id="tplBtn" title="Use a chat prompt template" aria-label="Use a chat prompt template" aria-haspopup="menu">${svg(ICON.doc, 18)}</button>
       <label class="sr-only" for="input">Message ${esc(per.name)}</label>
       <textarea id="input" rows="1" data-sid="${session.id}" placeholder="Message ${esc(per.name)}…"></textarea>
       <button type="button" id="stopBtn" class="stop" hidden aria-label="Stop ${esc(per.name)}">Stop</button>
@@ -972,6 +1105,7 @@ function attachTray(chat, session) {
     draw();
   };
   $("#attachBtn", chat).onclick = () => fileInput.click();
+  $("#tplBtn", chat).onclick = e => promptTemplateMenu(session.project_id, $("#input", chat), e.currentTarget);
   fileInput.onchange = () => { add([...fileInput.files]); fileInput.value = ""; };
   $("#input", chat).addEventListener("paste", e => {
     const files = [...(e.clipboardData?.files || [])];
@@ -1170,6 +1304,7 @@ function cardModal(p, c) {
   modal(`<form class="form" id="cardForm">
       <h3>${isNew ? "New card" : "Card #" + c.id}${isNew && !onBoard() ? ` <span class="muted small">in ${esc(p.name)}</span>` : review ? ` <span class="review-title">${esc(c.title)}</span>` : ""}</h3>
       ${reviewHTML}${review ? `<details class="edit-more"><summary>Edit card</summary><div class="edit-body">` : ""}
+      ${isNew ? `<div class="tpl-pick"><label>Start from<select id="tplPick"><option value="">Blank card</option></select></label><div class="tpl-fill" id="tplFillBox" hidden></div></div>` : ""}
       <label>Title<input name="title" required value="${esc(c.title)}"></label>
       <div class="row2">
         <label>Kind<select name="kind">${(state.meta.kinds || ["task", "story", "bug"]).map(k => `<option ${c.kind === k ? "selected" : ""}>${k}</option>`).join("")}</select></label>
@@ -1179,8 +1314,8 @@ function cardModal(p, c) {
       <div class="deps-box">
         <div class="deps-row"><span class="deps-label">Waits for</span><div class="dep-chips" id="depChips"></div>
           <select id="depAdd" aria-label="Add a card this one waits for"><option value="">Add a card…</option></select></div>
-        <label class="deps-run" id="depRun" hidden>When they're all done, start it with
-          <select name="run_agent"><option value="">Nobody, I'll start it</option>${state.meta.personas.filter(x => x.key !== "lead").map(x => `<option value="${x.key}" ${c.run_agent === x.key ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
+        <label class="deps-run">Runs with <span class="muted" id="depRunHint"></span>
+          <select name="run_agent"><option value="">Pick when I run it</option>${state.meta.personas.filter(x => x.key !== "lead").map(x => `<option value="${x.key}" ${c.run_agent === x.key ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
       </div>
       ${isNew ? "" : `<section class="card-runs" id="cardRuns" hidden></section>`}
       <div class="actions">
@@ -1204,17 +1339,46 @@ function cardModal(p, c) {
       }).join("") : `<span class="muted small">Nothing. It can start any time.</span>`;
       $("#depAdd", el).innerHTML = `<option value="">Add a card…</option>` + others.filter(o => o.id !== c.id && !deps.includes(o.id))
         .map(o => `<option value="${o.id}">#${o.id} ${esc(o.title)}${o.column === "done" ? " (done)" : ""}</option>`).join("");
-      $("#depRun", el).hidden = !deps.length;
+      $("#depRunHint", el).textContent = deps.length ? "(starts by itself when they're all done)" : "";
       $$("[data-undep]", el).forEach(b => b.onclick = () => { deps.splice(deps.indexOf(+b.dataset.undep), 1); drawDeps(); });
     };
     $("#depAdd", el).onchange = e => { const v = +e.target.value; if (v && !deps.includes(v)) deps.push(v); drawDeps(); };
     drawDeps();
+    const pick = $("#tplPick", el);
+    if (pick) {
+      let tpls = [];
+      api("GET", `/api/templates?project=${p.id}`).then(ts => {
+        tpls = ts.filter(t => t.kind === "card");
+        pick.innerHTML = `<option value="">Blank card</option>` + tpls.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join("");
+        pick.parentElement.parentElement.hidden = !tpls.length;
+      }).catch(() => {});
+      const form = $("#cardForm", el);
+      const apply = (t, v) => {
+        form.title.value = fillTemplate(t.title, v);
+        form.body.value = fillTemplate(t.body, v);
+        form.kind.value = t.card_kind;
+        form.priority.value = t.priority;
+        form.run_agent.value = t.agent || "";
+        $("#tplFillBox", el).hidden = true;
+        form.title.focus();
+      };
+      pick.onchange = () => {
+        const t = tpls.find(x => x.id === +pick.value);
+        const box = $("#tplFillBox", el);
+        if (!t) { box.hidden = true; return; }
+        if (!t.fields.length) { apply(t, {}); return; }
+        box.innerHTML = `<p class="muted small">Fill in the blanks for “${esc(t.name)}”.</p>${tplFieldsHTML(t)}<div class="tpl-fill-acts"><button type="button" class="primary" id="tplApply">Fill the card</button></div>`;
+        box.hidden = false;
+        $("[data-field]", box).focus();
+        $("#tplApply", box).onclick = () => apply(t, tplValues(box));
+        $$("[data-field]", box).forEach(i => i.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); apply(t, tplValues(box)); } });
+      };
+    }
     api("GET", `/api/projects/${p.id}/cards`).then(cs => { others = cs; drawDeps(); }).catch(() => {});
     $("#cardForm", el).onsubmit = async e => {
       e.preventDefault();
       const f = Object.fromEntries(new FormData(e.target));
       f.waits_for = deps;
-      if (!deps.length) f.run_agent = "";
       try {
         if (isNew) await api("POST", `/api/projects/${p.id}/cards`, { ...f, column: c.column });
         else await api("PUT", `/api/cards/${c.id}`, f);
