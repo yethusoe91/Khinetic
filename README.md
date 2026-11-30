@@ -7,7 +7,7 @@ A small, local workspace for PM and QA work, with Claude agents.
   - **Chat**: a list of chat sessions with four agents: Lead, PM, QA and Helper. Chats resume where they left off.
   - **Board**: To do, Doing, QA and Done columns. Drag cards between columns, or press Enter on a focused card to open it. Each card has a Run button that starts an agent on it in the background (up to 6 at once).
   - **Memory**: facts agents read at the start of every chat, and again when one is added mid-chat. Mark one Global to share it with every project.
-  - **Settings**: folder, model, permission mode, an optional Claude in Chrome switch, and "Use my Claude Code setup". Agents run lean by default: only Khinetic's tools, your project's skills and Claude in Chrome, without your own MCP servers, plugins, hooks or user settings. That saves about a third of the input tokens per turn and keeps your other tools out of the project. Turn the switch on to load your full setup.
+  - **Settings**: folder, model, permission mode, an optional Claude in Chrome switch, and "Use my Claude Code setup". New projects run lean: only Khinetic's tools, your project's skills and Claude in Chrome, without your own MCP servers, plugins, hooks or user settings. That saves about a third of the input tokens per turn and keeps your other tools out of the project. Turn the switch on to load your full setup; projects made before this switch existed keep it on.
 - **Skills**: shared by every agent, stored as a Claude Code plugin in `<data>/plugin/skills` and loaded with `--plugin-dir`. Starter skills: write-test-cases, bug-report, user-story, status-update.
 
 Everything stays on this Mac. Data lives in `~/.khinetic/khinetic.db` (SQLite) unless you pass `-data`.

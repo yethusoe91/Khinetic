@@ -265,3 +265,19 @@ func TestLegacyMemoryRowsGetFreshSeq(t *testing.T) {
 		}
 	}
 }
+
+func TestUpgradedProjectsKeepTheirSetup(t *testing.T) {
+	a := newTestApp(t)
+	if _, err := a.store.db.Exec(`INSERT INTO projects(name,dir,emoji,permission_mode,model,chrome,created_at) VALUES('Old','','','acceptEdits','',0,?)`, now()); err != nil {
+		t.Fatal(err)
+	}
+	ps, _ := a.store.Projects()
+	for _, p := range ps {
+		if p.Name == "Old" && !p.MySetup {
+			t.Fatal("a project from before the switch should keep the full setup")
+		}
+	}
+	if fresh := mustProject(t, a.store, "New"); fresh.MySetup {
+		t.Fatal("new projects should start lean")
+	}
+}

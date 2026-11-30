@@ -174,7 +174,7 @@ func OpenStore(path string) (*Store, error) {
 	}
 	for _, m := range []string{
 		`ALTER TABLE projects ADD COLUMN chrome INTEGER NOT NULL DEFAULT 0`,
-		`ALTER TABLE projects ADD COLUMN my_setup INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE projects ADD COLUMN my_setup INTEGER NOT NULL DEFAULT 1`,
 		`ALTER TABLE sessions ADD COLUMN card_id INTEGER REFERENCES cards(id) ON DELETE SET NULL`,
 		`ALTER TABLE runs ADD COLUMN seen INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE sessions ADD COLUMN mem_seen INTEGER NOT NULL DEFAULT 0`,
