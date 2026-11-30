@@ -33,6 +33,7 @@ func newTestApp(t *testing.T) *App {
 	a.runner.onFinish = a.runFinished
 	a.runner.onIdle = a.runIdle
 	store.onDone = a.cardDone
+	store.onReady = a.startIfReady
 	return a
 }
 

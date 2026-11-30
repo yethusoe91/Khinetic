@@ -221,3 +221,48 @@ func TestLeadPlansAChain(t *testing.T) {
 		t.Fatal("self wait allowed through MCP")
 	}
 }
+
+func TestReadyOnSaveOrDelete(t *testing.T) {
+	fakeClaude(t, `head -n 1 >/dev/null
+echo '{"type":"result","session_id":"x","result":"ok"}'
+`)
+	a := newTestApp(t)
+	h := a.routes()
+	p := mustProject(t, a.store, "Shop")
+	done := mustCard(t, a.store, p.ID, "stories", "done")
+	started := func(id int64) func() bool {
+		return func() bool {
+			var n int
+			a.store.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE card_id=?`, id).Scan(&n)
+			return n == 1
+		}
+	}
+	var already Card
+	do(t, h, "POST", fmt.Sprintf("/api/projects/%d/cards", p.ID), map[string]any{"title": "test", "run_agent": "qa", "waits_for": []int64{done.ID}}).json(t, &already)
+	waitFor(t, "card with finished deps starts on create", started(already.ID))
+
+	open := mustCard(t, a.store, p.ID, "design", "doing")
+	waiting, _ := a.store.SaveCard(Card{ProjectID: p.ID, Title: "build", RunAgent: "helper", WaitsFor: []int64{done.ID, open.ID}})
+	time.Sleep(100 * time.Millisecond)
+	if started(waiting.ID)() {
+		t.Fatal("started while #design is open")
+	}
+	do(t, h, "DELETE", fmt.Sprintf("/api/cards/%d", open.ID), nil)
+	waitFor(t, "deleting the open dep starts it", started(waiting.ID))
+	waitFor(t, "runs end", func() bool { return len(a.runner.Active()) == 0 })
+}
+
+func TestDigestCountsPastTheList(t *testing.T) {
+	a := newTestApp(t)
+	p := mustProject(t, a.store, "Shop")
+	for i := range 55 {
+		mustCard(t, a.store, p.ID, fmt.Sprint("review ", i), "qa")
+	}
+	d, err := a.store.Digest(time.Now(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Waiting) != 50 || d.WaitingN != 55 || d.CreatedN != 55 {
+		t.Fatalf("waiting %d/%d created %d", len(d.Waiting), d.WaitingN, d.CreatedN)
+	}
+}

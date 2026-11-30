@@ -347,8 +347,8 @@ async function summaryView(day) {
       ${multi ? `<span class="fcol">${esc(pname(c.project_id))}</span>` : ""}
       <span class="fcol">${COLNAME[c.column] || c.column}</span><span class="fid">#${c.id}</span>
     </button>`;
-  const list = (title, rows, row, empty) => `<section class="flist">
-      <div class="flist-head"><h2>${title}</h2><span class="count">${rows.length}</span></div>
+  const list = (title, rows, row, empty, total) => `<section class="flist">
+      <div class="flist-head"><h2>${title}</h2><span class="count">${total ?? rows.length}</span></div>
       ${rows.length ? rows.map(row).join("") : `<p class="flist-empty">${empty}</p>`}
     </section>`;
   const step = (to, label, ch) => to
@@ -362,15 +362,15 @@ async function summaryView(day) {
     <section class="stats" aria-label="This day">
       <div class="stat"><p>Agent runs</p><b>${d.runs}</b></div>
       <div class="stat"><p>Failed</p><b class="${d.failed.length ? "bad" : ""}">${d.failed.length}</b></div>
-      <div class="stat"><p>Cards done</p><b>${d.done.length}</b></div>
-      <div class="stat"><p>Waiting for your review</p><b>${d.waiting.length}</b></div>
+      <div class="stat"><p>Cards done</p><b>${d.done_count}</b></div>
+      <div class="stat"><p>Waiting for your review</p><b>${d.waiting_count}</b></div>
     </section>
     <div class="flists">
-      ${d.waiting.length ? list("Waiting for your review", d.waiting, cardRow, "") : ""}
+      ${d.waiting.length ? list("Waiting for your review", d.waiting, cardRow, "", d.waiting_count) : ""}
       ${d.failed.length ? list("Failed", d.failed, chatRow, "") : ""}
       ${list("What agents worked on", d.chats, chatRow, today ? "No agent has run yet today." : "No agent ran on this day.")}
-      ${list("Cards done", d.done, cardRow, "No card was finished on this day.")}
-      ${d.created.length ? list("New cards", d.created, cardRow, "") : ""}
+      ${list("Cards done", d.done, cardRow, "No card was finished on this day.", d.done_count)}
+      ${d.created.length ? list("New cards", d.created, cardRow, "", d.created_count) : ""}
     </div>`;
   openCardFrom(main);
 }
@@ -1217,7 +1217,7 @@ async function boardView(p, pane, openId) {
   $$("[data-run]", pane).forEach(b => b.onclick = e => {
     e.stopPropagation();
     const c = cards.find(x => x.id == b.dataset.run);
-    startRun(p, c, b.dataset.agent || suggestAgent(c));
+    startRun(p, c, b.dataset.agent || c.run_agent || suggestAgent(c));
   });
   $$(".split details", pane).forEach(d => d.ontoggle = () => {
     if (d.open) $$(".split details[open]", pane).forEach(o => o !== d && (o.open = false));

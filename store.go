@@ -6,14 +6,17 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
 )
 
 type Store struct {
-	db     *sql.DB
-	onDone func(int64)
+	db      *sql.DB
+	onDone  func(int64)
+	onReady func(int64)
+	depsMu  sync.Mutex
 }
 
 type Project struct {
@@ -468,39 +471,63 @@ func (s *Store) SaveCard(c Card) (Card, error) {
 		return c, invalid("unknown agent %q", c.RunAgent)
 	}
 	t := now()
-	if c.ID == 0 {
-		_ = s.db.QueryRow(`SELECT COALESCE(MAX(position),0)+1 FROM cards WHERE project_id=? AND col=?`, c.ProjectID, c.Column).Scan(&c.Position)
-		res, err := s.db.Exec(`INSERT INTO cards(project_id,title,body,col,kind,priority,position,created_at,updated_at,run_agent) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+	s.depsMu.Lock()
+	var deps []int64
+	if c.WaitsFor != nil {
+		var err error
+		if deps, err = s.checkDeps(c, c.WaitsFor); err != nil {
+			s.depsMu.Unlock()
+			return c, err
+		}
+	}
+	var old Card
+	if c.ID != 0 {
+		var err error
+		if old, err = s.Card(c.ID); err != nil {
+			s.depsMu.Unlock()
+			return c, err
+		}
+	}
+	id, err := s.writeCard(c, t, deps)
+	s.depsMu.Unlock()
+	if err != nil {
+		return c, err
+	}
+	if c.ID != 0 {
+		s.doneMoved(id, old.Column, c.Column)
+	}
+	saved, err := s.Card(id)
+	if err == nil {
+		s.maybeReady(saved)
+	}
+	return saved, err
+}
+
+func (s *Store) writeCard(c Card, t string, deps []int64) (int64, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	id := c.ID
+	if id == 0 {
+		_ = tx.QueryRow(`SELECT COALESCE(MAX(position),0)+1 FROM cards WHERE project_id=? AND col=?`, c.ProjectID, c.Column).Scan(&c.Position)
+		res, err := tx.Exec(`INSERT INTO cards(project_id,title,body,col,kind,priority,position,created_at,updated_at,run_agent) VALUES(?,?,?,?,?,?,?,?,?,?)`,
 			c.ProjectID, c.Title, c.Body, c.Column, c.Kind, c.Priority, c.Position, t, t, c.RunAgent)
 		if err != nil {
-			return c, err
+			return 0, err
 		}
-		id, _ := res.LastInsertId()
-		if len(c.WaitsFor) > 0 {
-			c.ID = id
-			if err := s.SetDeps(c, c.WaitsFor); err != nil {
-				_, _ = s.db.Exec(`DELETE FROM cards WHERE id=?`, id)
-				return Card{}, err
-			}
-		}
-		return s.Card(id)
+		id, _ = res.LastInsertId()
+	} else if _, err := tx.Exec(`UPDATE cards SET title=?,body=?,col=?,kind=?,priority=?,position=?,run_agent=?,updated_at=? WHERE id=?`,
+		c.Title, c.Body, c.Column, c.Kind, c.Priority, c.Position, c.RunAgent, t, id); err != nil {
+		return 0, err
 	}
-	old, err := s.Card(c.ID)
-	if err != nil {
-		return c, err
-	}
-	if c.WaitsFor != nil {
-		if err := s.SetDeps(c, c.WaitsFor); err != nil {
-			return c, err
+	if deps != nil {
+		if err := writeDeps(tx, id, deps); err != nil {
+			return 0, err
 		}
 	}
-	_, err = s.db.Exec(`UPDATE cards SET title=?,body=?,col=?,kind=?,priority=?,position=?,run_agent=?,updated_at=? WHERE id=?`,
-		c.Title, c.Body, c.Column, c.Kind, c.Priority, c.Position, c.RunAgent, t, c.ID)
-	if err != nil {
-		return c, err
-	}
-	s.doneMoved(c.ID, old.Column, c.Column)
-	return s.Card(c.ID)
+	return id, tx.Commit()
 }
 
 func (s *Store) doneMoved(id int64, from, to string) {
@@ -556,8 +583,16 @@ func (s *Store) MoveCard(id int64, col string, position int) (Card, error) {
 }
 
 func (s *Store) DeleteCard(id int64) error {
-	_, err := s.db.Exec(`DELETE FROM cards WHERE id=?`, id)
-	return err
+	waiting, _ := s.dependents(id)
+	if _, err := s.db.Exec(`DELETE FROM cards WHERE id=?`, id); err != nil {
+		return err
+	}
+	for _, w := range waiting {
+		if c, err := s.Card(w); err == nil {
+			s.maybeReady(c)
+		}
+	}
+	return nil
 }
 
 func (s *Store) Memories(projectID int64, query string) ([]Memory, error) {

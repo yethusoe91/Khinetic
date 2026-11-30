@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"log"
@@ -92,7 +93,7 @@ func (s *Store) reaches(from, target int64) (bool, error) {
 	return false, nil
 }
 
-func (s *Store) SetDeps(c Card, deps []int64) error {
+func (s *Store) checkDeps(c Card, deps []int64) ([]int64, error) {
 	clean := []int64{}
 	for _, d := range deps {
 		if !slices.Contains(clean, d) {
@@ -100,41 +101,73 @@ func (s *Store) SetDeps(c Card, deps []int64) error {
 		}
 	}
 	if len(clean) > maxDeps {
-		return invalid("a card can wait for at most %d cards", maxDeps)
+		return nil, invalid("a card can wait for at most %d cards", maxDeps)
 	}
 	for _, d := range clean {
 		if d == c.ID {
-			return invalid("a card can't wait for itself")
+			return nil, invalid("a card can't wait for itself")
 		}
 		other, err := s.Card(d)
 		if errors.Is(err, ErrNotFound) || (err == nil && other.ProjectID != c.ProjectID) {
-			return invalid("card #%d is not on this board", d)
+			return nil, invalid("card #%d is not on this board", d)
 		}
 		if err != nil {
-			return err
+			return nil, err
+		}
+		if c.ID == 0 {
+			continue
 		}
 		loop, err := s.reaches(d, c.ID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if loop {
-			return invalid("#%d already waits for #%d, so #%d can't wait for it", d, c.ID, c.ID)
+			return nil, invalid("#%d already waits for #%d, so #%d can't wait for it", d, c.ID, c.ID)
 		}
+	}
+	return clean, nil
+}
+
+func writeDeps(tx *sql.Tx, id int64, deps []int64) error {
+	if _, err := tx.Exec(`DELETE FROM card_deps WHERE card_id=?`, id); err != nil {
+		return err
+	}
+	for _, d := range deps {
+		if _, err := tx.Exec(`INSERT INTO card_deps(card_id, depends_on) VALUES(?,?)`, id, d); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) SetDeps(c Card, deps []int64) error {
+	s.depsMu.Lock()
+	defer s.depsMu.Unlock()
+	clean, err := s.checkDeps(c, deps)
+	if err != nil {
+		return err
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`DELETE FROM card_deps WHERE card_id=?`, c.ID); err != nil {
+	if err := writeDeps(tx, c.ID, clean); err != nil {
 		return err
 	}
-	for _, d := range clean {
-		if _, err := tx.Exec(`INSERT INTO card_deps(card_id, depends_on) VALUES(?,?)`, c.ID, d); err != nil {
-			return err
-		}
+	if err := tx.Commit(); err != nil {
+		return err
 	}
-	return tx.Commit()
+	if c, err := s.Card(c.ID); err == nil {
+		s.maybeReady(c)
+	}
+	return nil
+}
+
+func (s *Store) maybeReady(c Card) {
+	if s.onReady != nil && c.Column == "todo" && c.RunAgent != "" && len(c.WaitsFor) > 0 && !c.Blocked {
+		go s.onReady(c.ID)
+	}
 }
 
 func (s *Store) dependents(id int64) ([]int64, error) {

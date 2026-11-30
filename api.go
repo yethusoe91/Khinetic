@@ -675,6 +675,9 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 func detach(r *http.Request) context.Context { return context.WithoutCancel(r.Context()) }
 
 func (a *App) startTask(c Card, agent string) (Session, error) {
+	if len(a.runner.Active()) >= maxRuns {
+		return Session{}, ErrTooMany
+	}
 	for _, x := range a.runner.Active() {
 		if s, err := a.store.Session(x.SessionID); err == nil && s.CardID != nil && *s.CardID == c.ID {
 			return s, ErrCardBusy

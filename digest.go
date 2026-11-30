@@ -37,6 +37,9 @@ type Digest struct {
 	Done     []DigestCard `json:"done"`
 	Created  []DigestCard `json:"created"`
 	Waiting  []DigestCard `json:"waiting"`
+	DoneN    int          `json:"done_count"`
+	CreatedN int          `json:"created_count"`
+	WaitingN int          `json:"waiting_count"`
 	Projects []Project    `json:"projects"`
 }
 
@@ -132,6 +135,14 @@ func (s *Store) Digest(day time.Time, today time.Time) (Digest, error) {
 	if d.Waiting, err = s.digestCards(`col='qa'`); err != nil {
 		return d, err
 	}
+	count := func(where string, args ...any) int {
+		var n int
+		_ = s.db.QueryRow(`SELECT COUNT(*) FROM cards WHERE `+where, args...).Scan(&n)
+		return n
+	}
+	d.DoneN = count(`col='done' AND done_at>=? AND done_at<?`, f, t)
+	d.CreatedN = count(`created_at>=? AND created_at<?`, f, t)
+	d.WaitingN = count(`col='qa'`)
 	d.Projects, err = s.Projects()
 	return d, err
 }

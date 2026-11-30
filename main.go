@@ -113,6 +113,7 @@ func newApp(cfg config) (*App, error) {
 	app.runner.onFinish = app.runFinished
 	app.runner.onIdle = app.runIdle
 	store.onDone = app.cardDone
+	store.onReady = app.startIfReady
 	if firstRun {
 		if _, err := store.SaveProject(Project{Name: "My first project", Emoji: "🌱"}); err != nil {
 			store.db.Close()
@@ -145,6 +146,7 @@ func run(ctx context.Context, cfg config) error {
 	go func() {
 		if waitUp("http://"+cfg.addr+"/api/meta", 10*time.Second) == nil {
 			app.drainAllQueues()
+			app.startPending()
 		}
 	}()
 	select {
