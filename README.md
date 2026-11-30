@@ -78,7 +78,7 @@ End-to-end use cases (needs Google Chrome and `node`):
 ./e2e/run.sh
 ```
 
-It builds Khinetic, starts it on a free port with a throwaway data folder, and drives the UI in headless Chrome through 12 PM/QA use cases: plan with the Lead, run a card, review and send back, memory, artifacts, attachments, search, usage, stop, delete. `e2e/bin/claude` stands in for Claude Code: it calls Khinetic's MCP tools the way an agent would, so no tokens are spent and your own data is never touched. Screenshots are saved and their folder is printed at the end; set `E2E_OUT` to keep them somewhere else.
+It builds Khinetic, starts it on a free port with a throwaway data folder, and drives the UI in headless Chrome through 13 PM/QA use cases: plan with the Lead, run a card, review and send back, memory, artifacts, attachments, search, usage, steering a working agent and /btw, stop, delete. `e2e/bin/claude` stands in for Claude Code: it calls Khinetic's MCP tools the way an agent would, so no tokens are spent and your own data is never touched. Screenshots are saved and their folder is printed at the end; set `E2E_OUT` to keep them somewhere else.
 
 ## How agents work
 

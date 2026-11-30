@@ -22,7 +22,7 @@ func fakeClaude(t *testing.T, script string) {
 }
 
 func TestRunStreamsAndStores(t *testing.T) {
-	fakeClaude(t, `cat >/dev/null
+	fakeClaude(t, `head -n 1 >/dev/null
 echo '{"type":"system","session_id":"fake-1"}'
 echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello "}}}'
 echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"there"}}}'
@@ -64,7 +64,7 @@ echo '{"type":"result","session_id":"fake-1","result":"Hello there"}'
 func TestStopAllKillsProcessGroup(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "child.pid")
 	t.Setenv("KHINETIC_TEST_PIDFILE", pidFile)
-	fakeClaude(t, `cat >/dev/null
+	fakeClaude(t, `head -n 1 >/dev/null
 sleep 60 &
 echo $! > "$KHINETIC_TEST_PIDFILE"
 echo '{"type":"system","session_id":"fake-2"}'

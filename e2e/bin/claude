@@ -1,8 +1,30 @@
 #!/usr/bin/env -S python3 -I
-import json, os, re, sys, time, urllib.request
+import json, os, re, select, sys, time, urllib.request
 
 args = sys.argv[1:]
-prompt = sys.stdin.read()
+buf = b""
+
+def next_line(timeout):
+    global buf
+    end = time.time() + timeout
+    while b"\n" not in buf:
+        left = end - time.time()
+        if left <= 0 or not select.select([0], [], [], left)[0]:
+            return None
+        chunk = os.read(0, 65536)
+        if not chunk:
+            return None
+        buf += chunk
+    line, buf = buf.split(b"\n", 1)
+    return json.loads(line)["message"]["content"]
+
+if "--fork-session" in args:
+    question = sys.stdin.read()
+    print(json.dumps({"type": "result", "is_error": False, "result": "Side answer: it is still on the **signup form** (you asked: %s)." % question.strip(),
+                      "total_cost_usd": 0.01, "usage": {"input_tokens": 100, "output_tokens": 20}}), flush=True)
+    sys.exit(0)
+
+prompt = next_line(10) or ""
 mcp = json.loads(args[args.index("--mcp-config") + 1])["mcpServers"]["khinetic"]["url"]
 resume = args[args.index("--resume") + 1] if "--resume" in args else None
 sid = resume or "e2e-%d" % int(time.time() * 1000)
@@ -26,12 +48,23 @@ def say(text):
         out({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": part}}})
 
 out({"type": "system", "session_id": sid})
+out({"type": "user", "isReplay": True, "message": {"role": "user", "content": prompt}})
 cost = 0.02
 m = re.search(r"Task #(\d+)", prompt)
 back = re.search(r"reviewed card #(\d+)", prompt)
 if "slow" in prompt.lower():
     time.sleep(60)
-if back:
+if "fill the form" in prompt.lower():
+    say("Opening the signup form and filling the name field. ")
+    tool("board_list", {})
+    extra = next_line(20)
+    if extra:
+        out({"type": "user", "isReplay": True, "message": {"role": "user", "content": extra}})
+        tool("board_list", {})
+        say("Switched as you asked: %s Done with that form." % extra)
+    else:
+        say("Filled the signup form.")
+elif back:
     cid = int(back.group(1))
     tool("board_update", {"id": cid, "body": "Login test plan\n\n- TC-01 valid login: pass\n- TC-02 wrong password: pass\n- TC-03 lockout after 5 tries: pass (added after review)"})
     tool("board_move", {"id": cid, "column": "qa"})
@@ -69,3 +102,5 @@ else:
     say("Hello. How can I help?")
 out({"type": "result", "session_id": sid, "result": "ok", "total_cost_usd": cost, "num_turns": 3,
      "usage": {"input_tokens": 1500, "output_tokens": 600, "cache_read_input_tokens": 20000, "cache_creation_input_tokens": 2000}})
+while next_line(5) is not None:
+    pass

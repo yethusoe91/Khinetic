@@ -12,7 +12,7 @@ import (
 func recordingClaude(t *testing.T) (argsFile, stdinFile string) {
 	dir := t.TempDir()
 	argsFile, stdinFile = filepath.Join(dir, "args"), filepath.Join(dir, "stdin")
-	fakeClaude(t, `cat > "`+stdinFile+`"
+	fakeClaude(t, `head -n 1 > "`+stdinFile+`"
 printf '%s\n' "$@" > "`+argsFile+`"
 echo '{"type":"result","session_id":"sess-1","result":"ok"}'
 `)
@@ -71,7 +71,7 @@ func TestMemoryIsSentOnceThenOnlyWhatIsNew(t *testing.T) {
 	s, _ := a.store.CreateSession(p.ID, "New chat", "qa", nil)
 
 	runOnce(t, a, s.ID, "first")
-	if in := readFile(t, stdinFile); !strings.Contains(in, "TEST100") || !strings.HasSuffix(in, "first") {
+	if in := readPrompt(t, stdinFile); !strings.Contains(in, "TEST100") || !strings.HasSuffix(in, "first") {
 		t.Fatalf("first prompt lacks memory:\n%s", in)
 	}
 	if args := readFile(t, argsFile); strings.Contains(args, "TEST100") {
@@ -79,7 +79,7 @@ func TestMemoryIsSentOnceThenOnlyWhatIsNew(t *testing.T) {
 	}
 
 	runOnce(t, a, s.ID, "second")
-	if in := readFile(t, stdinFile); in != "second" {
+	if in := readPrompt(t, stdinFile); in != "second" {
 		t.Fatalf("resumed prompt resent memory: %q", in)
 	}
 
@@ -87,12 +87,12 @@ func TestMemoryIsSentOnceThenOnlyWhatIsNew(t *testing.T) {
 		t.Fatal(err)
 	}
 	runOnce(t, a, s.ID, "third")
-	in := readFile(t, stdinFile)
+	in := readPrompt(t, stdinFile)
 	if !strings.HasPrefix(in, "third") || !strings.Contains(in, "Reports go in tables") || strings.Contains(in, "TEST100") {
 		t.Fatalf("new memory note wrong:\n%s", in)
 	}
 	runOnce(t, a, s.ID, "fourth")
-	if in := readFile(t, stdinFile); in != "fourth" {
+	if in := readPrompt(t, stdinFile); in != "fourth" {
 		t.Fatalf("new memory sent twice: %q", in)
 	}
 }
@@ -180,7 +180,7 @@ func TestNewMemoryAfterForgetIsStillSent(t *testing.T) {
 		t.Logf("id not reused (%d vs %d); still checking", m.ID, old.ID)
 	}
 	runOnce(t, a, s.ID, "second")
-	if in := readFile(t, stdinFile); !strings.Contains(in, "Replacement fact") {
+	if in := readPrompt(t, stdinFile); !strings.Contains(in, "Replacement fact") {
 		t.Fatalf("new memory lost after forget:\n%s", in)
 	}
 }
@@ -198,7 +198,7 @@ func TestStaleSessionStillResumes(t *testing.T) {
 	if args := readFile(t, argsFile); !strings.Contains(args, "--resume\nsess-1") {
 		t.Fatalf("stale session not resumed:\n%s", args)
 	}
-	if in := readFile(t, stdinFile); in != "stale" {
+	if in := readPrompt(t, stdinFile); in != "stale" {
 		t.Fatalf("stale session resent memory: %q", in)
 	}
 }
@@ -216,7 +216,7 @@ func TestNewMemoryOverBudgetArrivesNextTurn(t *testing.T) {
 	for turn := 0; turn < 4; turn++ {
 		runOnce(t, a, s.ID, "turn")
 		for i := 0; i < 8; i++ {
-			if strings.Contains(readFile(t, stdinFile), fmt.Sprintf("Fact%d ", i)) {
+			if strings.Contains(readPrompt(t, stdinFile), fmt.Sprintf("Fact%d ", i)) {
 				got[fmt.Sprintf("Fact%d", i)] = true
 			}
 		}
@@ -229,7 +229,7 @@ func TestNewMemoryOverBudgetArrivesNextTurn(t *testing.T) {
 func TestFailedRunDoesNotMarkMemorySent(t *testing.T) {
 	dir := t.TempDir()
 	stdinFile, fail := filepath.Join(dir, "stdin"), filepath.Join(dir, "fail")
-	fakeClaude(t, `cat > "`+stdinFile+`"
+	fakeClaude(t, `head -n 1 > "`+stdinFile+`"
 if [ -f "`+fail+`" ]; then echo 'not logged in' >&2; exit 1; fi
 echo '{"type":"result","session_id":"sess-1","result":"ok"}'
 `)
@@ -243,7 +243,7 @@ echo '{"type":"result","session_id":"sess-1","result":"ok"}'
 	_ = a.runner.Run(context.Background(), fs, "broken", func(string, any) {})
 	os.Remove(fail)
 	runOnce(t, a, s.ID, "again")
-	if in := readFile(t, stdinFile); !strings.Contains(in, "Fresh fact") {
+	if in := readPrompt(t, stdinFile); !strings.Contains(in, "Fresh fact") {
 		t.Fatalf("memory lost after failed run:\n%s", in)
 	}
 }
@@ -280,4 +280,9 @@ func TestUpgradedProjectsKeepTheirSetup(t *testing.T) {
 	if fresh := mustProject(t, a.store, "New"); fresh.MySetup {
 		t.Fatal("new projects should start lean")
 	}
+}
+
+func readPrompt(t *testing.T, path string) string {
+	t.Helper()
+	return promptOf(t, []byte(strings.TrimSpace(readFile(t, path))))
 }

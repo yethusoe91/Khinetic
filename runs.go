@@ -76,6 +76,15 @@ func (s *Store) StartRun(sess Session) (int64, error) {
 	return res.LastInsertId()
 }
 
+func (s *Store) StartSideRun(sess Session) (int64, error) {
+	res, err := s.db.Exec(`INSERT INTO runs(project_id,session_id,card_id,agent,status,started_at,side,seen) VALUES(?,?,?,?,?,?,1,1)`,
+		sess.ProjectID, sess.ID, sess.CardID, sess.Agent, RunRunning, now())
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
 func (s *Store) FinishRun(id int64, status, errMsg string, u RunUsage) error {
 	_, err := s.db.Exec(`UPDATE runs SET status=?,error=?,cost_usd=?,input_tokens=?,output_tokens=?,cache_read_tokens=?,cache_write_tokens=?,turns=?,ended_at=? WHERE id=?`,
 		status, errMsg, u.CostUSD, u.InputTokens, u.OutputTokens, u.CacheRead, u.CacheWrite, u.Turns, now(), id)
@@ -90,7 +99,7 @@ func (s *Store) interruptRuns() error {
 const runCols = `id,project_id,session_id,card_id,agent,status,error,cost_usd,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,turns,started_at,ended_at`
 
 func (s *Store) CardRuns(cardID int64) ([]AgentRun, error) {
-	rows, err := s.db.Query(`SELECT `+runCols+` FROM runs WHERE card_id=? ORDER BY id DESC LIMIT 50`, cardID)
+	rows, err := s.db.Query(`SELECT `+runCols+` FROM runs WHERE card_id=? AND side=0 ORDER BY id DESC LIMIT 50`, cardID)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +118,7 @@ func (s *Store) CardRuns(cardID int64) ([]AgentRun, error) {
 
 func (s *Store) LastRunStatus(sessionID int64) string {
 	var st string
-	_ = s.db.QueryRow(`SELECT status FROM runs WHERE session_id=? ORDER BY id DESC LIMIT 1`, sessionID).Scan(&st)
+	_ = s.db.QueryRow(`SELECT status FROM runs WHERE session_id=? AND side=0 ORDER BY id DESC LIMIT 1`, sessionID).Scan(&st)
 	return st
 }
 

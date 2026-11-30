@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const resultWithCost = `cat >/dev/null
+const resultWithCost = `head -n 1 >/dev/null
 echo '{"type":"system","session_id":"fake-r"}'
 echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"done"}}}'
 echo '{"type":"result","session_id":"fake-r","result":"done","total_cost_usd":0.125,"num_turns":3,"usage":{"input_tokens":10,"output_tokens":20,"cache_read_input_tokens":300,"cache_creation_input_tokens":40}}'
@@ -77,7 +77,7 @@ func TestRunRecordsUsage(t *testing.T) {
 }
 
 func TestRunRecordsFailure(t *testing.T) {
-	fakeClaude(t, `cat >/dev/null
+	fakeClaude(t, `head -n 1 >/dev/null
 echo '{"type":"result","is_error":true,"result":"rate limited","total_cost_usd":0.01}'
 exit 1
 `)

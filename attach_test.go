@@ -23,7 +23,7 @@ func upload(t *testing.T, h http.Handler, sid int64, name string, body []byte) r
 func TestAttachmentsReachTheAgent(t *testing.T) {
 	rec := filepath.Join(t.TempDir(), "rec")
 	t.Setenv("KHINETIC_TEST_REC", rec)
-	fakeClaude(t, `cat > "$KHINETIC_TEST_REC.stdin"
+	fakeClaude(t, `head -n 1 > "$KHINETIC_TEST_REC.stdin"
 printf '%s\n' "$@" > "$KHINETIC_TEST_REC.args"
 echo '{"type":"result","session_id":"fa","result":"seen"}'
 `)
@@ -47,9 +47,10 @@ echo '{"type":"result","session_id":"fa","result":"seen"}'
 	if r.Code != 200 || !strings.Contains(string(r.Body), `"ok":true`) {
 		t.Fatalf("chat: %d %s", r.Code, r.Body)
 	}
-	stdin, _ := os.ReadFile(rec + ".stdin")
+	raw, _ := os.ReadFile(rec + ".stdin")
+	stdin := promptOf(t, raw)
 	args, _ := os.ReadFile(rec + ".args")
-	if !strings.Contains(string(stdin), "Look at the attached files.") || !strings.Contains(string(stdin), filepath.Join(dir, fmt.Sprintf("%d-shot one.png", img.ID))) {
+	if !strings.Contains(stdin, "Look at the attached files.") || !strings.Contains(stdin, filepath.Join(dir, fmt.Sprintf("%d-shot one.png", img.ID))) {
 		t.Fatalf("prompt: %s", stdin)
 	}
 	if !strings.Contains(string(args), "--add-dir\n"+dir+"\n") {

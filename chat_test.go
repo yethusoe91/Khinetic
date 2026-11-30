@@ -9,7 +9,7 @@ import (
 )
 
 func TestRunSplitsNotesFromAnswer(t *testing.T) {
-	fakeClaude(t, `cat >/dev/null
+	fakeClaude(t, `head -n 1 >/dev/null
 echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Looking at the board."}}}'
 echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__khinetic__board_list","input":{}}]}}'
 echo '{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"text"}}}'

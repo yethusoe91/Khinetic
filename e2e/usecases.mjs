@@ -186,20 +186,43 @@ await uc("10 Usage in Settings and on the Floor", async () => {
   return `Shop today ${today} (${runs}); floor:${spent}; my setup switch saves`;
 });
 
-await uc("11 Stop a slow agent", async () => {
+await uc("11 Steer a working agent and ask /btw", async () => {
+  await go(`#/p/${ctx.pid}/chat/${ctx.pmChat}`);
+  await waitFor("document.querySelector('#input')", "chat");
+  await type("#input", "Please fill the form for signup");
+  await enter();
+  await waitFor("!document.querySelector('#stopBtn')?.hidden", "busy", 5000);
+  await type("#input", "/btw which form are you on?");
+  await enter();
+  const side = await waitFor("[...document.querySelectorAll('.btw-a')].map(x => x.textContent).find(t => t.includes('Side answer'))", "btw answer", 10000);
+  check(await ev("!document.querySelector('#stopBtn').hidden"), "still working after /btw");
+  await type("#input", "Use the billing form instead.");
+  await enter();
+  await waitFor("[...document.querySelectorAll('.msg.user')].some(m => m.textContent.includes('Use the billing form instead'))", "steer shown", 8000);
+  await waitFor("[...document.querySelectorAll('.msg.assistant')].some(m => m.textContent.includes('Switched as you asked'))", "agent followed", 15000);
+  await waitFor("document.querySelector('#stopBtn')?.hidden", "idle", 10000);
+  const roles = (await api(`/api/sessions/${ctx.pmChat}/messages`)).messages.map(m => m.role + (m.content.includes("billing") ? "*" : ""));
+  const steer = roles.lastIndexOf("user*"), reply = roles.lastIndexOf("assistant*");
+  check(steer > 0 && reply > steer, `order ${roles.slice(-6).join(",")}`);
+  check(roles.includes("btw*") || roles.includes("btw"), "btw saved");
+  await shot("11-steer");
+  return `side answer while working; mid-run instruction reached the agent; ${side.slice(0, 40)}…`;
+});
+
+await uc("12 Stop a slow agent", async () => {
   await go(`#/p/${ctx.pid}/chat/${ctx.pmChat}`);
   await waitFor("document.querySelector('#input')", "chat");
   await type("#input", "Do this slow task");
   await enter();
-  await waitFor("document.querySelector('#send')?.textContent === 'Stop'", "busy", 5000);
+  await waitFor("!document.querySelector('#stopBtn')?.hidden", "busy", 5000);
   await sleep(1000);
-  await ev("document.querySelector('#send').click()");
+  await ev("document.querySelector('#stopBtn').click()");
   await waitFor("[...document.querySelectorAll('.msg.system')].some(m => m.textContent.includes('Stopped'))", "stopped message", 8000);
-  await waitFor("document.querySelector('#send')?.textContent === 'Send'", "idle again");
+  await waitFor("document.querySelector('#stopBtn')?.hidden", "idle again");
   return "Stop ended the run; chat shows Stopped. and is usable again";
 });
 
-await uc("12 Delete the project", async () => {
+await uc("13 Delete the project", async () => {
   await go(`#/p/${ctx.pid}/settings`);
   await ev("document.querySelector('#delProj').click()");
   await waitFor("document.querySelector('.modal-card button.danger')", "confirm");

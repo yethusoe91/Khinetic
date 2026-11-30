@@ -12,7 +12,7 @@ import (
 
 func TestReviewCard(t *testing.T) {
 	promptFile := filepath.Join(t.TempDir(), "prompt")
-	fakeClaude(t, `cat > "`+promptFile+`"
+	fakeClaude(t, `head -n 1 > "`+promptFile+`"
 echo '{"type":"result","session_id":"x","result":"fixed"}'
 `)
 	a := newTestApp(t)
@@ -44,8 +44,9 @@ echo '{"type":"result","session_id":"x","result":"fixed"}'
 	for a.runner.Running(s.ID) && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
-	got, _ := os.ReadFile(promptFile)
-	if !strings.Contains(string(got), "also check lockout") || !strings.Contains(string(got), `"qa" again`) {
+	raw, _ := os.ReadFile(promptFile)
+	got := promptOf(t, raw)
+	if !strings.Contains(got, "also check lockout") || !strings.Contains(got, `"qa" again`) {
 		t.Fatalf("prompt: %s", got)
 	}
 

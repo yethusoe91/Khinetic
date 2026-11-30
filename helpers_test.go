@@ -31,6 +31,7 @@ func newTestApp(t *testing.T) *App {
 	}
 	a := &App{store: store, runner: NewRunner(store, "http://127.0.0.1:0", dir, plugin), skills: skills, events: NewHub()}
 	a.runner.onFinish = a.runFinished
+	a.runner.onIdle = a.drainQueue
 	return a
 }
 
@@ -103,4 +104,20 @@ func do(t *testing.T, h http.Handler, method, path string, body any, hdr ...stri
 
 func init() {
 	lsregister = ""
+}
+
+func promptOf(t *testing.T, raw []byte) string {
+	t.Helper()
+	var line struct {
+		Message struct {
+			Content string `json:"content"`
+		} `json:"message"`
+	}
+	if len(raw) == 0 {
+		return ""
+	}
+	if err := json.Unmarshal(raw, &line); err != nil {
+		t.Fatalf("stdin is not a stream-json line: %q", raw)
+	}
+	return line.Message.Content
 }

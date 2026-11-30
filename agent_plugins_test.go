@@ -10,7 +10,7 @@ import (
 
 func TestRunLoadsProjectPluginOnlyForItsProject(t *testing.T) {
 	argsFile := filepath.Join(t.TempDir(), "args")
-	fakeClaude(t, `cat >/dev/null
+	fakeClaude(t, `head -n 1 >/dev/null
 printf '%s\n' "$@" > "`+argsFile+`"
 echo '{"type":"result","session_id":"x","result":"ok"}'
 `)

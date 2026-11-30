@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -70,6 +71,82 @@ type RunState struct {
 	StartedAt time.Time `json:"started_at"`
 	Activity  string    `json:"activity"`
 	cancel    context.CancelFunc
+	stdin     io.WriteCloser
+	open      bool
+	pending   []RunInput
+}
+
+var ErrNotRunning = errors.New("the agent is not running")
+
+func userLine(text string) []byte {
+	b, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": text}})
+	return append(b, '\n')
+}
+
+func (r *Runner) Inject(sessionID int64, in RunInput) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	x, ok := r.runs[sessionID]
+	if !ok || !x.open {
+		return ErrNotRunning
+	}
+	if _, err := x.stdin.Write(userLine(in.Prompt)); err != nil {
+		return ErrNotRunning
+	}
+	x.pending = append(x.pending, in)
+	return nil
+}
+
+func (r *Runner) Pending(sessionID int64) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []string{}
+	if x, ok := r.runs[sessionID]; ok {
+		for _, p := range x.pending {
+			out = append(out, p.Shown)
+		}
+	}
+	return out
+}
+
+func (r *Runner) takePending(sessionID int64) (RunInput, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	x, ok := r.runs[sessionID]
+	if !ok || len(x.pending) == 0 {
+		return RunInput{}, false
+	}
+	in := x.pending[0]
+	x.pending = x.pending[1:]
+	return in, true
+}
+
+func (r *Runner) closeIfDone(sessionID int64) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	x, ok := r.runs[sessionID]
+	if !ok || !x.open || len(x.pending) > 0 {
+		return false
+	}
+	x.open = false
+	_ = x.stdin.Close()
+	return true
+}
+
+func (r *Runner) closeInput(sessionID int64) []RunInput {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	x, ok := r.runs[sessionID]
+	if !ok {
+		return nil
+	}
+	if x.open {
+		x.open = false
+		_ = x.stdin.Close()
+	}
+	left := x.pending
+	x.pending = nil
+	return left
 }
 
 type Runner struct {
@@ -80,6 +157,7 @@ type Runner struct {
 	mu        sync.Mutex
 	runs      map[int64]*RunState
 	onFinish  func(runID int64)
+	onIdle    func(sessionID int64)
 	closed    bool
 	wg        sync.WaitGroup
 }
@@ -348,7 +426,11 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 		cancel()
 		r.mu.Lock()
 		delete(r.runs, s.ID)
+		closed := r.closed
 		r.mu.Unlock()
+		if r.onIdle != nil && !closed {
+			go r.onIdle(s.ID)
+		}
 	}()
 
 	if fresh, err := r.store.Session(s.ID); err == nil {
@@ -379,7 +461,8 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 	}})
 	args := []string{"-p",
 		"--output-format", "stream-json",
-		"--input-format", "text",
+		"--input-format", "stream-json",
+		"--replay-user-messages",
 		"--include-partial-messages",
 		"--verbose",
 		"--append-system-prompt", r.systemPrompt(p, s),
@@ -400,8 +483,9 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 	if p.Model != "" {
 		args = append(args, "--model", p.Model)
 	}
-	if in.AddDir != "" {
-		args = append(args, "--add-dir", in.AddDir)
+	addDir := attachDir(r.dataDir, s.ProjectID, s.ID)
+	if os.MkdirAll(addDir, 0o700) == nil {
+		args = append(args, "--add-dir", addDir)
 	}
 	if s.ClaudeID != "" {
 		args = append(args, "--resume", s.ClaudeID)
@@ -411,7 +495,10 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 	cmd.Env = claudeEnv()
 	killGroup(cmd)
 	stdin, memTop := r.memoryPrompt(p, s, prompt)
-	cmd.Stdin = strings.NewReader(stdin)
+	pipe, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
@@ -427,15 +514,50 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 		_ = r.store.FinishRun(runID, RunError, err.Error(), usage)
 		return err
 	}
+	r.mu.Lock()
+	r.runs[s.ID].stdin, r.runs[s.ID].open = pipe, true
+	r.mu.Unlock()
+	if _, err := pipe.Write(userLine(stdin)); err != nil {
+		r.closeInput(s.ID)
+	}
 	var text strings.Builder
 	var resultErr string
 	var lastNote int64
 	streamed := false
+	initialAcked := false
+	flushTurn := func() {
+		if strings.TrimSpace(text.String()) != "" {
+			_, _ = r.store.AddMessage(s.ID, "assistant", text.String())
+		} else if lastNote != 0 {
+			_ = r.store.SetMessageRole(lastNote, "assistant")
+		}
+		text.Reset()
+		lastNote = 0
+		streamed = false
+	}
 	scan := bufio.NewScanner(stdout)
 	scan.Buffer(make([]byte, 0, 256*1024), 16*1024*1024)
 	for scan.Scan() {
+		line := scan.Bytes()
+		if isReplay(line) {
+			if !initialAcked {
+				initialAcked = true
+			} else if in, ok := r.takePending(s.ID); ok {
+				if note := strings.TrimSpace(text.String()); note != "" {
+					_, _ = r.store.AddMessage(s.ID, "note", note)
+					emit("note", map[string]string{"text": note})
+					text.Reset()
+				}
+				lastNote = 0
+				if m, err := r.store.AddMessage(s.ID, "user", in.Shown); err == nil && len(in.Attachments) > 0 {
+					_ = r.store.LinkAttachments(m.ID, in.Attachments)
+				}
+				emit("user", map[string]any{"text": in.Shown, "attachments": in.Attachments})
+			}
+			continue
+		}
 		var ev streamEvent
-		if json.Unmarshal(scan.Bytes(), &ev) != nil {
+		if json.Unmarshal(line, &ev) != nil {
 			continue
 		}
 		switch ev.Type {
@@ -482,7 +604,7 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 			if ev.SessionID != "" && ev.SessionID != s.ClaudeID {
 				_ = r.store.UpdateSession(s.ID, "", ev.SessionID)
 			}
-			usage = ev.usage()
+			usage = usage.add(ev.usage())
 			if ev.IsError {
 				resultErr = ev.Result
 			}
@@ -490,14 +612,17 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 				text.WriteString(ev.Result)
 				emit("chunk", map[string]string{"text": ev.Result})
 			}
+			if !r.closeIfDone(s.ID) {
+				flushTurn()
+				emit("turn", map[string]bool{"more": true})
+			}
 		}
 	}
+	left := r.closeInput(s.ID)
 	waitErr := cmd.Wait()
-
-	if strings.TrimSpace(text.String()) != "" {
-		_, _ = r.store.AddMessage(s.ID, "assistant", text.String())
-	} else if lastNote != 0 {
-		_ = r.store.SetMessageRole(lastNote, "assistant")
+	flushTurn()
+	for _, in := range left {
+		_ = r.store.Enqueue(s.ID, in.Shown, in.Attachments)
 	}
 	runErr := runOutcome(ctx, resultErr, waitErr, stderr.String())
 	status, msg := RunOK, ""
@@ -566,6 +691,28 @@ type streamEvent struct {
 			Input json.RawMessage `json:"input"`
 		} `json:"content"`
 	} `json:"message"`
+}
+
+func isReplay(line []byte) bool {
+	if !bytes.Contains(line, []byte(`"isReplay"`)) {
+		return false
+	}
+	var head struct {
+		Type     string `json:"type"`
+		IsReplay bool   `json:"isReplay"`
+	}
+	return json.Unmarshal(line, &head) == nil && head.Type == "user" && head.IsReplay
+}
+
+func (u RunUsage) add(n RunUsage) RunUsage {
+	return RunUsage{
+		CostUSD:      max(u.CostUSD, n.CostUSD),
+		Turns:        u.Turns + n.Turns,
+		InputTokens:  u.InputTokens + n.InputTokens,
+		OutputTokens: u.OutputTokens + n.OutputTokens,
+		CacheRead:    u.CacheRead + n.CacheRead,
+		CacheWrite:   u.CacheWrite + n.CacheWrite,
+	}
 }
 
 func (ev streamEvent) usage() RunUsage {

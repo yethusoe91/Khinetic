@@ -167,9 +167,15 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 			fail(w, err)
 			return
 		}
-		writeJSON(w, map[string]any{"messages": ms, "running": running, "usage": u})
+		queued, err := a.store.Queued(id)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, map[string]any{"messages": ms, "running": running, "usage": u, "pending": a.runner.Pending(id), "queued": queued})
 	})
 	mux.HandleFunc("POST /api/sessions/{id}/messages", a.chat)
+	a.queueRoutes(mux)
 	mux.HandleFunc("POST /api/sessions/{id}/proposals/{msg}", a.acceptProposal)
 	mux.HandleFunc("POST /api/sessions/{id}/stop", func(w http.ResponseWriter, r *http.Request) {
 		id, _ := pathID(r, "id")
@@ -618,19 +624,10 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 		badBody(w, err, "text required")
 		return
 	}
-	atts, err := a.store.PendingAttachments(s.ID, in.Attachments)
+	run, err := a.buildInput(s, in.Text, in.Attachments)
 	if err != nil {
 		fail(w, err)
 		return
-	}
-	run := RunInput{Shown: strings.TrimSpace(in.Text), Attachments: atts}
-	run.Prompt = run.Shown
-	if len(atts) > 0 {
-		if run.Prompt == "" {
-			run.Prompt = "Look at the attached files."
-		}
-		run.Prompt += attachmentNote(atts)
-		run.AddDir = attachDir(a.runner.dataDir, s.ProjectID, s.ID)
 	}
 	fl, ok := w.(http.Flusher)
 	if !ok {

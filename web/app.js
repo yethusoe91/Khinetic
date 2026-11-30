@@ -449,21 +449,25 @@ async function chatView(p, pane, sid) {
 async function renderChat(p, session) {
   const per = persona(session.agent);
   const chat = $("#chat");
+  const old = $("#input");
+  const draft = old && old.dataset.sid == session.id ? old.value : "";
   chat.className = "chat " + pc(session.agent);
   chat.innerHTML = `<div class="chat-head">${initials(session.agent, "lg")}
       <div class="who"><b class="title">${esc(session.title)}</b><span class="sub">${esc(per.name)} agent${p.chrome ? " · Chrome on" : ""}<span id="chatCost"></span></span></div>
       <div class="right"><span id="pageSlot"></span><span class="pill live" id="livePill" hidden><span class="live-dot"></span>Working</span><button type="button" id="renameBtn">Rename</button></div></div>
     <div class="msgs" id="msgs"></div>
     <div class="quick" id="quick" hidden></div>
+    <div class="pending" id="pendingBox" hidden></div>
     <div class="tray" id="tray" hidden></div>
     <form class="composer" id="composer">
       <input type="file" id="fileInput" multiple hidden>
       <button type="button" class="attach" id="attachBtn" title="Attach files (or paste a screenshot)" aria-label="Attach files">${svg(ICON.clip, 18)}</button>
       <label class="sr-only" for="input">Message ${esc(per.name)}</label>
-      <textarea id="input" rows="1" placeholder="Message ${esc(per.name)}…"></textarea>
+      <textarea id="input" rows="1" data-sid="${session.id}" placeholder="Message ${esc(per.name)}…"></textarea>
+      <button type="button" id="stopBtn" class="stop" hidden aria-label="Stop ${esc(per.name)}">Stop</button>
       <button type="submit" id="send" class="primary">Send</button>
     </form>
-    <div class="composer-hint">Enter to send · Shift+Enter for a new line · Paste or drop files to attach</div>`;
+    <div class="composer-hint">Enter to send · Send while ${esc(per.name)} works to steer it · <b>/btw</b> asks a side question</div>`;
   $("#renameBtn").onclick = async () => {
     const t = await askText({ title: "Rename chat", label: "Title", value: $(".chat-head .title", chat).textContent });
     if (t && (await attempt(() => api("PATCH", `/api/sessions/${session.id}`, { title: t })))) route();
@@ -482,13 +486,14 @@ async function renderChat(p, session) {
   msgs.scrollTop = msgs.scrollHeight;
   bindProposals(msgs, p, session);
 
-  const input = $("#input"), send = $("#send");
+  const input = $("#input"), send = $("#send"), stopBtn = $("#stopBtn");
+  input.value = draft;
   const grow = () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 240) + "px"; };
   input.oninput = grow;
   input.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#composer").requestSubmit(); } };
   const quick = $("#quick");
   const showQuick = () => {
-    const last = data.messages.filter(m => !["tool", "note", "proposal"].includes(m.role)).pop();
+    const last = data.messages.filter(m => !["tool", "note", "proposal", "btw"].includes(m.role)).pop();
     const opts = last && last.role === "assistant" ? quickReplies(last.content) : [];
     quick.hidden = !opts.length || chat.classList.contains("busy");
     quick.innerHTML = opts.map(o => `<button type="button" data-say="${esc(o.say)}">${o.n ? `<b>${o.n}</b>` : ""}<span>${esc(o.label)}</span></button>`).join("");
@@ -499,38 +504,103 @@ async function renderChat(p, session) {
     msgs.setAttribute("aria-busy", busy);
     $("#livePill", chat).hidden = !busy;
     if (busy) quick.hidden = true;
-    send.textContent = busy ? "Stop" : "Send";
-    send.className = busy ? "stop" : "primary";
-    send.type = busy ? "button" : "submit";
-    send.setAttribute("aria-label", busy ? `Stop ${per.name}` : "Send message");
-    send.onclick = busy ? () => { send.disabled = true; attempt(() => api("POST", `/api/sessions/${session.id}/stop`)).finally(() => { send.disabled = false; }); } : null;
+    stopBtn.hidden = !busy;
+    input.placeholder = busy ? `Add an instruction for ${per.name}…` : `Message ${per.name}…`;
+    send.setAttribute("aria-label", busy ? `Send to ${per.name} while it works` : "Send message");
   };
-  if (data.running) { setBusy(true); pollUntilIdle(p, session); } else showQuick();
+  stopBtn.onclick = () => { stopBtn.disabled = true; attempt(() => api("POST", `/api/sessions/${session.id}/stop`)).finally(() => { stopBtn.disabled = false; }); };
+  const drawPending = (pending = [], queued = []) => {
+    const box = $("#pendingBox", chat);
+    box.hidden = !pending.length && !queued.length;
+    box.innerHTML = pending.map(t => `<div class="pend"><span class="pend-tag">At next step</span><span class="pend-t">${esc(t)}</span></div>`).join("")
+      + queued.map(q => `<div class="pend"><span class="pend-tag">Next turn</span><span class="pend-t">${esc(q.text || "Attached files")}</span><button type="button" class="icon pend-x" data-unq="${q.id}" title="Don't send" aria-label="Don't send this message">×</button></div>`).join("");
+    $$("[data-unq]", box).forEach(b => b.onclick = async () => {
+      if (await attempt(() => api("DELETE", `/api/sessions/${session.id}/queued/${b.dataset.unq}`))) refreshPending();
+    });
+  };
+  const refreshPending = async () => {
+    const d = await api("GET", `/api/sessions/${session.id}/messages`).catch(() => null);
+    if (d && $("#chat") === chat) drawPending(d.pending, d.queued);
+    return d;
+  };
+  drawPending(data.pending, data.queued);
+  const watch = () => {
+    let shown = data.messages.length;
+    const t = setInterval(async () => {
+      if ($("#chat") !== chat) return clearInterval(t);
+      const d = await refreshPending();
+      if (!d) return;
+      if (d.messages.length !== shown) {
+        shown = d.messages.length;
+        const stick = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
+        msgs.innerHTML = renderMsgs(d.messages);
+        bindProposals(msgs, p, session);
+        if (stick) msgs.scrollTop = msgs.scrollHeight;
+      }
+      if (!d.running && !d.queued.length) { clearInterval(t); renderChat(p, (await refreshSession(p, session.id)) || session); }
+    }, 1500);
+  };
+  let streaming = false;
+  if (data.running || data.queued?.length) { setBusy(true); watch(); } else showQuick();
   const tray = attachTray(chat, session);
+  const askBtw = async q => {
+    if (!q) { toast("Type a question after /btw"); return; }
+    input.value = ""; grow();
+    $(".empty", msgs)?.remove();
+    const card = htmlEl(btwHTML({ q }));
+    const live = $(".msg.assistant.typing, .msg.assistant.streaming", msgs);
+    live ? msgs.insertBefore(card, live) : msgs.appendChild(card);
+    msgs.scrollTop = msgs.scrollHeight;
+    try {
+      const r = await api("POST", `/api/sessions/${session.id}/btw`, { text: q });
+      card.outerHTML = btwHTML(r);
+    } catch (err) {
+      $(".btw-a", card).innerHTML = `<span class="err">${esc(err.message)}</span>`;
+    }
+  };
   $("#composer").onsubmit = async e => {
     e.preventDefault();
     const text = input.value.trim();
+    if (/^\/btw(\s|$)/i.test(text)) return askBtw(text.replace(/^\/btw\s*/i, ""));
     if (tray.uploading()) { toast("Wait for the files to finish uploading"); return; }
     const files = tray.ready();
-    if ((!text && !files.length) || chat.classList.contains("busy")) return;
+    if (!text && !files.length) return;
+    if (chat.classList.contains("busy")) {
+      send.disabled = true;
+      const r = await attempt(() => api("POST", `/api/sessions/${session.id}/inject`, { text, attachments: files.map(f => f.id) }));
+      send.disabled = false;
+      if (!r) return;
+      input.value = ""; grow();
+      tray.clear();
+      await refreshPending();
+      if (r.status === "queued" && !streaming) watch();
+      return;
+    }
     input.value = ""; grow();
     tray.clear();
     $(".empty", msgs)?.remove();
     msgs.insertAdjacentHTML("beforeend", msgHTML({ role: "user", content: text, attachments: files }));
-    const bubble = document.createElement("div");
-    bubble.className = "msg assistant typing";
-    bubble.innerHTML = `<div class="body"></div>`;
-    msgs.appendChild(bubble);
+    const newBubble = () => {
+      const b = document.createElement("div");
+      b.className = "msg assistant typing";
+      b.innerHTML = `<div class="body"></div>`;
+      msgs.appendChild(b);
+      return b;
+    };
+    let bubble = newBubble();
     msgs.scrollTop = msgs.scrollHeight;
     setBusy(true);
+    streaming = true;
     let acc = "";
-    const body = $(".body", bubble);
     try {
       await stream(`/api/sessions/${session.id}/messages`, { text, attachments: files.map(f => f.id) }, (ev, d) => {
         const stick = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
+        const body = $(".body", bubble);
         if (ev === "chunk") { acc += d.text; bubble.classList.remove("typing"); bubble.classList.add("streaming"); body.innerHTML = md(acc); }
         else if (ev === "note") { liveSteps(msgs, bubble).insertAdjacentHTML("beforeend", `<div class="note">${md(d.text)}</div>`); acc = ""; body.innerHTML = ""; bubble.classList.add("typing"); bubble.classList.remove("streaming"); }
         else if (ev === "tool") { addTool(liveSteps(msgs, bubble), d.text); const u = pageURL(d.text); if (u) $("#pageSlot", chat).innerHTML = pageLinkHTML(u); }
+        else if (ev === "user") { msgs.insertBefore(htmlEl(msgHTML({ role: "user", content: d.text, attachments: d.attachments })), bubble); refreshPending(); }
+        else if (ev === "turn") { bubble.classList.remove("typing", "streaming"); if (!acc) bubble.remove(); acc = ""; bubble = newBubble(); }
         else if (ev === "title") $(".chat-head .title", chat).textContent = d.title;
         else if (ev === "error") msgs.insertAdjacentHTML("beforeend", d.message === "stopped" ? msgHTML({ role: "system", content: "Stopped." }) : msgHTML({ role: "error", content: d.message }));
         if (stick) msgs.scrollTop = msgs.scrollHeight;
@@ -538,6 +608,7 @@ async function renderChat(p, session) {
     } catch (err) {
       msgs.insertAdjacentHTML("beforeend", msgHTML({ role: "error", content: err.message }));
     }
+    streaming = false;
     setBusy(false);
     if ($("#chat") !== chat) return;
     const fresh = await refreshSession(p, session.id);
@@ -616,14 +687,6 @@ function bindProposals(msgs, p, session) {
       bindProposals(msgs, p, session);
     };
   });
-}
-
-async function pollUntilIdle(p, session) {
-  const t = setInterval(async () => {
-    if (!location.hash.endsWith(`/chat/${session.id}`)) return clearInterval(t);
-    const d = await api("GET", `/api/sessions/${session.id}/messages`).catch(() => null);
-    if (d && !d.running) { clearInterval(t); renderChat(p, (await refreshSession(p, session.id)) || session); }
-  }, 2000);
 }
 
 async function refreshSession(p, sid) {
@@ -779,10 +842,15 @@ function attachmentsHTML(list) {
   }).join("")}</div>`;
 }
 
+function btwHTML(b) {
+  return `<div class="btw"><div class="btw-q"><span class="btw-tag">/btw</span>${esc(b.q)}</div><div class="btw-a">${b.a ? md(b.a) : `<span class="muted">Thinking…</span>`}</div>${b.a ? `<div class="btw-foot">Side answer · not added to the chat${b.cost_usd ? ` · ${usd(b.cost_usd)}` : ""}</div>` : ""}</div>`;
+}
+
 function msgHTML(m) {
   if (m.role === "tool") return `<div class="tools">${chipHTML(m.content)}</div>`;
   if (m.role === "note") return `<div class="note">${md(m.content)}</div>`;
   if (m.role === "proposal") return proposalHTML(m);
+  if (m.role === "btw") { try { return btwHTML(JSON.parse(m.content)); } catch { return ""; } }
   if (m.role === "error") return `<div class="msg error" role="alert">${esc(m.content)}</div>`;
   if (m.role === "system") return `<div class="msg system">${esc(m.content)}</div>`;
   if (m.role === "user") return `<div class="msg user">${m.content ? `<div class="body">${esc(m.content).replace(/\n/g, "<br>")}</div>` : ""}${attachmentsHTML(m.attachments)}</div>`;
