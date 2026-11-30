@@ -59,6 +59,9 @@ func TestRunReturnsListenError(t *testing.T) {
 
 func TestDataFolderIsPrivate(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "data")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	app, err := newApp(config{addr: "127.0.0.1:0", dataDir: dir})
 	if err != nil {
 		t.Fatal(err)

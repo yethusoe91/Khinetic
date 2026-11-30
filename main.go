@@ -83,6 +83,7 @@ func newApp(cfg config) (*App, error) {
 	if err := os.MkdirAll(cfg.dataDir, 0o700); err != nil {
 		return nil, err
 	}
+	_ = os.Chmod(cfg.dataDir, 0o700)
 	dbPath := filepath.Join(cfg.dataDir, "khinetic.db")
 	_, statErr := os.Stat(dbPath)
 	firstRun := errors.Is(statErr, os.ErrNotExist)
