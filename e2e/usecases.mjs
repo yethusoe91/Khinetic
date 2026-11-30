@@ -186,13 +186,13 @@ await uc("10 Usage in Settings and on the Floor", async () => {
   return `Shop today ${today} (${runs}); floor:${spent}; my setup switch saves`;
 });
 
-await uc("11 Steer a working agent and ask /btw", async () => {
+await uc("11 Ask and steer a working agent", async () => {
   await go(`#/p/${ctx.pid}/chat/${ctx.pmChat}`);
   await waitFor("document.querySelector('#input')", "chat");
   await type("#input", "Please fill the form for signup");
   await enter();
   await waitFor("!document.querySelector('#stopBtn')?.hidden", "busy", 5000);
-  await type("#input", "/btw which form are you on?");
+  await type("#input", "which form are you on?");
   await enter();
   const side = await waitFor("[...document.querySelectorAll('.btw-a')].map(x => x.textContent).find(t => t.includes('Side answer'))", "btw answer", 10000);
   check(await ev("!document.querySelector('#stopBtn').hidden"), "still working after /btw");
@@ -206,7 +206,7 @@ await uc("11 Steer a working agent and ask /btw", async () => {
   check(steer > 0 && reply > steer, `order ${roles.slice(-6).join(",")}`);
   check(roles.includes("btw*") || roles.includes("btw"), "btw saved");
   await shot("11-steer");
-  return `side answer while working; mid-run instruction reached the agent; ${side.slice(0, 40)}…`;
+  return `question answered aside while working; instruction reached the agent; ${side.slice(0, 40)}…`;
 });
 
 await uc("12 Stop a slow agent", async () => {

@@ -14,6 +14,22 @@ import (
 
 const btwPrompt = "This is a side question asked while you may still be working. Answer it briefly from what you already know in this conversation. You have no tools here, and this answer is not added to the main conversation."
 
+func routeQuestion(text string) string {
+	return "The user sent this while you keep working elsewhere:\n<message>" + text + "</message>\n\n" +
+		"First word of your reply must be ASK or STEER.\n" +
+		"STEER: the message tells you to do, change, add, skip, stop or prefer something. Reply only STEER.\n" +
+		"ASK: it only asks a question or for status. Reply ASK, a newline, then a short answer from what you know. You have no tools here."
+}
+
+func routedAnswer(reply string) (string, bool) {
+	r := strings.TrimLeft(strings.TrimSpace(reply), "*`_ ")
+	if !strings.HasPrefix(strings.ToUpper(r), "ASK") {
+		return "", false
+	}
+	answer := strings.TrimSpace(strings.TrimLeft(r[3:], "*`_:.- \n"))
+	return answer, answer != ""
+}
+
 var (
 	btwMu   sync.Mutex
 	btwBusy = map[int64]bool{}
@@ -28,6 +44,10 @@ type btwResult struct {
 }
 
 func (r *Runner) Side(ctx context.Context, s Session, question string) (btwResult, error) {
+	return r.side(ctx, s, question, question)
+}
+
+func (r *Runner) side(ctx context.Context, s Session, question, input string) (btwResult, error) {
 	out := btwResult{Q: question}
 	btwMu.Lock()
 	if btwBusy[s.ID] {
@@ -70,7 +90,7 @@ func (r *Runner) Side(ctx context.Context, s Session, question string) (btwResul
 	cmd.Dir = dir
 	cmd.Env = claudeEnv()
 	killGroup(cmd)
-	cmd.Stdin = strings.NewReader(question)
+	cmd.Stdin = strings.NewReader(input)
 	var stderr strings.Builder
 	cmd.Stderr = &limitedWriter{w: &stderr, n: 4096}
 	runID, err := r.store.StartSideRun(s)
@@ -98,6 +118,27 @@ func (r *Runner) Side(ctx context.Context, s Session, question string) (btwResul
 	_ = r.store.FinishRun(runID, RunOK, "", usage)
 	out.A, out.Cost = strings.TrimSpace(ev.Result), usage.CostUSD
 	return out, nil
+}
+
+func (a *App) answerAside(r *http.Request, s Session, text string) (btwResult, bool) {
+	if fresh, err := a.store.Session(s.ID); err != nil || fresh.ClaudeID == "" {
+		return btwResult{}, false
+	}
+	res, err := a.runner.side(detach(r), s, text, routeQuestion(text))
+	if err != nil {
+		return btwResult{}, false
+	}
+	answer, ok := routedAnswer(res.A)
+	if !ok {
+		return btwResult{}, false
+	}
+	res.A = answer
+	raw, _ := json.Marshal(res)
+	if _, err := a.store.AddMessage(s.ID, "btw", string(raw)); err != nil {
+		return btwResult{}, false
+	}
+	a.events.Publish(s.ProjectID)
+	return res, true
 }
 
 func (a *App) btw(w http.ResponseWriter, r *http.Request) {

@@ -172,6 +172,9 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 			fail(w, err)
 			return
 		}
+		if len(queued) > 0 && !running {
+			go a.drainQueue(id)
+		}
 		writeJSON(w, map[string]any{"messages": ms, "running": running, "usage": u, "pending": a.runner.Pending(id), "queued": queued})
 	})
 	mux.HandleFunc("POST /api/sessions/{id}/messages", a.chat)

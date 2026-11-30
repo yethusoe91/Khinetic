@@ -72,6 +72,7 @@ type RunState struct {
 	Activity  string    `json:"activity"`
 	cancel    context.CancelFunc
 	stdin     io.WriteCloser
+	wmu       *sync.Mutex
 	open      bool
 	pending   []RunInput
 }
@@ -85,15 +86,17 @@ func userLine(text string) []byte {
 
 func (r *Runner) Inject(sessionID int64, in RunInput) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	x, ok := r.runs[sessionID]
 	if !ok || !x.open {
-		return ErrNotRunning
-	}
-	if _, err := x.stdin.Write(userLine(in.Prompt)); err != nil {
+		r.mu.Unlock()
 		return ErrNotRunning
 	}
 	x.pending = append(x.pending, in)
+	w, wmu := x.stdin, x.wmu
+	r.mu.Unlock()
+	wmu.Lock()
+	defer wmu.Unlock()
+	_, _ = w.Write(userLine(in.Prompt))
 	return nil
 }
 
@@ -109,11 +112,11 @@ func (r *Runner) Pending(sessionID int64) []string {
 	return out
 }
 
-func (r *Runner) takePending(sessionID int64) (RunInput, bool) {
+func (r *Runner) takePending(sessionID int64, content string, known bool) (RunInput, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	x, ok := r.runs[sessionID]
-	if !ok || len(x.pending) == 0 {
+	if !ok || len(x.pending) == 0 || known && x.pending[0].Prompt != content {
 		return RunInput{}, false
 	}
 	in := x.pending[0]
@@ -515,11 +518,16 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 		return err
 	}
 	r.mu.Lock()
-	r.runs[s.ID].stdin, r.runs[s.ID].open = pipe, true
+	wmu := &sync.Mutex{}
+	r.runs[s.ID].stdin, r.runs[s.ID].wmu, r.runs[s.ID].open = pipe, wmu, true
 	r.mu.Unlock()
-	if _, err := pipe.Write(userLine(stdin)); err != nil {
-		r.closeInput(s.ID)
-	}
+	wmu.Lock()
+	go func() {
+		defer wmu.Unlock()
+		if _, err := pipe.Write(userLine(stdin)); err != nil {
+			r.closeInput(s.ID)
+		}
+	}()
 	var text strings.Builder
 	var resultErr string
 	var lastNote int64
@@ -539,10 +547,13 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 	scan.Buffer(make([]byte, 0, 256*1024), 16*1024*1024)
 	for scan.Scan() {
 		line := scan.Bytes()
-		if isReplay(line) {
-			if !initialAcked {
-				initialAcked = true
-			} else if in, ok := r.takePending(s.ID); ok {
+		if content, known, ok := replayOf(line); ok {
+			first := !initialAcked && (!known || content == stdin)
+			initialAcked = true
+			if first {
+				continue
+			}
+			if in, ok := r.takePending(s.ID, content, known); ok {
 				if note := strings.TrimSpace(text.String()); note != "" {
 					_, _ = r.store.AddMessage(s.ID, "note", note)
 					emit("note", map[string]string{"text": note})
@@ -605,6 +616,7 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 				_ = r.store.UpdateSession(s.ID, "", ev.SessionID)
 			}
 			usage = usage.add(ev.usage())
+			resultErr = ""
 			if ev.IsError {
 				resultErr = ev.Result
 			}
@@ -622,7 +634,11 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 	waitErr := cmd.Wait()
 	flushTurn()
 	for _, in := range left {
-		_ = r.store.Enqueue(s.ID, in.Shown, in.Attachments)
+		if ctx.Err() == context.Canceled {
+			_, _ = r.store.AddMessage(s.ID, "system", "Not sent because you stopped the agent: "+in.Shown)
+		} else {
+			_ = r.store.Enqueue(s.ID, in.Shown, in.Attachments)
+		}
 	}
 	runErr := runOutcome(ctx, resultErr, waitErr, stderr.String())
 	status, msg := RunOK, ""
@@ -693,15 +709,22 @@ type streamEvent struct {
 	} `json:"message"`
 }
 
-func isReplay(line []byte) bool {
+func replayOf(line []byte) (content string, known, ok bool) {
 	if !bytes.Contains(line, []byte(`"isReplay"`)) {
-		return false
+		return "", false, false
 	}
 	var head struct {
 		Type     string `json:"type"`
 		IsReplay bool   `json:"isReplay"`
+		Message  struct {
+			Content json.RawMessage `json:"content"`
+		} `json:"message"`
 	}
-	return json.Unmarshal(line, &head) == nil && head.Type == "user" && head.IsReplay
+	if json.Unmarshal(line, &head) != nil || head.Type != "user" || !head.IsReplay {
+		return "", false, false
+	}
+	known = json.Unmarshal(head.Message.Content, &content) == nil
+	return content, known, true
 }
 
 func (u RunUsage) add(n RunUsage) RunUsage {

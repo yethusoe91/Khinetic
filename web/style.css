@@ -795,3 +795,6 @@ body.side-mini .side-search .label { display: none; }
 .btw-a > :last-child { margin-bottom: 0; }
 .btw-a .err { color: var(--danger, #c0392b); }
 .btw-foot { margin-top: 6px; font-size: 11px; color: var(--muted); }
+.pend.checking .pend-tag { color: var(--muted); }
+.pend.checking .pend-tag::after { content: "…"; }
+.btw-tag { font-family: inherit; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }

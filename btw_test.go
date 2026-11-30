@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -51,5 +52,76 @@ echo '{"type":"result","is_error":false,"result":"It is filling the billing form
 	}
 	if fresh, _ := a.store.Session(s.ID); fresh.ClaudeID != "claude-main" {
 		t.Fatal("btw changed the chat's claude session")
+	}
+}
+
+func TestMidRunMessageIsRoutedByTheAgent(t *testing.T) {
+	dir := t.TempDir()
+	ready, second := filepath.Join(dir, "ready"), filepath.Join(dir, "second")
+	fakeClaude(t, `case "$*" in
+*--fork-session*)
+  q=$(cat)
+  case "$q" in
+    *"form are you on"*) printf '%s\n' '{"type":"result","is_error":false,"result":"ASK\nOn the signup form."}' ;;
+    *) echo '{"type":"result","is_error":false,"result":"STEER"}' ;;
+  esac
+  exit 0 ;;
+esac
+IFS= read -r first
+`+replay("first")+`
+echo '{"type":"system","subtype":"init","session_id":"s1"}'
+touch "`+ready+`"
+if IFS= read -r -t 5 line; then
+  printf '%s\n' "$line" > "`+second+`"
+  `+replay("line")+`
+fi
+echo '{"type":"result","session_id":"s1","result":"done"}'
+IFS= read -r -t 3 rest || true
+`)
+	a := newTestApp(t)
+	h := a.routes()
+	p := mustProject(t, a.store, "Shop")
+	s, _ := a.store.CreateSession(p.ID, "New chat", "qa", nil)
+	done := make(chan error, 1)
+	go func() { done <- a.runner.Run(context.Background(), s, "Fill the form", func(string, any) {}) }()
+	waitFile(t, ready)
+	waitFor(t, "claude id saved", func() bool { x, _ := a.store.Session(s.ID); return x.ClaudeID == "s1" })
+
+	var out struct {
+		Status string
+		Btw    btwResult
+	}
+	do(t, h, "POST", fmt.Sprintf("/api/sessions/%d/inject", s.ID), map[string]any{"text": "which form are you on?", "auto": true}).json(t, &out)
+	if out.Status != "answered" || out.Btw.A != "On the signup form." {
+		t.Fatalf("question: %+v", out)
+	}
+	if len(a.runner.Pending(s.ID)) != 0 {
+		t.Fatal("question was sent into the run")
+	}
+	do(t, h, "POST", fmt.Sprintf("/api/sessions/%d/inject", s.ID), map[string]any{"text": "use the billing form instead", "auto": true}).json(t, &out)
+	if out.Status != "sent" {
+		t.Fatalf("instruction: %+v", out)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := promptOf(t, []byte(strings.TrimSpace(readFile(t, second)))); got != "use the billing form instead" {
+		t.Fatalf("agent got %q", got)
+	}
+}
+
+func TestRoutedAnswer(t *testing.T) {
+	for in, want := range map[string]string{
+		"ASK\nOn step 2.":           "On step 2.",
+		"**ASK**\nOn step 2.":       "On step 2.",
+		"ask: On step 2.":           "On step 2.",
+		"STEER":                     "",
+		"Understood, I'll skip it.": "",
+		"ASK":                       "",
+		"":                          "",
+	} {
+		if got, ok := routedAnswer(in); got != want || ok != (want != "") {
+			t.Errorf("%q -> %q %v", in, got, ok)
+		}
 	}
 }

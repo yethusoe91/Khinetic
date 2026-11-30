@@ -20,7 +20,12 @@ def next_line(timeout):
 
 if "--fork-session" in args:
     question = sys.stdin.read()
-    print(json.dumps({"type": "result", "is_error": False, "result": "Side answer: it is still on the **signup form** (you asked: %s)." % question.strip(),
+    m = re.search(r"<message>(.*)</message>", question, re.S)
+    asked = (m.group(1) if m else question).strip()
+    answer = "Side answer: it is still on the **signup form** (you asked: %s)." % asked
+    if m:
+        answer = "ASK\n" + answer if asked.endswith("?") else "STEER"
+    print(json.dumps({"type": "result", "is_error": False, "result": answer,
                       "total_cost_usd": 0.01, "usage": {"input_tokens": 100, "output_tokens": 20}}), flush=True)
     sys.exit(0)
 

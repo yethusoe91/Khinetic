@@ -467,7 +467,7 @@ async function renderChat(p, session) {
       <button type="button" id="stopBtn" class="stop" hidden aria-label="Stop ${esc(per.name)}">Stop</button>
       <button type="submit" id="send" class="primary">Send</button>
     </form>
-    <div class="composer-hint">Enter to send · Send while ${esc(per.name)} works to steer it · <b>/btw</b> asks a side question</div>`;
+    <div class="composer-hint">Enter to send · While ${esc(per.name)} works, questions get a quick answer and instructions steer the work</div>`;
   $("#renameBtn").onclick = async () => {
     const t = await askText({ title: "Rename chat", label: "Title", value: $(".chat-head .title", chat).textContent });
     if (t && (await attempt(() => api("PATCH", `/api/sessions/${session.id}`, { title: t })))) route();
@@ -524,10 +524,12 @@ async function renderChat(p, session) {
     return d;
   };
   drawPending(data.pending, data.queued);
+  clearInterval(chat._watch);
   const watch = () => {
     let shown = data.messages.length;
-    const t = setInterval(async () => {
-      if ($("#chat") !== chat) return clearInterval(t);
+    clearInterval(chat._watch);
+    const t = chat._watch = setInterval(async () => {
+      if ($("#chat") !== chat || streaming || !location.hash.endsWith(`/chat/${session.id}`)) return clearInterval(t);
       const d = await refreshPending();
       if (!d) return;
       if (d.messages.length !== shown) {
@@ -566,12 +568,21 @@ async function renderChat(p, session) {
     const files = tray.ready();
     if (!text && !files.length) return;
     if (chat.classList.contains("busy")) {
-      send.disabled = true;
-      const r = await attempt(() => api("POST", `/api/sessions/${session.id}/inject`, { text, attachments: files.map(f => f.id) }));
-      send.disabled = false;
-      if (!r) return;
       input.value = ""; grow();
+      const box = $("#pendingBox", chat);
+      const chip = htmlEl(`<div class="pend checking"><span class="pend-tag">Checking</span><span class="pend-t">${esc(text || "Attached files")}</span></div>`);
+      box.hidden = false;
+      box.appendChild(chip);
+      const r = await attempt(() => api("POST", `/api/sessions/${session.id}/inject`, { text, attachments: files.map(f => f.id), auto: true }));
+      chip.remove();
+      if (!r) { if (!input.value) { input.value = text; grow(); } await refreshPending(); return; }
       tray.clear();
+      if (r.status === "answered") {
+        const card = htmlEl(btwHTML(r.btw));
+        const live = $(".msg.assistant.typing, .msg.assistant.streaming", msgs);
+        live ? msgs.insertBefore(card, live) : msgs.appendChild(card);
+        msgs.scrollTop = msgs.scrollHeight;
+      }
       await refreshPending();
       if (r.status === "queued" && !streaming) watch();
       return;
@@ -591,6 +602,7 @@ async function renderChat(p, session) {
     msgs.scrollTop = msgs.scrollHeight;
     setBusy(true);
     streaming = true;
+    clearInterval(chat._watch);
     let acc = "";
     try {
       await stream(`/api/sessions/${session.id}/messages`, { text, attachments: files.map(f => f.id) }, (ev, d) => {
@@ -843,7 +855,7 @@ function attachmentsHTML(list) {
 }
 
 function btwHTML(b) {
-  return `<div class="btw"><div class="btw-q"><span class="btw-tag">/btw</span>${esc(b.q)}</div><div class="btw-a">${b.a ? md(b.a) : `<span class="muted">Thinking…</span>`}</div>${b.a ? `<div class="btw-foot">Side answer · not added to the chat${b.cost_usd ? ` · ${usd(b.cost_usd)}` : ""}</div>` : ""}</div>`;
+  return `<div class="btw"><div class="btw-q"><span class="btw-tag">Side question</span>${esc(b.q)}</div><div class="btw-a">${b.a ? md(b.a) : `<span class="muted">Thinking…</span>`}</div>${b.a ? `<div class="btw-foot">Answered without interrupting · not added to the agent's work${b.cost_usd ? ` · ${usd(b.cost_usd)}` : ""}</div>` : ""}</div>`;
 }
 
 function msgHTML(m) {

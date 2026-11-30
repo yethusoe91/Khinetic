@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -125,7 +126,16 @@ func (a *App) drainQueue(sessionID int64) {
 		}
 		ids = append(ids, q.Attachments...)
 	}
-	in, err := a.buildInput(s, strings.Join(texts, "\n\n"), ids)
+	var valid []int64
+	for _, id := range ids {
+		if _, err := a.store.PendingAttachments(sessionID, []int64{id}); err == nil {
+			valid = append(valid, id)
+		}
+	}
+	if len(valid) > maxAttachments {
+		valid = valid[:maxAttachments]
+	}
+	in, err := a.buildInput(s, strings.Join(texts, "\n\n"), valid)
 	if err != nil {
 		in, _ = a.buildInput(s, strings.Join(texts, "\n\n"), nil)
 	}
@@ -140,9 +150,16 @@ func (a *App) drainQueue(sessionID int64) {
 	}
 	go func() {
 		err := a.runner.RunInput(context.Background(), s, in, func(string, any) {})
-		if errors.Is(err, ErrBusy) || errors.Is(err, ErrShuttingDown) {
+		switch {
+		case errors.Is(err, ErrBusy):
+			if a.store.Enqueue(sessionID, in.Shown, in.Attachments) == nil {
+				go a.drainQueue(sessionID)
+			}
+		case errors.Is(err, ErrShuttingDown):
 			_ = a.store.Enqueue(sessionID, in.Shown, in.Attachments)
-		} else if err != nil && err.Error() != "stopped" {
+		case err != nil && !a.lastUserIs(sessionID, in.Shown) && err.Error() != "stopped":
+			_, _ = a.store.AddMessage(sessionID, "error", fmt.Sprintf("Could not send %q: %v", in.Shown, err))
+		case err != nil && err.Error() != "stopped":
 			_, _ = a.store.AddMessage(sessionID, "error", err.Error())
 		}
 		a.events.Publish(s.ProjectID)
@@ -161,6 +178,7 @@ func (a *App) queueRoutes(mux *http.ServeMux) {
 		var body struct {
 			Text        string  `json:"text"`
 			Attachments []int64 `json:"attachments"`
+			Auto        bool    `json:"auto"`
 		}
 		if err := decode(r, &body); err != nil || (strings.TrimSpace(body.Text) == "" && len(body.Attachments) == 0) {
 			badBody(w, err, "text required")
@@ -170,6 +188,12 @@ func (a *App) queueRoutes(mux *http.ServeMux) {
 		if err != nil {
 			fail(w, err)
 			return
+		}
+		if body.Auto && len(in.Attachments) == 0 && a.runner.Running(s.ID) {
+			if res, ok := a.answerAside(r, s, in.Shown); ok {
+				writeJSON(w, map[string]any{"status": "answered", "btw": res})
+				return
+			}
 		}
 		if err := a.runner.Inject(s.ID, in); err == nil {
 			writeJSON(w, map[string]string{"status": "sent"})
@@ -192,4 +216,17 @@ func (a *App) queueRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, map[string]bool{"ok": true})
 	})
+}
+
+func (a *App) lastUserIs(sessionID int64, text string) bool {
+	ms, err := a.store.Messages(sessionID)
+	if err != nil {
+		return false
+	}
+	for i := len(ms) - 1; i >= 0; i-- {
+		if ms[i].Role == "user" {
+			return ms[i].Content == text
+		}
+	}
+	return false
 }

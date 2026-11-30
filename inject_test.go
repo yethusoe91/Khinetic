@@ -10,19 +10,21 @@ import (
 	"time"
 )
 
-const replay = `echo '{"type":"user", "isReplay": true, "message":{"role":"user","content":"x"}}'`
+func replay(v string) string {
+	return `printf '%s\n' "$` + v + `" | sed 's/^{/{"isReplay": true, /'`
+}
 
 func steerableClaude(t *testing.T) (ready, second string) {
 	dir := t.TempDir()
 	ready, second = filepath.Join(dir, "ready"), filepath.Join(dir, "second")
 	fakeClaude(t, `IFS= read -r first
-`+replay+`
+`+replay("first")+`
 echo '{"type":"system","subtype":"init","session_id":"s1"}'
 echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Filling the form. "}}}'
 touch "`+ready+`"
 if IFS= read -r -t 5 line; then
   printf '%s\n' "$line" > "`+second+`"
-  `+replay+`
+  `+replay("line")+`
 fi
 echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Used the billing form."}}}'
 echo '{"type":"result","session_id":"s1","result":"Used the billing form.","total_cost_usd":0.2,"usage":{"input_tokens":10,"output_tokens":5}}'
@@ -85,7 +87,7 @@ func TestUnreadMidRunMessageRunsNext(t *testing.T) {
 	ready, log := filepath.Join(dir, "ready"), filepath.Join(dir, "log")
 	fakeClaude(t, `IFS= read -r first
 printf '%s\n' "$first" >> "`+log+`"
-`+replay+`
+`+replay("first")+`
 if [ ! -f "`+ready+`" ]; then
   touch "`+ready+`"
   sleep 0.5
@@ -138,16 +140,113 @@ func TestInjectWhenIdleStartsARun(t *testing.T) {
 	_ = time.Second
 }
 
-func TestIsReplay(t *testing.T) {
-	for line, want := range map[string]bool{
-		`{"type":"user","isReplay":true,"message":{"content":"hi"}}`:                    true,
-		`{"type": "user", "isReplay": true, "message": {"content": [{"type":"text"}]}}`: true,
-		`{"type":"user","isReplay":false}`:                                              false,
-		`{"type":"assistant","isReplay":true}`:                                          false,
-		`{"type":"user","message":{"content":"isReplay"}}`:                              false,
-	} {
-		if got := isReplay([]byte(line)); got != want {
-			t.Errorf("%s: %v", line, got)
+func TestReplayOf(t *testing.T) {
+	cases := []struct {
+		line          string
+		content       string
+		known, replay bool
+	}{
+		{`{"type":"user","isReplay":true,"message":{"content":"hi"}}`, "hi", true, true},
+		{`{"type": "user", "isReplay": true, "message": {"content": [{"type":"text"}]}}`, "", false, true},
+		{`{"type":"user","isReplay":false}`, "", false, false},
+		{`{"type":"assistant","isReplay":true}`, "", false, false},
+		{`{"type":"user","message":{"content":"isReplay"}}`, "", false, false},
+	}
+	for _, c := range cases {
+		content, known, ok := replayOf([]byte(c.line))
+		if content != c.content || known != c.known || ok != c.replay {
+			t.Errorf("%s: %q %v %v", c.line, content, known, ok)
 		}
+	}
+}
+
+func TestBigMidRunMessageDoesNotBlockTheServer(t *testing.T) {
+	dir := t.TempDir()
+	ready := filepath.Join(dir, "ready")
+	fakeClaude(t, `IFS= read -r first
+`+replay("first")+`
+touch "`+ready+`"
+sleep 1
+echo '{"type":"result","session_id":"s1","result":"ok"}'
+`)
+	a := newTestApp(t)
+	p := mustProject(t, a.store, "Shop")
+	s, _ := a.store.CreateSession(p.ID, "New chat", "qa", nil)
+	done := make(chan error, 1)
+	go func() { done <- a.runner.Run(context.Background(), s, "go", func(string, any) {}) }()
+	waitFile(t, ready)
+	go func() {
+		big := strings.Repeat("x", 1<<20)
+		_ = a.runner.Inject(s.ID, RunInput{Shown: "big", Prompt: big})
+	}()
+	time.Sleep(200 * time.Millisecond)
+	ok := make(chan bool, 1)
+	go func() { ok <- a.runner.Running(s.ID) }()
+	select {
+	case <-ok:
+	case <-time.After(2 * time.Second):
+		t.Fatal("runner lock held while writing to the agent")
+	}
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("run did not finish")
+	}
+}
+
+func TestLaterTurnSuccessClearsEarlierError(t *testing.T) {
+	dir := t.TempDir()
+	ready := filepath.Join(dir, "ready")
+	fakeClaude(t, `IFS= read -r first
+`+replay("first")+`
+touch "`+ready+`"
+sleep 0.5
+echo '{"type":"result","session_id":"s1","is_error":true,"result":"tool failed"}'
+if IFS= read -r -t 5 line; then
+  `+replay("line")+`
+  echo '{"type":"result","session_id":"s1","result":"fixed"}'
+fi
+IFS= read -r -t 3 rest || true
+`)
+	a := newTestApp(t)
+	p := mustProject(t, a.store, "Shop")
+	s, _ := a.store.CreateSession(p.ID, "New chat", "qa", nil)
+	ids := make(chan error, 1)
+	go func() { ids <- a.runner.Run(context.Background(), s, "go", func(string, any) {}) }()
+	waitFile(t, ready)
+	_ = a.runner.Inject(s.ID, RunInput{Shown: "retry", Prompt: "retry"})
+	if err := <-ids; err != nil {
+		t.Fatalf("second turn succeeded but run failed: %v", err)
+	}
+}
+
+func TestStopDoesNotRunUnreadMessages(t *testing.T) {
+	dir := t.TempDir()
+	ready := filepath.Join(dir, "ready")
+	fakeClaude(t, `IFS= read -r first
+`+replay("first")+`
+touch "`+ready+`"
+sleep 30
+`)
+	a := newTestApp(t)
+	p := mustProject(t, a.store, "Shop")
+	s, _ := a.store.CreateSession(p.ID, "New chat", "qa", nil)
+	done := make(chan error, 1)
+	go func() { done <- a.runner.Run(context.Background(), s, "go", func(string, any) {}) }()
+	waitFile(t, ready)
+	_ = a.runner.Inject(s.ID, RunInput{Shown: "use billing", Prompt: "use billing"})
+	a.runner.Stop(s.ID)
+	<-done
+	time.Sleep(300 * time.Millisecond)
+	if q, _ := a.store.Queued(s.ID); len(q) != 0 || a.runner.Running(s.ID) {
+		t.Fatal("unread message ran after Stop")
+	}
+	ms, _ := a.store.Messages(s.ID)
+	found := false
+	for _, m := range ms {
+		found = found || m.Content == "Not sent because you stopped the agent: use billing"
+	}
+	if !found {
+		t.Fatalf("messages %+v", ms)
 	}
 }
