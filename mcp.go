@@ -36,20 +36,26 @@ var (
 	columnEnum   = map[string]any{"type": "string", "enum": Columns}
 	kindEnum     = map[string]any{"type": "string", "enum": Kinds}
 	priorityEnum = map[string]any{"type": "string", "enum": Priorities}
+	idList       = map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "card ids that must be done before this card starts"}
+	agentEnum    = map[string]any{"type": "string", "enum": append([]string{""}, runAgents...), "description": "who runs this card; with waits_for, it starts by itself when they are all done"}
 )
 
 var mcpTools = []mcpTool{
 	{"board_list", "List cards on this project's board, grouped by column (todo, doing, qa, done). Bodies are shortened and done shows only the latest cards; pass id for one card in full, or column for every card in that column.", obj(map[string]any{"column": columnEnum, "id": num("card id to show in full")})},
-	{"board_add", "Add a card to the board. kind is task, story, or bug. priority is low, normal, high, or urgent.", obj(map[string]any{
+	{"board_add", "Add a card to the board. kind is task, story, or bug. priority is low, normal, high, or urgent. waits_for lists card ids that must be done first; with agent set, that agent starts the card by itself once they are all done.", obj(map[string]any{
 		"title": str("short card title"), "body": str("details in markdown: acceptance criteria, repro steps, notes"),
-		"kind":     kindEnum,
-		"priority": priorityEnum,
-		"column":   columnEnum,
+		"kind":      kindEnum,
+		"priority":  priorityEnum,
+		"column":    columnEnum,
+		"waits_for": idList,
+		"agent":     agentEnum,
 	}, "title")},
-	{"board_update", "Edit a card's title, body, kind or priority. Omitted fields stay the same.", obj(map[string]any{
+	{"board_update", "Edit a card's title, body, kind, priority, waits_for or agent. Omitted fields stay the same; waits_for [] clears the list.", obj(map[string]any{
 		"id": num("card id"), "title": str(""), "body": str(""),
-		"kind":     kindEnum,
-		"priority": priorityEnum,
+		"kind":      kindEnum,
+		"priority":  priorityEnum,
+		"waits_for": idList,
+		"agent":     agentEnum,
 	}, "id")},
 	{"board_move", "Move a card to another column.", obj(map[string]any{"id": num("card id"), "column": columnEnum}, "id", "column")},
 	{"remember", "Save a durable fact, decision or preference to memory. Set global=true for facts that apply to every project.", obj(map[string]any{
@@ -71,7 +77,8 @@ var mcpTools = []mcpTool{
 		"cards": map[string]any{"type": "array", "items": obj(map[string]any{
 			"title": str("short card title"), "body": str("details in markdown"),
 			"kind": kindEnum, "priority": priorityEnum,
-			"agent": map[string]any{"type": "string", "enum": []string{"pm", "qa", "helper"}, "description": "who should run it"},
+			"agent": map[string]any{"type": "string", "enum": runAgents, "description": "who should run it"},
+			"after": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "numbers (1-based) of earlier cards in this list that must be done first; the card then starts by itself with its agent"},
 		}, "title")},
 	}, "cards")},
 	{"chat_rename", "Rename this chat to a short topic (under 50 characters). Use it after your first reply when the title is vague or is a pasted link.", obj(map[string]any{"title": str("new title")}, "title")},
@@ -163,6 +170,20 @@ func argStr(m map[string]any, k string) string {
 	return strings.TrimSpace(v)
 }
 
+func argInts(m map[string]any, k string) []int64 {
+	xs, ok := m[k].([]any)
+	if !ok {
+		return nil
+	}
+	out := []int64{}
+	for _, x := range xs {
+		if n := argInt(map[string]any{"v": x}, "v"); n > 0 {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 func argInt(m map[string]any, k string) int64 {
 	switch v := m[k].(type) {
 	case float64:
@@ -234,25 +255,32 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 			return "", fmt.Errorf("title is required")
 		}
 		c, err := a.store.SaveCard(Card{ProjectID: pid, Title: title, Body: argStr(args, "body"),
-			Kind: argStr(args, "kind"), Priority: argStr(args, "priority"), Column: argStr(args, "column")})
+			Kind: argStr(args, "kind"), Priority: argStr(args, "priority"), Column: argStr(args, "column"),
+			WaitsFor: argInts(args, "waits_for"), RunAgent: argStr(args, "agent")})
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Added card #%d to %s.", c.ID, c.Column), nil
+		return fmt.Sprintf("Added card #%d to %s.%s", c.ID, c.Column, depsText(c)), nil
 	case "board_update":
 		c, err := a.projectCard(pid, argInt(args, "id"))
 		if err != nil {
 			return "", err
 		}
-		for k, dst := range map[string]*string{"title": &c.Title, "body": &c.Body, "kind": &c.Kind, "priority": &c.Priority} {
+		for k, dst := range map[string]*string{"title": &c.Title, "body": &c.Body, "kind": &c.Kind, "priority": &c.Priority, "agent": &c.RunAgent} {
 			if _, ok := args[k]; ok {
 				*dst = argStr(args, k)
 			}
 		}
-		if _, err := a.store.SaveCard(c); err != nil {
+		if _, ok := args["waits_for"]; ok {
+			c.WaitsFor = argInts(args, "waits_for")
+			if c.WaitsFor == nil {
+				c.WaitsFor = []int64{}
+			}
+		}
+		if c, err = a.store.SaveCard(c); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Updated card #%d.", c.ID), nil
+		return fmt.Sprintf("Updated card #%d.%s", c.ID, depsText(c)), nil
 	case "board_move":
 		c, err := a.projectCard(pid, argInt(args, "id"))
 		if err != nil {
@@ -300,6 +328,9 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 		agent := argStr(args, "agent")
 		if agent == "lead" || agent == "" {
 			agent = "helper"
+		}
+		if c.Blocked {
+			return "", fmt.Errorf("card #%d%s that are not done yet. Set agent on it with board_update and it starts by itself when they are done", c.ID, depsText(c))
 		}
 		sess, err := a.startTask(c, agent)
 		if err != nil {

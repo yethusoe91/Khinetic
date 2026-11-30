@@ -242,12 +242,19 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 			fail(w, err)
 			return
 		}
-		var c Card
-		if err := decode(r, &c); err != nil || strings.TrimSpace(c.Title) == "" {
+		var in struct {
+			Card
+			RunAgent *string `json:"run_agent"`
+		}
+		if err := decode(r, &in); err != nil || strings.TrimSpace(in.Title) == "" {
 			badBody(w, err, "title required")
 			return
 		}
-		c.ID, c.ProjectID, c.Position, c.Column = id, cur.ProjectID, cur.Position, cur.Column
+		c := in.Card
+		c.ID, c.ProjectID, c.Position, c.Column, c.RunAgent = id, cur.ProjectID, cur.Position, cur.Column, cur.RunAgent
+		if in.RunAgent != nil {
+			c.RunAgent = *in.RunAgent
+		}
 		c, err = a.store.SaveCard(c)
 		if err != nil {
 			fail(w, err)
@@ -689,6 +696,9 @@ func (a *App) startTask(c Card, agent string) (Session, error) {
 	})
 	if err != nil {
 		_ = a.store.DeleteSession(s.ID)
+		if c.Column == "todo" {
+			_, _ = a.store.MoveCard(c.ID, "todo", c.Position)
+		}
 		return s, err
 	}
 	a.events.Publish(c.ProjectID)

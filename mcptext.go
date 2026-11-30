@@ -38,7 +38,7 @@ func boardText(cards []Card, col string, id int64) string {
 	if id != 0 {
 		for _, x := range cards {
 			if x.ID == id {
-				fmt.Fprintf(&b, "#%d [%s/%s] in %s: %s\n\n%s\n", x.ID, x.Kind, x.Priority, x.Column, x.Title, x.Body)
+				fmt.Fprintf(&b, "#%d [%s/%s] in %s: %s%s%s\n\n%s\n", x.ID, x.Kind, x.Priority, x.Column, x.Title, depsText(x), runText(x), x.Body)
 				return b.String()
 			}
 		}
@@ -75,7 +75,7 @@ func boardText(cards []Card, col string, id int64) string {
 				fmt.Fprintf(&b, "(%d more; pass column=%s to list them)\n", len(in)-i, c)
 				break
 			}
-			fmt.Fprintf(&b, "- #%d [%s/%s] %s\n", x.ID, x.Kind, x.Priority, x.Title)
+			fmt.Fprintf(&b, "- #%d [%s/%s] %s%s%s\n", x.ID, x.Kind, x.Priority, x.Title, depsText(x), runText(x))
 			if body := strings.Join(strings.Fields(x.Body), " "); body != "" {
 				fmt.Fprintf(&b, "  %s\n", headRunes(body, boardBodyLimit))
 			}

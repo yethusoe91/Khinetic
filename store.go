@@ -11,7 +11,10 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db     *sql.DB
+	onDone func(int64)
+}
 
 type Project struct {
 	ID             int64  `json:"id"`
@@ -46,19 +49,22 @@ type Message struct {
 }
 
 type Card struct {
-	ID        int64  `json:"id"`
-	ProjectID int64  `json:"project_id"`
-	Title     string `json:"title"`
-	Body      string `json:"body"`
-	Column    string `json:"column"`
-	Kind      string `json:"kind"`
-	Priority  string `json:"priority"`
-	Position  int    `json:"position"`
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
-	SessionID *int64 `json:"session_id,omitempty"`
-	Agent     string `json:"agent,omitempty"`
-	Running   bool   `json:"running,omitempty"`
+	ID        int64   `json:"id"`
+	ProjectID int64   `json:"project_id"`
+	Title     string  `json:"title"`
+	Body      string  `json:"body"`
+	Column    string  `json:"column"`
+	Kind      string  `json:"kind"`
+	Priority  string  `json:"priority"`
+	Position  int     `json:"position"`
+	CreatedAt string  `json:"created_at"`
+	UpdatedAt string  `json:"updated_at"`
+	RunAgent  string  `json:"run_agent"`
+	WaitsFor  []int64 `json:"waits_for"`
+	Blocked   bool    `json:"blocked"`
+	SessionID *int64  `json:"session_id,omitempty"`
+	Agent     string  `json:"agent,omitempty"`
+	Running   bool    `json:"running,omitempty"`
 }
 
 type Memory struct {
@@ -169,7 +175,7 @@ func OpenStore(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema + runsSchema + attachSchema); err != nil {
+	if _, err := db.Exec(schema + runsSchema + attachSchema + depsSchema); err != nil {
 		return nil, err
 	}
 	for _, m := range []string{
@@ -191,6 +197,8 @@ func OpenStore(path string) (*Store, error) {
 		`UPDATE memories SET seq = id + COALESCE((SELECT value FROM counters WHERE name='memory'), 0) WHERE seq=0`,
 		`UPDATE counters SET value = (SELECT MAX(seq) FROM memories) WHERE name='memory' AND value < (SELECT MAX(seq) FROM memories)`,
 		`ALTER TABLE cards ADD COLUMN done_at TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE cards ADD COLUMN run_agent TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE cards ADD COLUMN auto_pending INTEGER NOT NULL DEFAULT 0`,
 		`UPDATE cards SET done_at=updated_at WHERE col='done' AND done_at=''`,
 		`CREATE TRIGGER IF NOT EXISTS cards_done_insert AFTER INSERT ON cards WHEN NEW.col='done'
 BEGIN UPDATE cards SET done_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=NEW.id; END`,
@@ -395,7 +403,7 @@ func (s *Store) UpdateMessage(id int64, content string) error {
 }
 
 func (s *Store) Cards(projectID int64) ([]Card, error) {
-	rows, err := s.db.Query(`SELECT id,project_id,title,body,col,kind,priority,position,created_at,updated_at FROM cards WHERE project_id=? ORDER BY col, position, id`, projectID)
+	rows, err := s.db.Query(`SELECT id,project_id,title,body,col,kind,priority,position,created_at,updated_at,run_agent FROM cards WHERE project_id=? ORDER BY col, position, id`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -403,22 +411,33 @@ func (s *Store) Cards(projectID int64) ([]Card, error) {
 	out := []Card{}
 	for rows.Next() {
 		var c Card
-		if err := rows.Scan(&c.ID, &c.ProjectID, &c.Title, &c.Body, &c.Column, &c.Kind, &c.Priority, &c.Position, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.ProjectID, &c.Title, &c.Body, &c.Column, &c.Kind, &c.Priority, &c.Position, &c.CreatedAt, &c.UpdatedAt, &c.RunAgent); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return out, s.fillDeps(out)
 }
 
 func (s *Store) Card(id int64) (Card, error) {
 	var c Card
-	err := s.db.QueryRow(`SELECT id,project_id,title,body,col,kind,priority,position,created_at,updated_at FROM cards WHERE id=?`, id).
-		Scan(&c.ID, &c.ProjectID, &c.Title, &c.Body, &c.Column, &c.Kind, &c.Priority, &c.Position, &c.CreatedAt, &c.UpdatedAt)
+	err := s.db.QueryRow(`SELECT id,project_id,title,body,col,kind,priority,position,created_at,updated_at,run_agent FROM cards WHERE id=?`, id).
+		Scan(&c.ID, &c.ProjectID, &c.Title, &c.Body, &c.Column, &c.Kind, &c.Priority, &c.Position, &c.CreatedAt, &c.UpdatedAt, &c.RunAgent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNotFound
 	}
-	return c, err
+	if err != nil {
+		return c, err
+	}
+	one := []Card{c}
+	if err := s.fillDeps(one); err != nil {
+		return c, err
+	}
+	return one[0], nil
 }
 
 func validColumn(c string) bool { return slices.Contains(Columns, c) }
@@ -442,24 +461,49 @@ func (s *Store) SaveCard(c Card) (Card, error) {
 		return c, invalid("unknown kind %q", c.Kind)
 	case !slices.Contains(Priorities, c.Priority):
 		return c, invalid("unknown priority %q", c.Priority)
+	case c.RunAgent != "" && !slices.Contains(runAgents, c.RunAgent):
+		return c, invalid("unknown agent %q", c.RunAgent)
 	}
 	t := now()
 	if c.ID == 0 {
 		_ = s.db.QueryRow(`SELECT COALESCE(MAX(position),0)+1 FROM cards WHERE project_id=? AND col=?`, c.ProjectID, c.Column).Scan(&c.Position)
-		res, err := s.db.Exec(`INSERT INTO cards(project_id,title,body,col,kind,priority,position,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`,
-			c.ProjectID, c.Title, c.Body, c.Column, c.Kind, c.Priority, c.Position, t, t)
+		res, err := s.db.Exec(`INSERT INTO cards(project_id,title,body,col,kind,priority,position,created_at,updated_at,run_agent) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			c.ProjectID, c.Title, c.Body, c.Column, c.Kind, c.Priority, c.Position, t, t, c.RunAgent)
 		if err != nil {
 			return c, err
 		}
 		id, _ := res.LastInsertId()
+		if len(c.WaitsFor) > 0 {
+			c.ID = id
+			if err := s.SetDeps(c, c.WaitsFor); err != nil {
+				_, _ = s.db.Exec(`DELETE FROM cards WHERE id=?`, id)
+				return Card{}, err
+			}
+		}
 		return s.Card(id)
 	}
-	_, err := s.db.Exec(`UPDATE cards SET title=?,body=?,col=?,kind=?,priority=?,position=?,updated_at=? WHERE id=?`,
-		c.Title, c.Body, c.Column, c.Kind, c.Priority, c.Position, t, c.ID)
+	old, err := s.Card(c.ID)
 	if err != nil {
 		return c, err
 	}
+	if c.WaitsFor != nil {
+		if err := s.SetDeps(c, c.WaitsFor); err != nil {
+			return c, err
+		}
+	}
+	_, err = s.db.Exec(`UPDATE cards SET title=?,body=?,col=?,kind=?,priority=?,position=?,run_agent=?,updated_at=? WHERE id=?`,
+		c.Title, c.Body, c.Column, c.Kind, c.Priority, c.Position, c.RunAgent, t, c.ID)
+	if err != nil {
+		return c, err
+	}
+	s.doneMoved(c.ID, old.Column, c.Column)
 	return s.Card(c.ID)
+}
+
+func (s *Store) doneMoved(id int64, from, to string) {
+	if from != "done" && to == "done" && s.onDone != nil {
+		s.onDone(id)
+	}
 }
 
 func (s *Store) MoveCard(id int64, col string, position int) (Card, error) {
@@ -504,6 +548,7 @@ func (s *Store) MoveCard(id int64, col string, position int) (Card, error) {
 	if err := tx.Commit(); err != nil {
 		return c, err
 	}
+	s.doneMoved(id, c.Column, col)
 	return s.Card(id)
 }
 

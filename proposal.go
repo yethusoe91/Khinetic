@@ -15,6 +15,7 @@ type ProposedCard struct {
 	Kind     string `json:"kind"`
 	Priority string `json:"priority"`
 	Agent    string `json:"agent,omitempty"`
+	After    []int  `json:"after,omitempty"`
 	CardID   int64  `json:"card_id,omitempty"`
 }
 
@@ -27,7 +28,7 @@ func parseProposal(args map[string]any) (Proposal, error) {
 	raw, _ := json.Marshal(args)
 	var p Proposal
 	if err := json.Unmarshal(raw, &p); err != nil {
-		return p, fmt.Errorf("cards must be a list of {title, body, kind, priority, agent}")
+		return p, fmt.Errorf("cards must be a list of {title, body, kind, priority, agent, after}")
 	}
 	if len(p.Cards) == 0 || len(p.Cards) > 20 {
 		return p, fmt.Errorf("propose 1 to 20 cards")
@@ -45,8 +46,13 @@ func parseProposal(args map[string]any) (Proposal, error) {
 		if !slices.Contains(Priorities, c.Priority) {
 			c.Priority = "normal"
 		}
-		if !slices.Contains([]string{"pm", "qa", "helper"}, c.Agent) {
+		if !slices.Contains(runAgents, c.Agent) {
 			c.Agent = ""
+		}
+		for _, n := range c.After {
+			if n < 1 || n > i {
+				return p, fmt.Errorf("card %d: after lists card numbers that come before it in this list (1 to %d)", i+1, i)
+			}
 		}
 	}
 	return p, nil
@@ -78,12 +84,24 @@ func (a *App) acceptProposal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	made := []Card{}
+	slices.Sort(in.Pick)
 	for _, i := range in.Pick {
 		if i < 0 || i >= len(p.Cards) || p.Cards[i].CardID != 0 {
 			continue
 		}
 		pc := p.Cards[i]
-		c, err := a.store.SaveCard(Card{ProjectID: s.ProjectID, Title: pc.Title, Body: pc.Body, Kind: pc.Kind, Priority: pc.Priority, Column: "todo"})
+		var deps []int64
+		for _, n := range pc.After {
+			if n < 1 || n > i {
+				continue
+			}
+			if id := p.Cards[n-1].CardID; id != 0 {
+				if d, err := a.store.Card(id); err == nil && d.ProjectID == s.ProjectID {
+					deps = append(deps, id)
+				}
+			}
+		}
+		c, err := a.store.SaveCard(Card{ProjectID: s.ProjectID, Title: pc.Title, Body: pc.Body, Kind: pc.Kind, Priority: pc.Priority, Column: "todo", RunAgent: pc.Agent, WaitsFor: deps})
 		if err != nil {
 			fail(w, err)
 			return

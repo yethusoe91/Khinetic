@@ -6,6 +6,7 @@ const state = { meta: null, projects: [], floor: [], floorTimer: null, boardFilt
 
 const svg = (d, size = 18, w = 2, fill = "none") => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="${fill === "none" ? "currentColor" : "none"}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICON = {
+  wait: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   clip: '<path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/>',
   lead: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
   pm: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 9h6M9 13h6M9 17h3"/>',
@@ -811,16 +812,18 @@ function proposalHTML(m) {
   try { p = JSON.parse(m.content); } catch { return ""; }
   const pid = location.hash.match(/^#\/p\/(\d+)/)?.[1];
   const open = p.cards.filter(c => !c.card_id).length;
+  const chain = p.cards.some(c => c.after && c.after.length);
+  const after = c => c.after && c.after.length ? `<small class="prop-after">${svg(ICON.wait, 12)}After ${c.after.map(n => p.cards[n - 1]?.card_id ? "#" + p.cards[n - 1].card_id : "card " + n).join(", ")}${c.agent ? `, then ${esc(persona(c.agent).name)} starts it` : ""}</small>` : "";
   return `<div class="proposal" data-mid="${m.id}">
     <div class="prop-head">${svg(ICON.plusbox, 16)}<b>Proposed cards</b>${p.note ? `<span>${esc(p.note)}</span>` : ""}</div>
     ${p.cards.map((c, i) => `<label class="prop-row ${c.card_id ? "made" : ""}">
       ${c.card_id ? `<span class="made-mark">${svg(ICON.check, 14)}</span>` : `<input type="checkbox" data-i="${i}" checked>`}
-      <span class="prop-main"><span class="prop-title">${esc(c.title)}</span>${c.body ? `<small>${esc(stripMd(c.body).slice(0, 140))}</small>` : ""}</span>
+      <span class="prop-main"><span class="prop-title">${chain ? `<span class="prop-n">${i + 1}</span>` : ""}${esc(c.title)}</span>${c.body ? `<small>${esc(stripMd(c.body).slice(0, 140))}</small>` : ""}${after(c)}</span>
       <span class="tag kind-${c.kind}">${c.kind}</span>${c.priority !== "normal" ? `<span class="tag prio-${c.priority}">${c.priority}</span>` : ""}
       ${c.agent ? `<span class="initials sm ${pc(c.agent)}" title="${esc(persona(c.agent).name)}">${INITIALS[c.agent]}</span>` : ""}
       ${c.card_id ? `<a href="#/p/${pid}/board" class="made-link">#${c.card_id}</a>` : ""}
     </label>`).join("")}
-    ${open ? `<div class="prop-acts"><button type="button" class="primary" data-create>Create ${open} card${open > 1 ? "s" : ""}</button><span class="muted small">Cards go to To do. Nothing starts until you press Run.</span></div>` : `<div class="prop-acts done"><span>All created.</span><a href="#/p/${pid}/board">Open board</a></div>`}
+    ${open ? `<div class="prop-acts"><button type="button" class="primary" data-create>Create ${open} card${open > 1 ? "s" : ""}</button><span class="muted small">${chain ? "Cards go to To do. Cards with an agent start by themselves once the cards they wait for are Done." : "Cards go to To do. Nothing starts until you press Run."}</span></div>` : `<div class="prop-acts done"><span>All created.</span><a href="#/p/${pid}/board">Open board</a></div>`}
   </div>`;
 }
 
@@ -1036,11 +1039,19 @@ async function stream(url, body, on) {
 
 const COLNAME = { todo: "To do", doing: "Doing", qa: "QA", done: "Done" };
 
+function waitHTML(c) {
+  if (!c.waits_for || !c.waits_for.length || c.column === "done") return "";
+  const ids = c.waits_for.map(id => "#" + id).join(", ");
+  const then = c.run_agent && c.column === "todo" ? ` · then ${esc(persona(c.run_agent).name)} starts it` : "";
+  return `<div class="card-wait${c.blocked ? "" : " ready"}">${svg(c.blocked ? ICON.wait : ICON.check, 13)}<span>${c.blocked ? "Waits for " + ids : "Ready, " + ids + " done"}${c.blocked ? then : ""}</span></div>`;
+}
+
 function cardHTML(p, c) {
-  return `<div class="card${c.running ? " is-running " + pc(c.agent) : ""}" role="listitem" draggable="true" tabindex="0" data-id="${c.id}" aria-label="Card #${c.id}: ${esc(c.title)}, ${c.kind}, ${c.priority} priority${c.running ? ", agent running" : ""}. Press Enter to open.">
+  return `<div class="card${c.blocked && c.column === "todo" ? " is-blocked" : ""}${c.running ? " is-running " + pc(c.agent) : ""}" role="listitem" draggable="true" tabindex="0" data-id="${c.id}" aria-label="Card #${c.id}: ${esc(c.title)}, ${c.kind}, ${c.priority} priority${c.running ? ", agent running" : ""}. Press Enter to open.">
     <div class="card-top"><span class="tag kind-${c.kind}">${c.kind}</span>${c.priority !== "normal" ? `<span class="tag prio-${c.priority}">${c.priority}</span>` : ""}</div>
     <div class="card-title">${esc(c.title)}</div>
     ${c.body ? `<div class="card-body">${esc(c.body.slice(0, 240))}</div>` : ""}
+    ${waitHTML(c)}
     <div class="card-foot"><span>#${c.id}</span><span class="grow"></span>${runBadge(p, c)}</div>
   </div>`;
 }
@@ -1118,7 +1129,7 @@ function runBadge(p, c) {
   }
   const open = thread ? `<a class="icon-link" href="${thread}" title="Open the agent's last thread" aria-label="Open the agent's last thread">${svg(ICON.chat, 15)}</a>` : "";
   if (c.column === "done") return open;
-  const sug = suggestAgent(c);
+  const sug = c.run_agent || suggestAgent(c);
   const agents = state.meta.personas.filter(x => x.key !== "lead");
   return open + `<div class="split"><button type="button" data-run="${c.id}" title="Run with ${esc(persona(sug).name)}" aria-label="Run card #${c.id} with ${esc(persona(sug).name)}">${svg(ICON.play, 11, 0, "currentColor")}Run</button>
     <details><summary aria-label="Choose agent for card #${c.id}"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 8l7 8 7-8z"/></svg></summary>
@@ -1165,6 +1176,12 @@ function cardModal(p, c) {
         <label>Priority<select name="priority">${(state.meta.priorities || ["low", "normal", "high", "urgent"]).map(k => `<option ${c.priority === k ? "selected" : ""}>${k}</option>`).join("")}</select></label>
       </div>
       <label>Details <span class="muted">(markdown)</span><textarea name="body" rows="9">${esc(c.body)}</textarea></label>
+      <div class="deps-box">
+        <div class="deps-row"><span class="deps-label">Waits for</span><div class="dep-chips" id="depChips"></div>
+          <select id="depAdd" aria-label="Add a card this one waits for"><option value="">Add a card…</option></select></div>
+        <label class="deps-run" id="depRun" hidden>When they're all done, start it with
+          <select name="run_agent"><option value="">Nobody, I'll start it</option>${state.meta.personas.filter(x => x.key !== "lead").map(x => `<option value="${x.key}" ${c.run_agent === x.key ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
+      </div>
       ${isNew ? "" : `<section class="card-runs" id="cardRuns" hidden></section>`}
       <div class="actions">
         ${isNew ? "" : `<button type="button" class="danger" id="delCard">Delete</button>`}
@@ -1177,9 +1194,27 @@ function cardModal(p, c) {
     if (review) mountReview(el, close, p, c, refresh);
     else $("[name=title]", el).focus();
     if (!isNew) { loadCardRuns($("#cardRuns", el), p, c); markSeen("cards", c.id); }
+    const deps = [...(c.waits_for || [])];
+    let others = [];
+    const drawDeps = () => {
+      const name = id => others.find(x => x.id === id);
+      $("#depChips", el).innerHTML = deps.length ? deps.map(id => {
+        const o = name(id);
+        return `<span class="dep-chip${o && o.column === "done" ? " done" : ""}" title="${o ? esc(COLNAME[o.column] || o.column) : ""}">#${id}${o ? " " + esc(o.title) : ""}<button type="button" data-undep="${id}" aria-label="Stop waiting for #${id}">×</button></span>`;
+      }).join("") : `<span class="muted small">Nothing. It can start any time.</span>`;
+      $("#depAdd", el).innerHTML = `<option value="">Add a card…</option>` + others.filter(o => o.id !== c.id && !deps.includes(o.id))
+        .map(o => `<option value="${o.id}">#${o.id} ${esc(o.title)}${o.column === "done" ? " (done)" : ""}</option>`).join("");
+      $("#depRun", el).hidden = !deps.length;
+      $$("[data-undep]", el).forEach(b => b.onclick = () => { deps.splice(deps.indexOf(+b.dataset.undep), 1); drawDeps(); });
+    };
+    $("#depAdd", el).onchange = e => { const v = +e.target.value; if (v && !deps.includes(v)) deps.push(v); drawDeps(); };
+    drawDeps();
+    api("GET", `/api/projects/${p.id}/cards`).then(cs => { others = cs; drawDeps(); }).catch(() => {});
     $("#cardForm", el).onsubmit = async e => {
       e.preventDefault();
       const f = Object.fromEntries(new FormData(e.target));
+      f.waits_for = deps;
+      if (!deps.length) f.run_agent = "";
       try {
         if (isNew) await api("POST", `/api/projects/${p.id}/cards`, { ...f, column: c.column });
         else await api("PUT", `/api/cards/${c.id}`, f);

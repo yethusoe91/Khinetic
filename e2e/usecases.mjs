@@ -233,7 +233,32 @@ await uc("12 Stop a slow agent", async () => {
   return "Stop ended the run; chat shows Stopped. and is usable again";
 });
 
-await uc("13 Delete the project", async () => {
+await uc("13 Chain cards: QA starts when the first card is done", async () => {
+  const mk = title => api(`/api/projects/${ctx.pid}/cards`, { method: "POST", body: JSON.stringify({ title, kind: "task", priority: "normal", column: "todo" }) });
+  const first = await mk("Write checkout stories");
+  const next = await mk("Test checkout");
+  await go(`#/p/${ctx.pid}/board`);
+  await waitFor(`document.querySelector('.card[data-id="${next.id}"]')`, "card on board");
+  await ev(`document.querySelector('.card[data-id="${next.id}"] .card-title').click()`);
+  await waitFor(`document.querySelector('#depAdd option[value="${first.id}"]')`, "waits-for picker");
+  await ev(`const s = document.querySelector('#depAdd'); s.value = "${first.id}"; s.dispatchEvent(new Event('change'))`);
+  await waitFor("!document.querySelector('#depRun').hidden", "start-with picker");
+  await ev("document.querySelector('[name=run_agent]').value = 'qa'");
+  await shot("13-waits-for");
+  await ev("document.querySelector('#cardForm').requestSubmit()");
+  const wait = await waitFor(`document.querySelector('.card[data-id="${next.id}"] .card-wait')?.textContent`, "waits badge");
+  check(wait.includes(`Waits for #${first.id}`) && wait.includes("QA starts it"), "badge: " + wait);
+  const saved = (await api(`/api/projects/${ctx.pid}/cards`)).find(c => c.id === next.id);
+  check(saved.blocked && saved.run_agent === "qa" && saved.waits_for[0] === first.id, "saved " + JSON.stringify(saved));
+  await shot("13-board-waiting");
+  await api(`/api/cards/${first.id}/move`, { method: "POST", body: JSON.stringify({ column: "done", position: 0 }) });
+  await waitFor(`[...document.querySelectorAll('.toast')].some(t => t.textContent.includes('QA finished #${next.id}'))`, "QA finished the chained card", 15000);
+  const after = (await api(`/api/projects/${ctx.pid}/cards`)).find(c => c.id === next.id);
+  check(after.agent === "qa" && after.column === "qa", "after " + JSON.stringify(after));
+  return `#${next.id} waited for #${first.id}; moving #${first.id} to Done started QA on #${next.id} by itself, now in QA`;
+});
+
+await uc("14 Delete the project", async () => {
   await go(`#/p/${ctx.pid}/settings`);
   await ev("document.querySelector('#delProj').click()");
   await waitFor("document.querySelector('.modal-card button.danger')", "confirm");

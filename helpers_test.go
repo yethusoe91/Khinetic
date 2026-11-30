@@ -31,7 +31,8 @@ func newTestApp(t *testing.T) *App {
 	}
 	a := &App{store: store, runner: NewRunner(store, "http://127.0.0.1:0", dir, plugin), skills: skills, events: NewHub()}
 	a.runner.onFinish = a.runFinished
-	a.runner.onIdle = a.drainQueue
+	a.runner.onIdle = a.runIdle
+	store.onDone = a.cardDone
 	return a
 }
 

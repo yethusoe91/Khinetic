@@ -27,6 +27,7 @@ type App struct {
 	skills  Skills
 	events  *Hub
 	updates updater
+	auto    sync.Mutex
 }
 
 var version = "dev"
@@ -110,7 +111,8 @@ func newApp(cfg config) (*App, error) {
 		events: NewHub(),
 	}
 	app.runner.onFinish = app.runFinished
-	app.runner.onIdle = app.drainQueue
+	app.runner.onIdle = app.runIdle
+	store.onDone = app.cardDone
 	if firstRun {
 		if _, err := store.SaveProject(Project{Name: "My first project", Emoji: "🌱"}); err != nil {
 			store.db.Close()
