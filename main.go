@@ -67,6 +67,7 @@ func main() {
 	}
 	var cfg config
 	serverFlags(flag.CommandLine, &cfg)
+	flag.Usage = usage
 	flag.BoolVar(&cfg.open, "open", false, "open the browser after starting")
 	flag.Parse()
 	if !localName(cfg.host) {
@@ -275,4 +276,19 @@ func (h *Hub) Send(event, data string) {
 		default:
 		}
 	}
+}
+
+func usage() {
+	out := flag.CommandLine.Output()
+	fmt.Fprint(out, `Usage: khinetic [command] [flags]
+
+Commands:
+  install     start Khinetic now and at every login, and add Khinetic.app
+  update      download the latest release and restart (-force while agents work)
+  uninstall   stop Khinetic and remove it from login; your data stays
+  version     print the version
+
+With no command, Khinetic runs in this terminal with these flags:
+`)
+	flag.PrintDefaults()
 }
