@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"syscall"
 	"time"
@@ -28,6 +29,7 @@ type App struct {
 	events  *Hub
 	updates updater
 	auto    sync.Mutex
+	desktop func(title, body string)
 }
 
 var version = "dev"
@@ -109,6 +111,9 @@ func newApp(cfg config) (*App, error) {
 		runner: NewRunner(store, "http://"+cfg.addr, cfg.dataDir, pluginDir),
 		skills: skills,
 		events: NewHub(),
+	}
+	if runtime.GOOS == "darwin" {
+		app.desktop = desktopNotify
 	}
 	app.runner.onFinish = app.runFinished
 	app.runner.onIdle = app.runIdle

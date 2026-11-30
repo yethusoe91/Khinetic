@@ -208,6 +208,8 @@ func OpenStore(path string) (*Store, error) {
 BEGIN UPDATE cards SET done_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=NEW.id; END`,
 		`CREATE TRIGGER IF NOT EXISTS cards_done_update AFTER UPDATE OF col ON cards WHEN (NEW.col='done') <> (OLD.col='done')
 BEGIN UPDATE cards SET done_at=CASE WHEN NEW.col='done' THEN strftime('%Y-%m-%dT%H:%M:%SZ','now') ELSE '' END WHERE id=NEW.id; END`,
+		`UPDATE runs SET seen=1 WHERE seen=0 AND card_id IS NULL AND NOT EXISTS (SELECT 1 FROM counters WHERE name='chat_unseen')`,
+		`INSERT OR IGNORE INTO counters(name, value) VALUES ('chat_unseen', 1)`,
 	} {
 		if _, err := db.Exec(m); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return nil, err

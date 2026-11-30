@@ -53,13 +53,14 @@ async function api(method, path, body) {
   return r.json();
 }
 
-function toast(msg, kind = "err") {
-  const t = document.createElement("div");
+function toast(msg, kind = "err", href = "") {
+  const t = document.createElement(href ? "a" : "div");
   t.className = "toast " + kind;
   t.setAttribute("role", kind === "err" ? "alert" : "status");
   t.textContent = msg;
+  if (href) { t.href = href; t.onclick = () => t.remove(); }
   $("#toasts").appendChild(t);
-  setTimeout(() => t.remove(), 4000);
+  setTimeout(() => t.remove(), href ? 8000 : 4000);
 }
 
 function ago(iso) {
@@ -179,10 +180,19 @@ function drawProjectList() {
   $("#projectList").innerHTML = state.projects.map(p => {
     const n = liveCount(p.id);
     const u = state.unseen.filter(r => r.project_id === p.id).length;
-    const tip = [p.name, n ? `${n} live` : "", u ? `${u} finished run${u > 1 ? "s" : ""} to check` : ""].filter(Boolean).join(" · ");
+    const tip = [p.name, n ? `${n} live` : "", u ? `${u} update${u > 1 ? "s" : ""} to check` : ""].filter(Boolean).join(" · ");
     return `<a href="#/p/${p.id}/chat" class="${cur == p.id ? "on" : ""}" title="${esc(tip)}"><span class="dot ${n ? "live" : ""}" aria-hidden="true"></span><span class="mini-initial" aria-hidden="true">${esc([...p.name.trim()][0] || "?").toUpperCase()}</span><span class="name">${esc(p.name)}</span>${n ? `<span class="live-n">${n} live</span>` : ""}${u ? `<span class="unseen-n" aria-label="${u} unseen">${u}</span>` : ""}</a>`;
   }).join("");
   drawRecent();
+  markUnseenChats();
+}
+
+function unseenChat(id) {
+  return state.unseen.some(r => !r.card_id && r.session_id == id);
+}
+
+function markUnseenChats() {
+  $$("#sessionList .sess").forEach(a => a.classList.toggle("unseen", unseenChat(a.dataset.sid)));
 }
 
 async function loadRecent() {
@@ -197,7 +207,7 @@ function drawRecent() {
   $("#recentHead").hidden = box.hidden = !list.length;
   const live = new Set(state.floor.flatMap(r => r.agents.filter(a => a.state === "working").map(a => a.session_id)));
   const cur = location.hash.match(/^#\/p\/\d+\/chat\/(\d+)/)?.[1];
-  box.innerHTML = list.map(s => `<a href="#/p/${s.project_id}/chat/${s.id}" class="rc ${s.id == cur ? "on" : ""} ${pc(s.agent)}" title="${esc(s.title)} · ${esc(s.pname)}">${initials(s.agent, "xs")}<span class="rc-txt"><span class="rc-t">${esc(s.title)}</span><span class="rc-p">${live.has(s.id) ? `<i class="live-dot"></i>working · ` : ""}${esc(s.pname)}</span></span></a>`).join("");
+  box.innerHTML = list.map(s => `<a href="#/p/${s.project_id}/chat/${s.id}" class="rc ${s.id == cur ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" title="${esc(s.title)} · ${esc(s.pname)}">${initials(s.agent, "xs")}<span class="rc-txt"><span class="rc-t">${esc(s.title)}</span><span class="rc-p">${live.has(s.id) ? `<i class="live-dot"></i>working · ` : ""}${esc(s.pname)}</span></span></a>`).join("");
 }
 
 async function loadProjects() {
@@ -907,7 +917,7 @@ async function chatView(p, pane, sid) {
   sessions.forEach(s => { s.running = live.has(s.id); });
   const list = $("#sessionList");
   sessions.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  const row = s => `<a href="#/p/${p.id}/chat/${s.id}" class="sess ${s.id === sid ? "on" : ""} ${pc(s.agent)}" data-sid="${s.id}" data-title="${esc(s.title.toLowerCase())}" title="${esc(s.title)}">
+  const row = s => `<a href="#/p/${p.id}/chat/${s.id}" class="sess ${s.id === sid ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" data-sid="${s.id}" data-title="${esc(s.title.toLowerCase())}" title="${esc(s.title)}">
       ${initials(s.agent)}<span class="txt"><span class="t">${esc(s.title)}</span>${sessMeta(s)}<span class="snip" hidden></span></span>
       <button type="button" class="icon del" data-del="${s.id}" title="Delete chat" aria-label="Delete chat ${esc(s.title)}">${svg(ICON.x, 14)}</button></a>`;
   const groups = [];
@@ -2289,7 +2299,8 @@ const RUN_VERB = { ok: "finished", error: "failed on", stopped: "stopped on" };
 function runNotice(r) {
   const who = persona(r.agent).name;
   const what = r.card_id ? `#${r.card_id} ${r.card_title || r.session_title}` : r.session_title;
-  const title = `${who} ${RUN_VERB[r.status] || r.status} ${what}`;
+  const verb = !r.card_id && r.status === "ok" ? "replied in" : RUN_VERB[r.status] || r.status;
+  const title = `${who} ${verb} ${what}`;
   const body = [r.project_name, r.status === "error" && r.error ? r.error : "", r.cost_usd ? usd(r.cost_usd) : ""].filter(Boolean).join(" · ");
   return { title, body, href: r.session_id ? `#/p/${r.project_id}/chat/${r.session_id}` : `#/p/${r.project_id}/board` };
 }
@@ -2297,14 +2308,13 @@ function runNotice(r) {
 function onRunFinished(r) {
   const watching = !document.hidden && r.session_id && location.hash === `#/p/${r.project_id}/chat/${r.session_id}`;
   if (watching) { api("POST", `/api/sessions/${r.session_id}/seen`).catch(() => {}); return; }
-  if (!r.card_id) return;
   loadUnseen();
   const n = runNotice(r);
   if (document.hidden && "Notification" in window && Notification.permission === "granted") {
     const note = new Notification(n.title, { body: n.body, tag: `run-${r.id}` });
     note.onclick = () => { window.focus(); location.hash = n.href; note.close(); };
   }
-  toast(`${n.title}${r.cost_usd ? " · " + usd(r.cost_usd) : ""}`, r.status === "ok" ? "ok" : "err");
+  toast(`${n.title}${r.cost_usd ? " · " + usd(r.cost_usd) : ""}`, r.status === "ok" ? "ok" : "err", n.href);
 }
 
 function setupNotifyButton() {
@@ -2313,7 +2323,7 @@ function setupNotifyButton() {
   show();
   btn.onclick = async () => {
     const p = await Notification.requestPermission();
-    toast(p === "granted" ? "You'll get a notification when a run finishes" : "Notifications are off. You can turn them on in the browser's site settings.", p === "granted" ? "ok" : "err");
+    toast(p === "granted" ? "You'll get a notification when an agent finishes or replies" : "Notifications are off. You can turn them on in the browser's site settings.", p === "granted" ? "ok" : "err");
     show();
   };
 }
