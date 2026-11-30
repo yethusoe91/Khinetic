@@ -11,7 +11,7 @@ A small, local workspace for PM and QA work, with Claude agents.
   - **Memory**: facts agents read at the start of every chat, and again when one is added mid-chat. Mark one Global to share it with every project.
   - **Settings**: folder (Browse opens the macOS folder window), model, permission mode, an optional Claude in Chrome switch, and "Use my Claude Code setup". New projects run lean: only Khinetic's tools, your project's skills and Claude in Chrome, without your own MCP servers, plugins, hooks or user settings. That saves about a third of the input tokens per turn and keeps your other tools out of the project. Turn the switch on to load your full setup; projects made before this switch existed keep it on.
 - **Templates**: reusable cards and chat prompts, for all projects or one. Write `{{field}}` where a value changes and fill it in when you use the template: from **Start from** in New card, or the templates button next to the message box. Starters: Regression test plan, Bug report, Release checklist, Test this page, Write release notes, Status update.
-- **Themes**: Rose, Dusk, Sage and Mist, each in light and dark or following the system, from the palette button at the bottom of the sidebar. The same menu turns break reminders on or off: a nudge under the logo to drink water every 30 minutes and take a restroom break every 2 hours.
+- **Themes**: Rose, Dusk, Sage and Mist, each in light and dark or following the system, from the palette button at the bottom of the sidebar. The same menu shows your version with a Check for updates button, and turns break reminders on or off: a nudge under the logo to drink water every 30 minutes and take a restroom break every 2 hours.
 - **Skills**: shared by every agent, stored as a Claude Code plugin in `<data>/plugin/skills` and loaded with `--plugin-dir`. Starter skills: write-test-cases, bug-report, user-story, status-update.
 
 Everything stays on this Mac. Data lives in `~/.khinetic/khinetic.db` (SQLite) unless you pass `-data`.
@@ -40,7 +40,7 @@ curl -fsSL https://raw.githubusercontent.com/yethusoe91/Khinetic/main/install.sh
 
 Set `KHINETIC_VERSION=v0.1.0` to install a specific release, or `KHINETIC_BIN_DIR` to install somewhere else.
 
-Khinetic checks GitHub for a new release every few hours and shows a notice in the sidebar; press **Update** there, or run `khinetic update`. It downloads the latest release, checks its SHA-256, replaces the binary and restarts Khinetic with the same port and data folder. It waits while agents are working; add `-force` to update anyway.
+Khinetic checks GitHub for a new release every few hours and shows a notice in the sidebar; press **Update** there, or run `khinetic update`. It downloads the latest release, checks its SHA-256, replaces the binary and restarts Khinetic with the same port and data folder. It waits while agents are working; add `-force` to update anyway. If the new version doesn't start, the old one is put back and restarted, and the sidebar says so. To check right away, open the palette menu at the bottom of the sidebar and press **Check for updates**.
 
 Uninstall with `khinetic uninstall`. It stops Khinetic and removes the LaunchAgent and Khinetic.app; your data stays in `~/.khinetic`. Delete that folder too to remove everything.
 

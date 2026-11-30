@@ -130,6 +130,7 @@ func run(ctx context.Context, cfg config) error {
 	}
 	url := browserURL(cfg)
 	log.Printf("khinetic %s on %s  (data %s)", version, url, cfg.dataDir)
+	app.loadUpdateFailure(cfg.dataDir)
 	go app.checkUpdates(ctx)
 	if findClaude() == "" {
 		log.Printf("warning: claude CLI not found, chat will not work until Claude Code is installed")

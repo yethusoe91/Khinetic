@@ -14,7 +14,11 @@ import (
 	"time"
 )
 
-const updateEvery = 6 * time.Hour
+const (
+	updateEvery      = 6 * time.Hour
+	checkAgainAfter  = 20 * time.Second
+	updateFailedFile = "update-failed.txt"
+)
 
 type updateInfo struct {
 	Current   string `json:"current"`
@@ -22,12 +26,45 @@ type updateInfo struct {
 	Available bool   `json:"available"`
 	CanApply  bool   `json:"can_apply"`
 	Updating  bool   `json:"updating"`
+	Failed    string `json:"failed,omitempty"`
+	CanCheck  bool   `json:"can_check"`
+	CheckedAt string `json:"checked_at,omitempty"`
 }
 
 type updater struct {
 	mu       sync.Mutex
 	latest   string
 	updating bool
+	failed   string
+	checked  time.Time
+}
+
+func (a *App) loadUpdateFailure(dataDir string) {
+	path := filepath.Join(dataDir, updateFailedFile)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	_ = os.Remove(path)
+	a.updates.mu.Lock()
+	a.updates.failed = strings.TrimSpace(string(raw))
+	a.updates.mu.Unlock()
+}
+
+func (a *App) checkNow() error {
+	tag, err := latestTag()
+	if err != nil {
+		return err
+	}
+	a.updates.mu.Lock()
+	changed := a.updates.latest != tag
+	a.updates.latest = tag
+	a.updates.checked = time.Now()
+	a.updates.mu.Unlock()
+	if changed && newerVersion(tag, version) {
+		a.events.Send("update", tag)
+	}
+	return nil
 }
 
 func semver(v string) ([3]int, bool) {
@@ -65,15 +102,7 @@ func (a *App) checkUpdates(ctx context.Context) {
 		return
 	}
 	for {
-		if tag, err := latestTag(); err == nil {
-			a.updates.mu.Lock()
-			changed := a.updates.latest != tag
-			a.updates.latest = tag
-			a.updates.mu.Unlock()
-			if changed && newerVersion(tag, version) {
-				a.events.Send("update", tag)
-			}
-		}
+		_ = a.checkNow()
 		select {
 		case <-ctx.Done():
 			return
@@ -110,13 +139,20 @@ func runningAsAgent() bool {
 func (a *App) updateInfo() updateInfo {
 	a.updates.mu.Lock()
 	defer a.updates.mu.Unlock()
-	return updateInfo{
+	_, release := semver(version)
+	info := updateInfo{
 		Current:   version,
 		Latest:    a.updates.latest,
 		Available: newerVersion(a.updates.latest, version),
 		CanApply:  runningAsAgent(),
 		Updating:  a.updates.updating,
+		Failed:    a.updates.failed,
+		CanCheck:  release,
 	}
+	if !a.updates.checked.IsZero() {
+		info.CheckedAt = a.updates.checked.UTC().Format(time.RFC3339)
+	}
+	return info
 }
 
 var startUpdate = func(exe, logPath string) error {
@@ -137,6 +173,28 @@ var startUpdate = func(exe, logPath string) error {
 
 func (a *App) updateRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/update", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, a.updateInfo())
+	})
+	mux.HandleFunc("POST /api/update/check", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := semver(version); !ok {
+			http.Error(w, "This is a development build; it doesn't check for releases.", http.StatusConflict)
+			return
+		}
+		a.updates.mu.Lock()
+		recent := time.Since(a.updates.checked) < checkAgainAfter
+		a.updates.mu.Unlock()
+		if !recent {
+			if err := a.checkNow(); err != nil {
+				http.Error(w, err.Error(), http.StatusBadGateway)
+				return
+			}
+		}
+		writeJSON(w, a.updateInfo())
+	})
+	mux.HandleFunc("POST /api/update/dismiss", func(w http.ResponseWriter, r *http.Request) {
+		a.updates.mu.Lock()
+		a.updates.failed = ""
+		a.updates.mu.Unlock()
 		writeJSON(w, a.updateInfo())
 	})
 	mux.HandleFunc("POST /api/update", func(w http.ResponseWriter, r *http.Request) {

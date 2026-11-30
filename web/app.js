@@ -623,12 +623,24 @@ function setupThemeButton() {
         <span class="tname"><b>${t.name}</b><small>${t.note}</small></span>${t.key === cur ? svg(ICON.check, 15) : ""}</button>`).join("")}
       <div class="menu-label">Mode</div>
       <div class="mode-seg" role="radiogroup" aria-label="Mode">${["system", "light", "dark"].map(m => `<button type="button" role="radio" aria-checked="${m === mode}" data-mode="${m}" class="${m === mode ? "on" : ""}">${m[0].toUpperCase() + m.slice(1)}</button>`).join("")}</div>
-      <div class="menu-label">Break reminders <span class="muted">water 30 min · restroom 2 h</span></div>
-      <div class="mode-seg two" role="radiogroup" aria-label="Break reminders">${["on", "off"].map(m => { const cur = localStorage.getItem("breaks") === "off" ? "off" : "on"; return `<button type="button" role="radio" aria-checked="${m === cur}" data-breaks="${m}" class="${m === cur ? "on" : ""}">${m === "on" ? "On" : "Off"}</button>`; }).join("")}</div>`;
+      <div class="menu-label">Break reminders</div>
+      <div class="mode-seg two" role="radiogroup" aria-label="Break reminders">${["on", "off"].map(m => { const cur = localStorage.getItem("breaks") === "off" ? "off" : "on"; return `<button type="button" role="radio" aria-checked="${m === cur}" data-breaks="${m}" class="${m === cur ? "on" : ""}">${m === "on" ? "On" : "Off"}</button>`; }).join("")}</div>
+      <div class="menu-foot"><span>Khinetic ${esc(state.meta.version || "")}</span>${state.update?.can_check ? `<button type="button" id="checkUpdate">Check for updates</button>` : ""}</div>`;
     const save = (k, v) => { try { localStorage.setItem(k, v); } catch {} window.applyTheme(); draw(menu); };
     $$("[data-theme]", menu).forEach(b => b.onclick = () => save("theme", b.dataset.theme));
     $$("[data-mode]", menu).forEach(b => b.onclick = () => save("mode", b.dataset.mode));
     $$("[data-breaks]", menu).forEach(b => b.onclick = () => { try { localStorage.setItem("breaks", b.dataset.breaks); } catch {} window.drawBreaks(); draw(menu); });
+    const check = $("#checkUpdate", menu);
+    if (check) check.onclick = async () => {
+      check.disabled = true;
+      check.textContent = "Checking…";
+      const u = await api("POST", "/api/update/check").catch(err => { toast(err.message, "err"); return null; });
+      if (u) {
+        loadUpdate(u);
+        toast(u.available ? `Khinetic ${u.latest} is available` : `You're on the latest version (${u.current})`, "ok");
+      }
+      draw(menu);
+    };
   };
   btn.onclick = () => {
     if ($("#themeMenu")) { close(); return; }
@@ -2220,9 +2232,16 @@ async function confirmDiscard() {
   return true;
 }
 
-async function loadUpdate() {
-  const u = await api("GET", "/api/update").catch(() => null);
+async function loadUpdate(given) {
+  const u = given || await api("GET", "/api/update").catch(() => null);
   const box = $("#updateBox");
+  state.update = u;
+  if (u && u.failed) {
+    box.hidden = false;
+    box.innerHTML = `<b>The update didn't start</b><small>${esc(u.failed)}</small><button type="button" id="updateOk">OK</button>`;
+    $("#updateOk", box).onclick = async () => loadUpdate(await api("POST", "/api/update/dismiss").catch(() => null));
+    return;
+  }
   if (!u || !u.available) { box.hidden = true; return; }
   box.hidden = false;
   box.innerHTML = `<b>Khinetic ${esc(u.latest)} is available</b><small>You have ${esc(u.current)}.</small>` +
@@ -2239,9 +2258,15 @@ async function applyUpdate(u) {
   const box = $("#updateBox");
   box.innerHTML = `<b>Updating to ${esc(u.latest)}…</b><small>The page reloads when Khinetic is back.</small>`;
   const end = Date.now() + 120000;
+  let wentDown = false;
   const t = setInterval(async () => {
     const m = await fetch("/api/meta").then(x => x.ok ? x.json() : null).catch(() => null);
+    if (!m) wentDown = true;
     if (m && m.version === u.latest) { clearInterval(t); location.reload(); }
+    else if (m && wentDown && m.version === u.current) {
+      const now = await api("GET", "/api/update").catch(() => null);
+      if (now && now.failed) { clearInterval(t); loadUpdate(now); }
+    }
     else if (Date.now() > end) { clearInterval(t); box.innerHTML = `<b>Update is taking long</b><small>Check <code>khinetic.log</code> in your data folder, or run <code>khinetic update</code> in Terminal.</small>`; }
   }, 1500);
 }

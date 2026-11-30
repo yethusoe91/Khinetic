@@ -90,6 +90,10 @@ func selfUpdate(o updateOpts) error {
 	if err != nil {
 		return err
 	}
+	prev, err := os.ReadFile(o.exe)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", o.exe, err)
+	}
 	if err := replaceFile(o.exe, bin); err != nil {
 		return fmt.Errorf("replace %s: %w", o.exe, err)
 	}
@@ -104,7 +108,25 @@ func selfUpdate(o updateOpts) error {
 			args = append(args, f, v)
 		}
 	}
-	return o.reinstall(o.exe, append(args, "-no-open"))
+	args = append(args, "-no-open")
+	startErr := o.reinstall(o.exe, args)
+	if startErr == nil {
+		return nil
+	}
+	fmt.Printf("Khinetic %s did not start (%v). Putting %s back…\n", tag, startErr, version)
+	dataDir := plistArg(raw, "-data")
+	if dataDir == "" {
+		dataDir = defaultDataDir()
+	}
+	if err := replaceFile(o.exe, prev); err != nil {
+		return fmt.Errorf("Khinetic %s did not start, and %s could not be put back: %w", tag, version, err)
+	}
+	if err := o.reinstall(o.exe, args); err != nil {
+		return fmt.Errorf("Khinetic %s did not start, and %s did not start again after putting it back: %w", tag, version, err)
+	}
+	msg := fmt.Sprintf("Khinetic %s did not start, so %s was put back. Details are in khinetic.log.", tag, version)
+	_ = os.WriteFile(filepath.Join(dataDir, updateFailedFile), []byte(msg), 0o600)
+	return fmt.Errorf("Khinetic %s did not start, so %s was put back and is running: %w", tag, version, startErr)
 }
 
 func latestTag() (string, error) {
