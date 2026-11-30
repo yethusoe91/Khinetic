@@ -190,6 +190,12 @@ func OpenStore(path string) (*Store, error) {
 		`CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL)`,
 		`UPDATE memories SET seq = id + COALESCE((SELECT value FROM counters WHERE name='memory'), 0) WHERE seq=0`,
 		`UPDATE counters SET value = (SELECT MAX(seq) FROM memories) WHERE name='memory' AND value < (SELECT MAX(seq) FROM memories)`,
+		`ALTER TABLE cards ADD COLUMN done_at TEXT NOT NULL DEFAULT ''`,
+		`UPDATE cards SET done_at=updated_at WHERE col='done' AND done_at=''`,
+		`CREATE TRIGGER IF NOT EXISTS cards_done_insert AFTER INSERT ON cards WHEN NEW.col='done'
+BEGIN UPDATE cards SET done_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=NEW.id; END`,
+		`CREATE TRIGGER IF NOT EXISTS cards_done_update AFTER UPDATE OF col ON cards WHEN (NEW.col='done') <> (OLD.col='done')
+BEGIN UPDATE cards SET done_at=CASE WHEN NEW.col='done' THEN strftime('%Y-%m-%dT%H:%M:%SZ','now') ELSE '' END WHERE id=NEW.id; END`,
 	} {
 		if _, err := db.Exec(m); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return nil, err

@@ -63,12 +63,10 @@ func TestRunRecordsUsage(t *testing.T) {
 		t.Fatalf("project usage: %+v", rep)
 	}
 
-	var rooms []struct {
-		CostToday float64 `json:"cost_today"`
-	}
-	do(t, h, "GET", "/api/floor", nil).json(t, &rooms)
-	if len(rooms) != 1 || rooms[0].CostToday != 0.25 {
-		t.Fatalf("floor: %+v", rooms)
+	var m Metrics
+	do(t, h, "GET", "/api/metrics?days=7", nil).json(t, &m)
+	if m.CostUSD != 0.25 || m.Runs != 2 || m.Daily[6].CostUSD != 0.25 {
+		t.Fatalf("metrics: %+v", m)
 	}
 
 	if code := do(t, h, "GET", "/api/cards/999/runs", nil).Code; code != 404 {

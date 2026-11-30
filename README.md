@@ -3,6 +3,8 @@
 A small, local workspace for PM and QA work, with Claude agents.
 
 - **Floor**: every project as a room, with agents at their desks. Working agents bounce and show what they're doing.
+- **Summary**: one day at a glance: what agents worked on, what failed, cards finished and created, and cards waiting for your review. Step back through earlier days.
+- **Metrics**: the last 7, 30 or 90 days for all projects or one: runs, success rate, cards done, cycle time, spend per week and tokens, with daily charts and a breakdown by agent and by project.
 - **Projects**, each with:
   - **Chat**: a list of chat sessions with four agents: Lead, PM, QA and Helper. Chats resume where they left off.
   - **Board**: To do, Doing, QA and Done columns. Drag cards between columns, or press Enter on a focused card to open it. Each card has a Run button that starts an agent on it in the background (up to 6 at once).
@@ -78,7 +80,7 @@ End-to-end use cases (needs Google Chrome and `node`):
 ./e2e/run.sh
 ```
 
-It builds Khinetic, starts it on a free port with a throwaway data folder, and drives the UI in headless Chrome through 13 PM/QA use cases: plan with the Lead, run a card, review and send back, memory, artifacts, attachments, search, usage, asking and steering a working agent, stop, delete. `e2e/bin/claude` stands in for Claude Code: it calls Khinetic's MCP tools the way an agent would, so no tokens are spent and your own data is never touched. Screenshots are saved and their folder is printed at the end; set `E2E_OUT` to keep them somewhere else.
+It builds Khinetic, starts it on a free port with a throwaway data folder, and drives the UI in headless Chrome through 13 PM/QA use cases: plan with the Lead, run a card, review and send back, memory, artifacts, attachments, search, usage with Summary and Metrics, asking and steering a working agent, stop, delete. `e2e/bin/claude` stands in for Claude Code: it calls Khinetic's MCP tools the way an agent would, so no tokens are spent and your own data is never touched. Screenshots are saved and their folder is printed at the end; set `E2E_OUT` to keep them somewhere else.
 
 ## How agents work
 

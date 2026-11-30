@@ -72,6 +72,8 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/meta", a.meta)
 	mux.HandleFunc("GET /api/floor", a.floor)
 	a.updateRoutes(mux)
+	mux.HandleFunc("GET /api/digest", a.digest)
+	mux.HandleFunc("GET /api/metrics", a.metrics)
 	mux.HandleFunc("GET /api/events", a.sse)
 
 	mux.HandleFunc("GET /api/projects", func(w http.ResponseWriter, r *http.Request) {
@@ -547,18 +549,13 @@ func (a *App) floor(w http.ResponseWriter, r *http.Request) {
 	}
 	type room struct {
 		Project
-		Agents    []floorAgent   `json:"agents"`
-		Counts    map[string]int `json:"counts"`
-		CostToday float64        `json:"cost_today"`
+		Agents []floorAgent   `json:"agents"`
+		Counts map[string]int `json:"counts"`
 	}
 	out := []room{}
-	day := startOfDay(time.Now())
 	cutoff := time.Now().Add(-72 * time.Hour).UTC().Format(time.RFC3339)
 	for _, p := range ps {
 		rm := room{Project: p, Agents: []floorAgent{}, Counts: map[string]int{}}
-		if u, err := a.store.ProjectUsage(p.ID, day); err == nil {
-			rm.CostToday = u.CostUSD
-		}
 		ss, _ := a.store.Sessions(p.ID)
 		for i, s := range ss {
 			st, running := active[s.ID]

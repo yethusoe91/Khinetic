@@ -166,16 +166,27 @@ await uc("9 Search with ⌘K and jump to a card", async () => {
   return `"lockout" → ${groups}; opened ${opened}`;
 });
 
-await uc("10 Usage in Settings and on the Floor", async () => {
+await uc("10 Usage in Settings, Summary and Metrics", async () => {
   await go(`#/p/${ctx.pid}/settings`);
   await waitFor("!document.querySelector('#projUsage').hidden", "usage panel");
   const today = await ev("document.querySelector('#projUsage .usage-cell b').textContent");
   const runs = await ev("document.querySelector('#projUsage .usage-cell .muted').textContent");
-  await go("#/floor");
-  const spent = await waitFor("document.querySelector('#spentToday')?.textContent", "spent today");
   const rep = await api(`/api/projects/${ctx.pid}/usage`);
   check(today === "$" + rep.today.cost_usd.toFixed(2), `panel ${today} vs api ${rep.today.cost_usd}`);
-  await shot("10-floor");
+  await go("#/floor");
+  await waitFor("document.querySelector('.room')", "floor rooms");
+  check(!(await ev("document.querySelector('#main').textContent.includes('spent today')")), "floor still shows spend");
+  await go(`#/metrics?days=7&project=${ctx.pid}`);
+  const mruns = +(await waitFor("document.querySelector('.m-tiles .stat b')?.textContent", "metrics tiles"));
+  const m = await api(`/api/metrics?days=7&project=${ctx.pid}`);
+  check(mruns === m.runs && mruns > 0, `metrics tile ${mruns} vs api ${m.runs}`);
+  check(await ev("document.querySelectorAll('.m-bars').length") >= 2, "charts missing");
+  await shot("10-metrics");
+  await go("#/summary");
+  const chats = +(await waitFor("document.querySelectorAll('.flist a.frow').length || ''", "summary chats"));
+  await ev("document.querySelector('.page-head a.btn.icon').click()");
+  await waitFor("/#\\/summary\\/\\d{4}-/.test(location.hash) && document.querySelector('.kicker').textContent.startsWith('Yesterday')", "previous day");
+  await shot("10-summary");
   await go(`#/p/${ctx.pid}/settings`);
   await waitFor("document.querySelector('[name=my_setup]')", "my setup switch");
   const proj = async () => (await api("/api/projects")).find(x => x.id === ctx.pid);
@@ -183,7 +194,7 @@ await uc("10 Usage in Settings and on the Floor", async () => {
   await ev("document.querySelector('[name=my_setup]').click(); document.querySelector('#projForm').requestSubmit()");
   await waitFor(`fetch('/api/projects').then(r => r.json()).then(ps => ps.find(x => x.id === ${ctx.pid})?.my_setup)`, "my setup saved");
   await shot("10-settings");
-  return `Shop today ${today} (${runs}); floor:${spent}; my setup switch saves`;
+  return `Shop today ${today} (${runs}); metrics ${mruns} runs; summary ${chats} chats today, ← goes to yesterday; my setup switch saves`;
 });
 
 await uc("11 Ask and steer a working agent", async () => {

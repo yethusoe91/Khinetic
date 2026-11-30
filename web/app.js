@@ -221,6 +221,8 @@ async function route() {
   let m;
   try {
     if ((m = h.match(/^#\/p\/(\d+)\/(\w+)(?:\/([^/]+))?/))) return await projectView(+m[1], m[2], m[2] === "skills" ? decodeURIComponent(m[3] || "") : m[3] ? +m[3] : null);
+    if (h.startsWith("#/summary")) return await summaryView(h.split("/")[2] || "");
+    if (h.startsWith("#/metrics")) return await metricsView();
     if (h.startsWith("#/skills")) return await skillsView(decodeURIComponent(h.split("/")[2] || ""));
     return await floorView(h.split("/")[2] || "");
   } catch (err) {
@@ -266,7 +268,7 @@ function roomHTML(r, onlyWorking) {
   const agents = onlyWorking ? r.agents.filter(a => a.state === "working") : r.agents;
   return `<article class="room">
     <div class="room-head"><a href="#/p/${r.id}/chat">${esc(r.name)}</a>
-      <span class="room-pills">${r.cost_today ? `<span class="pill cost" title="${COST_NOTE}">${usd(r.cost_today)} today</span>` : ""}${n ? `<span class="pill live"><span class="live-dot"></span>${n} working</span>` : `<span class="pill">quiet</span>`}</span></div>
+      <span class="room-pills">${n ? `<span class="pill live"><span class="live-dot"></span>${n} working</span>` : `<span class="pill">quiet</span>`}</span></div>
     <div class="room-floor">${agents.map(a => deskHTML(r, a)).join("") || `<div class="room-empty">${svg(ICON.sprout, 36, 1.6)}<p>No one at their desk yet.</p><a href="#/p/${r.id}/chat">Start a chat</a></div>`}</div>
     <a class="room-stats" href="#/p/${r.id}/board" aria-label="Open the ${esc(r.name)} board">
       <div class="mini-bar">${["todo", "doing", "qa", "done"].map(k => `<i data-col="${k}" style="--n:${c[k] || 0}"></i>`).join("")}</div>
@@ -296,12 +298,154 @@ async function drawCardList(el, rooms, f) {
   });
 }
 
+const STATUSNAME = { ok: "Finished", error: "Failed", stopped: "Stopped", running: "Running" };
+
+function localDay(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function dayLabel(day) {
+  const d = new Date(day + "T00:00:00");
+  const t = new Date();
+  t.setHours(0, 0, 0, 0);
+  const diff = Math.round((t - d) / 86400000);
+  const long = d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+  return diff === 0 ? "Today · " + long : diff === 1 ? "Yesterday · " + long : long;
+}
+
+function agentName(key) {
+  return key ? persona(key).name : "Agent";
+}
+
+function openCardFrom(root) {
+  $$("button.frow", root).forEach(b => b.onclick = async () => {
+    const p = state.projects.find(x => x.id === +b.dataset.pid);
+    if (!p) return;
+    const cs = await attempt(() => api("GET", `/api/projects/${p.id}/cards`));
+    const c = cs && cs.find(x => x.id === +b.dataset.cid);
+    if (c) cardModal(p, c);
+    else toast("This card no longer exists.", "err");
+  });
+}
+
+async function summaryView(day) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) day = localDay();
+  const main = $("#main");
+  const d = await api("GET", "/api/digest?day=" + day);
+  const pname = id => d.projects.find(p => p.id === id)?.name || "";
+  const multi = d.projects.length > 1;
+  const chatRow = c => `<a class="frow" href="#/p/${c.project_id}/chat/${c.session_id}">
+      <span class="ftitle">${esc(c.title)}${c.error ? `<small class="ferr">${esc(c.error)}</small>` : ""}</span>
+      <span class="fcol">${esc(agentName(c.agent))}${multi ? " · " + esc(pname(c.project_id)) : ""}</span>
+      <span class="fcol">${c.runs > 1 ? c.runs + " runs · " : ""}${usd(c.cost_usd)}</span>
+      <span class="tag st-${c.status}">${STATUSNAME[c.status] || esc(c.status)}</span>
+    </a>`;
+  const cardRow = c => `<button type="button" class="frow" data-pid="${c.project_id}" data-cid="${c.id}">
+      <span class="tag kind-${c.kind}">${c.kind}</span><span class="ftitle">${esc(c.title)}</span>
+      ${multi ? `<span class="fcol">${esc(pname(c.project_id))}</span>` : ""}
+      <span class="fcol">${COLNAME[c.column] || c.column}</span><span class="fid">#${c.id}</span>
+    </button>`;
+  const list = (title, rows, row, empty) => `<section class="flist">
+      <div class="flist-head"><h2>${title}</h2><span class="count">${rows.length}</span></div>
+      ${rows.length ? rows.map(row).join("") : `<p class="flist-empty">${empty}</p>`}
+    </section>`;
+  const step = (to, label, ch) => to
+    ? `<a class="btn icon" href="#/summary/${to}" aria-label="${label}" title="${label}">${ch}</a>`
+    : `<span class="btn icon off" aria-hidden="true">${ch}</span>`;
+  const today = day === localDay();
+  main.innerHTML = `<header class="page-head hero">
+      <div><p class="kicker">${esc(dayLabel(d.day))}</p><h1>Summary</h1></div>
+      <div class="acts">${step(d.prev, "Previous day", "←")}${today ? "" : `<a class="btn" href="#/summary">Today</a>`}${step(d.next, "Next day", "→")}</div>
+    </header>
+    <section class="stats" aria-label="This day">
+      <div class="stat"><p>Agent runs</p><b>${d.runs}</b></div>
+      <div class="stat"><p>Failed</p><b class="${d.failed.length ? "bad" : ""}">${d.failed.length}</b></div>
+      <div class="stat"><p>Cards done</p><b>${d.done.length}</b></div>
+      <div class="stat"><p>Waiting for your review</p><b>${d.waiting.length}</b></div>
+    </section>
+    <div class="flists">
+      ${d.waiting.length ? list("Waiting for your review", d.waiting, cardRow, "") : ""}
+      ${d.failed.length ? list("Failed", d.failed, chatRow, "") : ""}
+      ${list("What agents worked on", d.chats, chatRow, today ? "No agent has run yet today." : "No agent ran on this day.")}
+      ${list("Cards done", d.done, cardRow, "No card was finished on this day.")}
+      ${d.created.length ? list("New cards", d.created, cardRow, "") : ""}
+    </div>`;
+  openCardFrom(main);
+}
+
+function hours(h) {
+  if (h == null) return "—";
+  if (h < 1) return Math.max(1, Math.round(h * 60)) + "m";
+  return h < 48 ? h.toFixed(1) + "h" : (h / 24).toFixed(1) + "d";
+}
+
+function bars(daily, key, opts = {}) {
+  const W = 600, H = 120, P = 2;
+  const max = Math.max(...daily.map(d => d[key]), 0);
+  if (!max) return `<p class="m-empty">${opts.empty || "Nothing in this window."}</p>`;
+  const bw = (W - P * 2) / daily.length;
+  const fmt = opts.fmt || (v => String(v));
+  const rect = (i, v, cls) => {
+    const h = Math.max(v ? 2 : 0, (v / max) * (H - P * 2));
+    return `<rect class="${cls}" x="${(P + i * bw + bw * 0.15).toFixed(1)}" y="${(H - P - h).toFixed(1)}" width="${(bw * 0.7).toFixed(1)}" height="${h.toFixed(1)}"/>`;
+  };
+  const label = d => new Date(d.day + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  return `<svg class="m-bars" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(opts.label || key)} per day">
+      ${daily.map((d, i) => `<g><title>${esc(label(d))}: ${esc(fmt(d[key]))}${opts.stack && d[opts.stack] ? ` (${d[opts.stack]} failed)` : ""}</title>
+        <rect class="m-hit" x="${(P + i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H}"/>
+        ${rect(i, d[key], opts.stack ? "m-bar runs" : "m-bar")}${opts.stack ? rect(i, d[opts.stack], "m-bar bad") : ""}</g>`).join("")}
+    </svg>
+    <div class="m-axis"><span>${esc(label(daily[0]))}</span><span>${esc(label(daily[daily.length - 1]))}</span></div>`;
+}
+
+async function metricsView() {
+  const q = new URLSearchParams(location.hash.split("?")[1] || "");
+  const days = ["7", "30", "90"].includes(q.get("days")) ? q.get("days") : "30";
+  const pid = state.projects.some(p => p.id === +q.get("project")) ? q.get("project") : "";
+  const main = $("#main");
+  const m = await api("GET", `/api/metrics?days=${days}${pid ? "&project=" + pid : ""}`);
+  const pname = pid ? state.projects.find(p => p.id === +pid).name : "All projects";
+  const go = (d, p) => { location.hash = `#/metrics?days=${d}${p ? "&project=" + p : ""}`; };
+  const tile = (n, label, sub, cls = "") => `<div class="stat"><p>${label}</p><b class="${cls}">${n}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
+  const table = (rows, first) => rows.length ? `<table class="m-table"><thead><tr><th>${first}</th><th class="num">Runs</th><th class="num">Failed</th><th class="num">Tokens</th><th class="num">Cost</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td>${r.project_id ? `<a href="#/p/${r.project_id}/board">${esc(r.name || "Deleted project")}</a>` : esc(agentName(r.key))}</td>
+        <td class="num">${r.runs}</td><td class="num ${r.failed ? "bad" : ""}">${r.failed}</td><td class="num">${tokens(r.tokens)}</td><td class="num">${usd(r.cost_usd)}</td></tr>`).join("")}
+    </tbody></table>` : `<p class="m-empty">No runs in this window.</p>`;
+  const wip = ["todo", "doing", "qa"].map(k => `<div><p>${COLNAME[k]}</p><b>${m.wip[k] || 0}</b></div>`).join("");
+  main.innerHTML = `<header class="page-head hero">
+      <div><p class="kicker">Last ${days} days · ${esc(pname)}</p><h1>Metrics</h1></div>
+      <div class="acts">
+        <select id="mProject" aria-label="Project"><option value="">All projects</option>${state.projects.map(p => `<option value="${p.id}" ${String(p.id) === pid ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>
+        <select id="mDays" aria-label="Window">${["7", "30", "90"].map(d => `<option value="${d}" ${d === days ? "selected" : ""}>Last ${d} days</option>`).join("")}</select>
+      </div>
+    </header>
+    <section class="stats m-tiles" aria-label="Totals">
+      ${tile(m.runs, "Agent runs", m.stopped ? `${m.stopped} stopped` : "")}
+      ${tile(m.success_rate == null ? "—" : Math.round(m.success_rate * 100) + "%", "Success rate", m.failed ? `${m.failed} failed` : "")}
+      ${tile(m.done, "Cards done", "")}
+      ${tile(hours(m.cycle_p50_hours), "Cycle time p50", m.cycle_count ? `created → done, ${m.cycle_count} cards` : "")}
+      ${tile(usd(m.cost_per_week), "Spend / week", `${usd(m.cost_usd)} in ${days} days`)}
+      ${tile(tokens(m.input_tokens + m.output_tokens), "Tokens", `${tokens(m.input_tokens)} in · ${tokens(m.output_tokens)} out`)}
+    </section>
+    <div class="m-grid">
+      <section class="m-card"><h2>Spend per day</h2>${bars(m.daily, "cost_usd", { fmt: usd, label: "Spend", empty: "No spend in this window." })}</section>
+      <section class="m-card"><h2>Runs per day <span class="m-key"><i class="runs"></i>all<i class="bad"></i>failed</span></h2>${bars(m.daily, "runs", { stack: "failed", label: "Runs", empty: "No runs in this window." })}</section>
+      <section class="m-card"><h2>Cards done per day</h2>${bars(m.daily, "done", { label: "Cards done", empty: "No card was finished in this window." })}</section>
+      <section class="m-card"><h2>Work in progress <span class="m-note">now</span></h2><div class="m-wip">${wip}</div></section>
+      <section class="m-card wide"><h2>By agent</h2>${table(m.by_agent, "Agent")}</section>
+      ${pid ? "" : `<section class="m-card wide"><h2>By project</h2>${table(m.by_project, "Project")}</section>`}
+    </div>
+    <p class="m-foot">${COST_NOTE}. Side questions count toward cost and tokens, not runs.</p>`;
+  $("#mDays").onchange = e => go(e.target.value, pid);
+  $("#mProject").onchange = e => go(days, e.target.value);
+}
+
 async function floorView(filter = "") {
   if (!FLOOR_FILTERS[filter]) filter = "";
   const main = $("#main");
   const today = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
   main.innerHTML = `<header class="page-head hero">
-      <div><p class="kicker">${esc(today)}<span id="spentToday"></span></p><h1>Floor</h1></div>
+      <div><p class="kicker">${esc(today)}</p><h1>Floor</h1></div>
       <div class="acts"><button type="button" id="askLead">Ask the Lead</button><button type="button" class="primary" id="newTask">New task</button></div>
     </header>
     <section class="stats" aria-label="Filter the floor" id="stats"></section>
@@ -317,21 +461,18 @@ async function floorView(filter = "") {
     try { rooms = await api("GET", "/api/floor"); } catch (err) { if (el && !last) { errorState(el, err, route); last = "error"; } return; }
     if (!el) return;
     state.floor = rooms;
-    if (rooms.map(r => r.id).join() !== state.projects.map(p => p.id).join()) state.projects = rooms.map(({ agents, counts, cost_today, ...p }) => p);
+    if (rooms.map(r => r.id).join() !== state.projects.map(p => p.id).join()) state.projects = rooms.map(({ agents, counts, ...p }) => p);
     drawProjectList();
     const sum = k => rooms.reduce((n, r) => n + (r.counts[k] || 0), 0);
     const working = rooms.reduce((n, r) => n + r.agents.filter(a => a.state === "working").length, 0);
     const vals = { working, qa: sum("qa"), bugs: sum("bugs"), done: sum("done") };
-    const spent = rooms.reduce((n, r) => n + (r.cost_today || 0), 0);
-    $("#spentToday").textContent = spent ? ` · ${usd(spent)} spent today` : "";
-    $("#spentToday").title = spent ? COST_NOTE : "";
     const statSig = JSON.stringify(vals);
     if (statSig !== lastStats) {
       lastStats = statSig;
       $("#stats").innerHTML = Object.entries(FLOOR_FILTERS).map(([k, f]) => `<a class="stat ${filter === k ? "on" : ""}" href="${filter === k ? "#/floor" : "#/floor/" + k}" aria-pressed="${filter === k}" title="${filter === k ? "Show everything" : "Show only " + f.label.toLowerCase()}">
         <p>${f.label}</p><b class="${k === "bugs" && vals.bugs ? "bad" : ""}">${vals[k]}</b>${svg(ICON.filter, 15)}</a>`).join("");
     }
-    const sig = JSON.stringify(rooms.map(r => [r.id, r.name, r.counts, r.cost_today, r.agents.map(a => [a.session_id, a.state, a.activity, a.title])]));
+    const sig = JSON.stringify(rooms.map(r => [r.id, r.name, r.counts, r.agents.map(a => [a.session_id, a.state, a.activity, a.title])]));
     if (sig === last) {
       rooms.forEach(r => r.agents.forEach(a => {
         const t = el.querySelector(`.desk[data-sid="${a.session_id}"] .when`);
