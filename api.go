@@ -517,6 +517,10 @@ func (a *App) saveProject(w http.ResponseWriter, r *http.Request) {
 		bad(w, "unknown permission mode")
 		return
 	}
+	if p.DefaultAgent != "" && persona(p.DefaultAgent).Key != p.DefaultAgent {
+		bad(w, "unknown default agent")
+		return
+	}
 	p.Model = strings.TrimSpace(p.Model)
 	if p.Model != "" && !validModel.MatchString(p.Model) {
 		bad(w, "model must be a Claude model name or alias, like opus or claude-opus-5-5")

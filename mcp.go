@@ -65,7 +65,7 @@ var mcpTools = []mcpTool{
 	{"recall", "Search memory (this project plus global) by keywords; best matches first.", obj(map[string]any{"query": str("keywords")})},
 	{"forget", "Delete a memory by id when it is wrong or out of date.", obj(map[string]any{"id": num("memory id")}, "id")},
 	{"task_run", "Start an agent working on a board card in the background. The card moves to doing; the agent moves it to qa or done when finished.", obj(map[string]any{
-		"id": num("card id"), "agent": map[string]any{"type": "string", "enum": []string{"pm", "qa", "helper"}},
+		"id": num("card id"), "agent": map[string]any{"type": "string", "enum": runAgents},
 	}, "id", "agent")},
 	{"artifact_save", "Save a page the user can open in the project's Artifacts tab: a report, test plan, release note, checklist, diagram or small interactive HTML tool. kind is markdown (default), html (a complete self-contained page; inline CSS and JS only, no external URLs) or svg. Pass id to replace an existing artifact.", obj(map[string]any{
 		"title": str("short title"), "content": str("the full document"),

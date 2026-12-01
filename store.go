@@ -28,6 +28,7 @@ type Project struct {
 	Model          string `json:"model"`
 	Chrome         bool   `json:"chrome"`
 	MySetup        bool   `json:"my_setup"`
+	DefaultAgent   string `json:"default_agent"`
 	CreatedAt      string `json:"created_at"`
 }
 
@@ -185,6 +186,7 @@ func OpenStore(path string) (*Store, error) {
 	for _, m := range []string{
 		`ALTER TABLE projects ADD COLUMN chrome INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE projects ADD COLUMN my_setup INTEGER NOT NULL DEFAULT 1`,
+		`ALTER TABLE projects ADD COLUMN default_agent TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE sessions ADD COLUMN card_id INTEGER REFERENCES cards(id) ON DELETE SET NULL`,
 		`ALTER TABLE runs ADD COLUMN seen INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE runs ADD COLUMN side INTEGER NOT NULL DEFAULT 0`,
@@ -241,7 +243,7 @@ func now() string { return time.Now().UTC().Format(time.RFC3339) }
 var ErrNotFound = errors.New("not found")
 
 func (s *Store) Projects() ([]Project, error) {
-	rows, err := s.db.Query(`SELECT id,name,dir,emoji,permission_mode,model,chrome,my_setup,created_at FROM projects ORDER BY id`)
+	rows, err := s.db.Query(`SELECT id,name,dir,emoji,permission_mode,model,chrome,my_setup,default_agent,created_at FROM projects ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +251,7 @@ func (s *Store) Projects() ([]Project, error) {
 	out := []Project{}
 	for rows.Next() {
 		var p Project
-		if err := rows.Scan(&p.ID, &p.Name, &p.Dir, &p.Emoji, &p.PermissionMode, &p.Model, &p.Chrome, &p.MySetup, &p.CreatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Dir, &p.Emoji, &p.PermissionMode, &p.Model, &p.Chrome, &p.MySetup, &p.DefaultAgent, &p.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -259,8 +261,8 @@ func (s *Store) Projects() ([]Project, error) {
 
 func (s *Store) Project(id int64) (Project, error) {
 	var p Project
-	err := s.db.QueryRow(`SELECT id,name,dir,emoji,permission_mode,model,chrome,my_setup,created_at FROM projects WHERE id=?`, id).
-		Scan(&p.ID, &p.Name, &p.Dir, &p.Emoji, &p.PermissionMode, &p.Model, &p.Chrome, &p.MySetup, &p.CreatedAt)
+	err := s.db.QueryRow(`SELECT id,name,dir,emoji,permission_mode,model,chrome,my_setup,default_agent,created_at FROM projects WHERE id=?`, id).
+		Scan(&p.ID, &p.Name, &p.Dir, &p.Emoji, &p.PermissionMode, &p.Model, &p.Chrome, &p.MySetup, &p.DefaultAgent, &p.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
 	}
@@ -276,16 +278,16 @@ func (s *Store) SaveProject(p Project) (Project, error) {
 	}
 	if p.ID == 0 {
 		p.CreatedAt = now()
-		res, err := s.db.Exec(`INSERT INTO projects(name,dir,emoji,permission_mode,model,chrome,my_setup,created_at) VALUES(?,?,?,?,?,?,?,?)`,
-			p.Name, p.Dir, p.Emoji, p.PermissionMode, p.Model, p.Chrome, p.MySetup, p.CreatedAt)
+		res, err := s.db.Exec(`INSERT INTO projects(name,dir,emoji,permission_mode,model,chrome,my_setup,default_agent,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+			p.Name, p.Dir, p.Emoji, p.PermissionMode, p.Model, p.Chrome, p.MySetup, p.DefaultAgent, p.CreatedAt)
 		if err != nil {
 			return p, err
 		}
 		p.ID, _ = res.LastInsertId()
 		return p, nil
 	}
-	_, err := s.db.Exec(`UPDATE projects SET name=?,dir=?,emoji=?,permission_mode=?,model=?,chrome=?,my_setup=? WHERE id=?`,
-		p.Name, p.Dir, p.Emoji, p.PermissionMode, p.Model, p.Chrome, p.MySetup, p.ID)
+	_, err := s.db.Exec(`UPDATE projects SET name=?,dir=?,emoji=?,permission_mode=?,model=?,chrome=?,my_setup=?,default_agent=? WHERE id=?`,
+		p.Name, p.Dir, p.Emoji, p.PermissionMode, p.Model, p.Chrome, p.MySetup, p.DefaultAgent, p.ID)
 	if err != nil {
 		return p, err
 	}

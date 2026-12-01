@@ -41,7 +41,7 @@ const ICON = {
   panel: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path d="M15 10l-2 2 2 2"/>',
   flower: '<path d="M12 3c2 3 2 6 0 9-2-3-2-6 0-9z"/><path d="M12 12c3-2 6-2 9 0-3 2-6 2-9 0z"/><path d="M12 12c-3-2-6-2-9 0 3 2 6 2 9 0z"/><path d="M12 12v9"/>',
 };
-const INITIALS = { lead: "LD", pm: "PM", qa: "QA", helper: "HP" };
+const INITIALS = { lead: "LD", pm: "PM", qa: "QA", qapm: "QP", helper: "HP" };
 
 async function api(method, path, body) {
   const r = await fetch(path, {
@@ -886,13 +886,14 @@ function linkCards(root, cards, sel = ".msg .body, .note, .btw-a") {
 }
 
 async function chatView(p, pane, sid) {
-  const roles = { lead: "Plans and hands out work", pm: "Stories, notes, updates", qa: "Tests and bug reports", helper: "Anything else" };
+  const roles = { lead: "Plans and hands out work", pm: "Stories, notes, updates", qa: "Tests and bug reports", qapm: "Tests, stories and updates", helper: "Anything else" };
   const mini = localStorage.getItem("chatsMini") === "1";
+  const def = p.default_agent && state.meta.personas.some(x => x.key === p.default_agent) ? p.default_agent : "";
   pane.classList.toggle("chats-mini", mini);
   pane.innerHTML = `<aside class="sessions" aria-label="Chats">
       <div class="sess-head">
         <b class="sess-label">Chats</b>
-        <div class="split dd newchat"><details><summary title="New chat" aria-label="New chat">${svg(ICON.plus, 15)}<span class="sess-label">New</span></summary>
+        <div class="split dd newchat ${def ? "has-def" : ""}">${def ? `<button type="button" class="${pc(def)}" data-agent="${def}" title="New chat with ${esc(persona(def).name)}" aria-label="New chat with ${esc(persona(def).name)}">${svg(ICON.plus, 15)}<span class="sess-label">New</span></button>` : ""}<details><summary title="${def ? "New chat with another agent" : "New chat"}" aria-label="${def ? "New chat with another agent" : "New chat"}">${def ? `<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 8l7 8 7-8z"/></svg>` : `${svg(ICON.plus, 15)}<span class="sess-label">New</span>`}</summary>
           <div class="menu" role="menu"><div class="menu-label">New chat with</div>
           ${state.meta.personas.map(x => `<button type="button" role="menuitem" class="${pc(x.key)}" data-agent="${x.key}">${initials(x.key)}<span class="mi"><b>${esc(x.name)}</b><small>${roles[x.key] || ""}</small></span></button>`).join("")}</div></details></div>
         <button type="button" class="icon sess-collapse" id="sessCollapse">${svg(ICON.panel, 15)}</button>
@@ -901,7 +902,7 @@ async function chatView(p, pane, sid) {
       <div id="sessionList"></div>
     </aside>
     <section class="chat" id="chat" aria-label="Conversation"></section>`;
-  $$(".newchat [data-agent]", pane).forEach(b => b.onclick = () => { b.closest("details").open = false; newChat(p.id, b.dataset.agent); });
+  $$(".newchat [data-agent]", pane).forEach(b => b.onclick = () => { $(".newchat details", pane).open = false; newChat(p.id, b.dataset.agent); });
   const setMini = on => {
     localStorage.setItem("chatsMini", on ? "1" : "0");
     pane.classList.toggle("chats-mini", on);
@@ -1988,6 +1989,7 @@ function projectForm(p) {
       </div>
     </section>
     <section class="section"><h4>Agents</h4>
+      <label>New chats start with<select name="default_agent"><option value="">Pick an agent each time</option>${state.meta.personas.map(x => `<option value="${x.key}" ${p.default_agent === x.key ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
       <label>Agent permissions<select name="permission_mode">${Object.entries(perms).map(([k, v]) => `<option value="${k}" ${(p.permission_mode || "acceptEdits") === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
       <label class="switch-row"><span><b>Use Chrome</b><small>Agents can open and test web pages in your Chrome with Claude in Chrome. Needs the Claude in Chrome extension.</small></span>
         <span class="switch"><input type="checkbox" role="switch" name="chrome" aria-label="Use Chrome" ${p.chrome ? "checked" : ""}><span class="slider"></span></span></label>
