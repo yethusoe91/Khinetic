@@ -128,15 +128,24 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, _ := pathID(r, "id")
 		var in struct {
-			Title string `json:"title"`
+			Title  string `json:"title"`
+			Pinned *bool  `json:"pinned"`
 		}
-		if err := decode(r, &in); err != nil || strings.TrimSpace(in.Title) == "" {
-			badBody(w, err, "title required")
+		if err := decode(r, &in); err != nil || (strings.TrimSpace(in.Title) == "" && in.Pinned == nil) {
+			badBody(w, err, "title or pinned required")
 			return
 		}
-		if err := a.store.UpdateSession(id, strings.TrimSpace(in.Title), ""); err != nil {
-			fail(w, err)
-			return
+		if in.Pinned != nil {
+			if err := a.store.PinSession(id, *in.Pinned); err != nil {
+				fail(w, err)
+				return
+			}
+		}
+		if t := strings.TrimSpace(in.Title); t != "" {
+			if err := a.store.UpdateSession(id, t, ""); err != nil {
+				fail(w, err)
+				return
+			}
 		}
 		writeJSON(w, map[string]bool{"ok": true})
 	})

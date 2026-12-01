@@ -6,11 +6,13 @@ const state = { meta: null, projects: [], floor: [], floorTimer: null, boardFilt
 
 const svg = (d, size = 18, w = 2, fill = "none") => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="${fill === "none" ? "currentColor" : "none"}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICON = {
+  pin: '<path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2v.8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
   wait: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   clip: '<path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/>',
   lead: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
   pm: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 9h6M9 13h6M9 17h3"/>',
   qa: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+  qapm: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3"/><path d="M7.5 15h9"/>',
   helper: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
   chat: '<path d="M4 5h16v11H9l-5 4z"/>',
   play: '<path d="M7 4l13 8-13 8z"/>',
@@ -230,6 +232,10 @@ async function route() {
   setSide(false);
   setNav();
   if (state.projects) loadRecent();
+  if (simpleMode() && state.projects && ["", "#", "#/", "#/floor"].includes(location.hash)) {
+    const home = homeChat();
+    if (home) { location.replace(home); return; }
+  }
   const h = location.hash || "#/floor";
   let m;
   try {
@@ -250,6 +256,25 @@ function setSide(open) {
   if (!b) return;
   b.setAttribute("aria-expanded", open);
   b.setAttribute("aria-label", open ? "Close menu" : "Open menu");
+}
+
+const simpleMode = () => localStorage.getItem("layout") === "simple";
+
+function applyLayout() {
+  document.body.classList.toggle("simple", simpleMode());
+}
+
+function homeChat() {
+  const last = localStorage.getItem("lastChat") || "";
+  const pid = +(last.match(/^#\/p\/(\d+)\/chat/)?.[1] || 0);
+  if (pid && state.projects.some(p => p.id === pid)) return last;
+  return state.projects.length ? `#/p/${state.projects[0].id}/chat` : "";
+}
+
+async function setPinned(id, on) {
+  const ok = await attempt(() => api("PATCH", `/api/sessions/${id}`, { pinned: on }));
+  if (ok) toast(on ? "Chat pinned" : "Chat unpinned", "ok");
+  return ok;
 }
 
 async function newChat(pid, agent) {
@@ -633,12 +658,15 @@ function setupThemeButton() {
         <span class="tname"><b>${t.name}</b><small>${t.note}</small></span>${t.key === cur ? svg(ICON.check, 15) : ""}</button>`).join("")}
       <div class="menu-label">Mode</div>
       <div class="mode-seg" role="radiogroup" aria-label="Mode">${["system", "light", "dark"].map(m => `<button type="button" role="radio" aria-checked="${m === mode}" data-mode="${m}" class="${m === mode ? "on" : ""}">${m[0].toUpperCase() + m.slice(1)}</button>`).join("")}</div>
+      <div class="menu-label">Layout</div>
+      <div class="mode-seg two" role="radiogroup" aria-label="Layout">${[["simple", "Chat only"], ["full", "Everything"]].map(([k, l]) => { const on = (simpleMode() ? "simple" : "full") === k; return `<button type="button" role="radio" aria-checked="${on}" data-layout="${k}" class="${on ? "on" : ""}" title="${k === "simple" ? "Hide Floor, Summary, Metrics, Skills and the Board, and open your last chat" : "Show every page"}">${l}</button>`; }).join("")}</div>
       <div class="menu-label">Break reminders</div>
       <div class="mode-seg two" role="radiogroup" aria-label="Break reminders">${["on", "off"].map(m => { const cur = localStorage.getItem("breaks") === "off" ? "off" : "on"; return `<button type="button" role="radio" aria-checked="${m === cur}" data-breaks="${m}" class="${m === cur ? "on" : ""}">${m === "on" ? "On" : "Off"}</button>`; }).join("")}</div>
       <div class="menu-foot"><span>Khinetic ${esc(state.meta.version || "")}</span>${state.update?.can_check ? `<button type="button" id="checkUpdate">Check for updates</button>` : ""}</div>`;
     const save = (k, v) => { try { localStorage.setItem(k, v); } catch {} window.applyTheme(); draw(menu); };
     $$("[data-theme]", menu).forEach(b => b.onclick = () => save("theme", b.dataset.theme));
     $$("[data-mode]", menu).forEach(b => b.onclick = () => save("mode", b.dataset.mode));
+    $$("[data-layout]", menu).forEach(b => b.onclick = () => { try { localStorage.setItem("layout", b.dataset.layout); } catch {} applyLayout(); draw(menu); if (simpleMode() && location.hash.startsWith("#/floor")) route(); });
     $$("[data-breaks]", menu).forEach(b => b.onclick = () => { try { localStorage.setItem("breaks", b.dataset.breaks); } catch {} window.drawBreaks(); draw(menu); });
     const check = $("#checkUpdate", menu);
     if (check) check.onclick = async () => {
@@ -763,6 +791,7 @@ const STARTERS = {
   lead: ["Plan the next release and split it into cards", "What is blocking the board right now?", "Triage the open bugs and suggest who takes each"],
   pm: ["Write user stories for ", "Draft release notes from the Done cards", "Summarize what changed this week"],
   qa: ["Write test cases for ", "Run a smoke test on ", "List the riskiest areas to test next"],
+  qapm: ["Write test cases for ", "Write a user story with acceptance criteria for ", "Review this requirement for gaps: ", "Write a bug report: ", "Draft my status update for this week"],
   helper: ["Summarize this project's board", "Explain ", "Draft a short update for the team about "],
 };
 
@@ -920,9 +949,11 @@ async function chatView(p, pane, sid) {
   sessions.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   const row = s => `<a href="#/p/${p.id}/chat/${s.id}" class="sess ${s.id === sid ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" data-sid="${s.id}" data-title="${esc(s.title.toLowerCase())}" title="${esc(s.title)}">
       ${initials(s.agent)}<span class="txt"><span class="t">${esc(s.title)}</span>${sessMeta(s)}<span class="snip" hidden></span></span>
+      <button type="button" class="icon pin" data-pin="${s.id}" data-on="${s.pinned ? 1 : ""}" title="${s.pinned ? "Unpin chat" : "Pin chat"}" aria-label="${s.pinned ? "Unpin" : "Pin"} chat ${esc(s.title)}">${svg(ICON.pin, 14)}</button>
       <button type="button" class="icon del" data-del="${s.id}" title="Delete chat" aria-label="Delete chat ${esc(s.title)}">${svg(ICON.x, 14)}</button></a>`;
-  const groups = [];
-  for (const s of sessions) {
+  const pinned = sessions.filter(s => s.pinned);
+  const groups = pinned.length ? [["Pinned", pinned]] : [];
+  for (const s of sessions.filter(s => !s.pinned)) {
     const g = dayGroup(s.updated_at), last = groups[groups.length - 1];
     if (last && last[0] === g) last[1].push(s); else groups.push([g, [s]]);
   }
@@ -950,6 +981,11 @@ async function chatView(p, pane, sid) {
       if (r && my === searchSeq) show(new Map(r.chats.map(h => [h.id, h.snippet])));
     }, 250);
   };
+  $$("[data-pin]", list).forEach(b => b.onclick = async e => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (await setPinned(+b.dataset.pin, !b.dataset.on)) route();
+  });
   $$("[data-del]", list).forEach(b => b.onclick = async e => {
     e.preventDefault();
     e.stopPropagation();
@@ -976,12 +1012,14 @@ async function renderChat(p, session) {
   const old = $("#input");
   const draft = old && old.dataset.sid == session.id ? old.value : "";
   chat.className = "chat " + pc(session.agent);
+  try { localStorage.setItem("lastChat", `#/p/${p.id}/chat/${session.id}`); } catch {}
   chat.innerHTML = `<div class="chat-head">${initials(session.agent, "lg")}
       <div class="who"><b class="title">${esc(session.title)}</b><span class="sub">${esc(per.name)} agent${p.chrome ? " · Chrome on" : ""}<span id="chatCost"></span></span></div>
       <div class="right">${session.card_id ? `<button type="button" class="card-chip" data-act="card" title="Open card #${session.card_id}">#${session.card_id}<span id="cardTitle"></span></button>` : ""}<span id="pageSlot"></span><span class="pill live" id="livePill" hidden><span class="live-dot"></span>Working</span>
         <div class="split dd chat-more"><details><summary title="Chat options" aria-label="Chat options">${svg(ICON.dots, 18)}</summary>
           <div class="menu" role="menu">
             <button type="button" role="menuitem" data-act="rename">${svg(ICON.edit, 15)}Rename</button>
+            <button type="button" role="menuitem" data-act="pin">${svg(ICON.pin, 15)}${session.pinned ? "Unpin" : "Pin to top"}</button>
             <button type="button" role="menuitem" data-act="copy">${svg(ICON.copy, 15)}Copy as Markdown</button>
             ${session.card_id ? `<button type="button" role="menuitem" data-act="card">${svg(ICON.plusbox, 15)}Open card #${session.card_id}</button>` : ""}
             <button type="button" role="menuitem" class="danger-item" data-act="delete">${svg(ICON.x, 15)}Delete chat</button>
@@ -1015,6 +1053,8 @@ async function renderChat(p, session) {
     if (a === "rename") {
       const t = await askText({ title: "Rename chat", label: "Title", value: $(".chat-head .title", chat).textContent });
       if (t && (await attempt(() => api("PATCH", `/api/sessions/${session.id}`, { title: t })))) route();
+    } else if (a === "pin") {
+      if (await setPinned(session.id, !session.pinned)) route();
     } else if (a === "copy") {
       navigator.clipboard.writeText(chatMarkdown($(".chat-head .title", chat).textContent, per, data.messages)).then(() => toast("Copied as Markdown", "ok"), () => toast("Copy failed"));
     } else if (a === "card") {
@@ -2438,6 +2478,7 @@ function listen() {
   $("#collapseBtn").onclick = () => setCollapsed(!document.body.classList.contains("side-mini"));
   $(".skip").onclick = e => { e.preventDefault(); $("#main").focus(); };
   setupNotifyButton();
+  applyLayout();
   setupThemeButton();
   setupBreaks();
   loadUpdate();

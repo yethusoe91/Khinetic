@@ -39,6 +39,7 @@ type Session struct {
 	Agent     string `json:"agent"`
 	ClaudeID  string `json:"claude_id"`
 	CardID    *int64 `json:"card_id"`
+	Pinned    bool   `json:"pinned"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
 }
@@ -187,6 +188,7 @@ func OpenStore(path string) (*Store, error) {
 		`ALTER TABLE projects ADD COLUMN chrome INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE projects ADD COLUMN my_setup INTEGER NOT NULL DEFAULT 1`,
 		`ALTER TABLE projects ADD COLUMN default_agent TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE sessions ADD COLUMN card_id INTEGER REFERENCES cards(id) ON DELETE SET NULL`,
 		`ALTER TABLE runs ADD COLUMN seen INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE runs ADD COLUMN side INTEGER NOT NULL DEFAULT 0`,
@@ -300,7 +302,7 @@ func (s *Store) DeleteProject(id int64) error {
 }
 
 func (s *Store) Sessions(projectID int64) ([]Session, error) {
-	rows, err := s.db.Query(`SELECT id,project_id,title,agent,claude_id,card_id,created_at,updated_at FROM sessions WHERE project_id=? ORDER BY updated_at DESC`, projectID)
+	rows, err := s.db.Query(`SELECT id,project_id,title,agent,claude_id,card_id,pinned,created_at,updated_at FROM sessions WHERE project_id=? ORDER BY updated_at DESC`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -308,7 +310,7 @@ func (s *Store) Sessions(projectID int64) ([]Session, error) {
 	out := []Session{}
 	for rows.Next() {
 		var x Session
-		if err := rows.Scan(&x.ID, &x.ProjectID, &x.Title, &x.Agent, &x.ClaudeID, &x.CardID, &x.CreatedAt, &x.UpdatedAt); err != nil {
+		if err := rows.Scan(&x.ID, &x.ProjectID, &x.Title, &x.Agent, &x.ClaudeID, &x.CardID, &x.Pinned, &x.CreatedAt, &x.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -318,8 +320,8 @@ func (s *Store) Sessions(projectID int64) ([]Session, error) {
 
 func (s *Store) Session(id int64) (Session, error) {
 	var x Session
-	err := s.db.QueryRow(`SELECT id,project_id,title,agent,claude_id,card_id,created_at,updated_at FROM sessions WHERE id=?`, id).
-		Scan(&x.ID, &x.ProjectID, &x.Title, &x.Agent, &x.ClaudeID, &x.CardID, &x.CreatedAt, &x.UpdatedAt)
+	err := s.db.QueryRow(`SELECT id,project_id,title,agent,claude_id,card_id,pinned,created_at,updated_at FROM sessions WHERE id=?`, id).
+		Scan(&x.ID, &x.ProjectID, &x.Title, &x.Agent, &x.ClaudeID, &x.CardID, &x.Pinned, &x.CreatedAt, &x.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return x, ErrNotFound
 	}
@@ -334,6 +336,17 @@ func (s *Store) CreateSession(projectID int64, title, agent string, cardID *int6
 	}
 	id, _ := res.LastInsertId()
 	return s.Session(id)
+}
+
+func (s *Store) PinSession(id int64, pinned bool) error {
+	res, err := s.db.Exec(`UPDATE sessions SET pinned=? WHERE id=?`, pinned, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *Store) UpdateSession(id int64, title, claudeID string) error {

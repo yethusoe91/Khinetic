@@ -308,7 +308,38 @@ await uc("14 Templates: a card and a chat prompt", async () => {
   return `prompt template saved for Shop; card "${title}" made from a starter (runs with QA); chat prompt filled: "${msg}"`;
 });
 
-await uc("15 Delete the project", async () => {
+await uc("15 QA + PM: default agent, pin a chat, chat-only layout", async () => {
+  await go(`#/p/${ctx.pid}/settings`);
+  await waitFor("document.querySelector('[name=default_agent]')", "default agent select");
+  await ev("document.querySelector('[name=default_agent]').value = 'qapm'; document.querySelector('#projForm').requestSubmit()");
+  await waitFor(`fetch('/api/projects').then(r => r.json()).then(ps => ps.find(x => x.id === ${ctx.pid})?.default_agent === 'qapm')`, "default agent saved");
+  await go(`#/p/${ctx.pid}/chat`);
+  await waitFor("document.querySelector('.newchat.has-def > button[data-agent=qapm]')", "one-click New");
+  const oldHash = await ev("location.hash");
+  await ev("document.querySelector('.newchat.has-def > button').click()");
+  await waitFor(`location.hash !== ${JSON.stringify(oldHash)} && /chat\\/\\d+$/.test(location.hash) && document.querySelector('.chat-head .sub')?.textContent.includes('QA + PM')`, "QA + PM chat");
+  const sid = +(await ev("location.hash.match(/chat\\/(\\d+)$/)[1]"));
+  const starters = await waitFor("[...document.querySelectorAll('#starters .starter')].map(b => b.textContent).join(' | ')", "starters");
+  check(starters.includes("user story") && starters.includes("test cases"), "starters " + starters);
+  await ev("document.querySelector('.chat-more [data-act=pin]').click()");
+  await waitFor(`document.querySelector('.sess-group[aria-label=Pinned] .sess[data-sid="${sid}"]')`, "pinned group");
+  check((await api(`/api/projects/${ctx.pid}/sessions`)).find(s => s.id === sid)?.pinned, "pin not saved");
+  await shot("15-pinned-qapm");
+  await ev("document.querySelector('#themeBtn').click()");
+  await waitFor("document.querySelector('#themeMenu [data-layout=simple]')", "layout switch");
+  await ev("document.querySelector('#themeMenu [data-layout=simple]').click(); document.querySelector('#themeBtn').click()");
+  try {
+  check(await ev("getComputedStyle(document.querySelector('[data-nav=floor]')).display === 'none' && getComputedStyle(document.querySelector('.tabs a[href$=\"/board\"]')).display === 'none'"), "floor or board still shown");
+  await go("#/floor");
+  await waitFor(`location.hash === '#/p/${ctx.pid}/chat/${sid}'`, "home opens last chat");
+  await shot("15-chat-only");
+  } finally {
+    await ev("localStorage.setItem('layout', 'full'); applyLayout()");
+  }
+  return `New starts QA + PM in one click; chat #${sid} pinned; chat-only layout hides Floor and Board and opens the last chat`;
+});
+
+await uc("16 Delete the project", async () => {
   await go(`#/p/${ctx.pid}/settings`);
   await ev("document.querySelector('#delProj').click()");
   await waitFor("document.querySelector('.modal-card button.danger')", "confirm");
