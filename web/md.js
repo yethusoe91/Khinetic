@@ -79,4 +79,128 @@
     }
     return out;
   };
+
+  const TABLE_ROW = /^\s*\|.*\|\s*$/;
+  const TABLE_SEP = /^\s*\|?\s*:?-{2,}/;
+
+  function splitRow(r) {
+    const t = r.trim().replace(/^\|/, "").replace(/(^|[^\\])\|$/, "$1");
+    const out = [];
+    let cur = "";
+    for (let k = 0; k < t.length; k++) {
+      if (t[k] === "\\" && t[k + 1] === "|") { cur += "|"; k++; }
+      else if (t[k] === "|") { out.push(cur.trim()); cur = ""; }
+      else cur += t[k];
+    }
+    out.push(cur.trim());
+    return out;
+  }
+
+  function blocks(src) {
+    const lines = String(src ?? "").replace(/[\r\u0000]/g, "").split("\n");
+    const out = [];
+    let i = 0;
+    while (i < lines.length) {
+      const l = lines[i];
+      const fence = l.match(/^```(\w*)/);
+      if (fence) {
+        const buf = [];
+        i++;
+        while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
+        i++;
+        out.push({ type: "code", lang: fence[1], lines: buf });
+        continue;
+      }
+      if (TABLE_ROW.test(l) && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1])) {
+        const buf = [];
+        while (i < lines.length && TABLE_ROW.test(lines[i])) buf.push(lines[i++]);
+        out.push({ type: "table", rows: [splitRow(buf[0])].concat(buf.slice(2).map(splitRow)) });
+        continue;
+      }
+      if (/^>\s?/.test(l)) {
+        const buf = [];
+        while (i < lines.length && /^>\s?/.test(lines[i])) buf.push(lines[i++].replace(/^>\s?/, ""));
+        out.push({ type: "quote", lines: buf });
+        continue;
+      }
+      out.push({ type: "line", text: l });
+      i++;
+    }
+    return out;
+  }
+
+  function plain(s) {
+    return String(s)
+      .replace(/<br\s*\/?>/gi, " ")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, t, u) => t === u ? u : t + " (" + u + ")")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1$2")
+      .replace(/~~([^~]+)~~/g, "$1")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function tsvCell(s) {
+    const t = plain(s);
+    return /"/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+  }
+
+  window.mdTables = function (src) {
+    return blocks(src).filter(b => b.type === "table").map(b => b.rows);
+  };
+
+  window.mdToTSV = function (src) {
+    return window.mdTables(src).map(rows => rows.map(r => r.map(tsvCell).join("\t")).join("\n")).join("\n\n");
+  };
+
+  function jiraInline(s, inTable) {
+    const keep = [];
+    const hold = h => { keep.push(h); return "\u0000" + (keep.length - 1) + "\u0000"; };
+    s = String(s).replace(/\u0000/g, "");
+    s = s.replace(/`([^`]+)`/g, (_, c) => hold("{{" + c.replace(/[{}|]/g, m => "\\" + m) + "}}"));
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, t, u) => hold("[" + t + "|" + u + "]"));
+    s = s.replace(/[{}[\]]/g, m => "\\" + m);
+    if (inTable) s = s.replace(/\|/g, "\\|");
+    s = s.replace(/\*\*([^*]+)\*\*/g, (_, t) => hold("*" + t + "*"));
+    s = s.replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1_$2_");
+    s = s.replace(/~~([^~]+)~~/g, "-$1-");
+    for (let n = 0; n < 3 && /\u0000\d+\u0000/.test(s); n++) s = s.replace(/\u0000(\d+)\u0000/g, (_, i) => keep[+i] ?? "");
+    return s;
+  }
+
+  function jiraTable(rows) {
+    const cell = c => jiraInline(c, true).replace(/&lt;br\s*\/?&gt;|<br\s*\/?>/gi, "\\\\").trim() || " ";
+    return rows.map((r, n) => n === 0 ? "||" + r.map(cell).join("||") + "||" : "|" + r.map(cell).join("|") + "|").join("\n");
+  }
+
+  window.mdToJira = function (src) {
+    const out = [];
+    let stack = [];
+    for (const b of blocks(src)) {
+      if (b.type === "code") { stack = []; out.push(b.lang ? "{code:" + b.lang + "}" : "{code}", ...b.lines, "{code}"); continue; }
+      if (b.type === "table") { stack = []; out.push(jiraTable(b.rows)); continue; }
+      if (b.type === "quote") { stack = []; out.push("{quote}", window.mdToJira(b.lines.join("\n")), "{quote}"); continue; }
+      const l = b.text;
+      const li = l.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)/);
+      if (li) {
+        const indent = li[1].length;
+        const ch = /\d/.test(li[2]) ? "#" : "*";
+        while (stack.length && stack[stack.length - 1].indent > indent) stack.pop();
+        if (stack.length && stack[stack.length - 1].indent === indent) stack[stack.length - 1].ch = ch;
+        else stack.push({ indent, ch });
+        let t = li[3];
+        const cb = t.match(/^\[([ xX])\]\s+(.*)/);
+        if (cb) t = (cb[1] === " " ? "☐ " : "☑ ") + cb[2];
+        out.push(stack.map(x => x.ch).join("") + " " + jiraInline(t));
+        continue;
+      }
+      stack = [];
+      const h = l.match(/^(#{1,6})\s+(.*)/);
+      if (h) { out.push("h" + h[1].length + ". " + jiraInline(h[2])); continue; }
+      if (/^\s*([-*_])\s*\1\s*\1\s*$/.test(l)) { out.push("----"); continue; }
+      out.push(jiraInline(l));
+    }
+    return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  };
 })();
