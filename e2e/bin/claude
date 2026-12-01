@@ -91,6 +91,9 @@ elif "attached these files" in prompt:
     adddir = args[args.index("--add-dir") + 1] if "--add-dir" in args else ""
     say("I opened %d files: %s. Folder access: %s." % (len(seen), "; ".join(seen), "yes" if all(p.startswith(adddir) for p, _ in paths) and adddir else "NO"))
     cost = 0.08
+elif "case table" in prompt.lower():
+    say("## Login test cases\n\n| ID | Case | Result |\n|---|---|---|\n| TC-01 | **Valid** login | pass |\n| TC-02 | Wrong password | fail |\n\nBug: lockout missing.")
+    cost = 0.05
 elif "plan" in prompt.lower():
     tool("board_propose", {"note": "Login release needs a test plan and a bug check", "cards": [
         {"title": "Write login test plan", "body": "Cover valid login, wrong password, lockout.", "kind": "task", "priority": "high", "agent": "qa"},

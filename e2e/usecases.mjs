@@ -339,7 +339,34 @@ await uc("15 QA + PM: default agent, pin a chat, chat-only layout", async () => 
   return `New starts QA + PM in one click; chat #${sid} pinned; chat-only layout hides Floor and Board and opens the last chat`;
 });
 
-await uc("16 Delete the project", async () => {
+await uc("16 Copy a table for Sheets and Jira, open artifacts from the chat", async () => {
+  await go(`#/p/${ctx.pid}/chat/${ctx.pmChat}`);
+  await waitFor("document.querySelector('#input')", "chat");
+  await ev("window.__clip = []; navigator.clipboard.writeText = t => { window.__clip.push(t); return Promise.resolve(); }");
+  await type("#input", "Show the case table");
+  await enter();
+  await waitFor("[...document.querySelectorAll('.msg.assistant .body')].some(b => b.querySelector('table'))", "table reply", 10000);
+  await waitFor("document.querySelector('.msg.assistant [data-copy-as=tsv]')", "sheets button");
+  await ev("document.querySelector('.msg.assistant [data-copy-as=tsv]').closest('.msg').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))");
+  await shot("16-copy-actions");
+  await ev("const last = [...document.querySelectorAll('.msg.assistant')].pop(); last.querySelector('[data-copy-as=tsv]').click(); last.querySelector('[data-copy-as=jira]').click()");
+  const clip = await ev("window.__clip");
+  check(clip[0] === "ID\tCase\tResult\nTC-01\tValid login\tpass\nTC-02\tWrong password\tfail", "tsv was " + JSON.stringify(clip[0]));
+  check(clip[1].includes("||ID||Case||Result||") && clip[1].includes("|TC-02|Wrong password|fail|") && clip[1].includes("h2. Login test cases"), "jira was " + JSON.stringify(clip[1]));
+  const hash = await ev("location.hash");
+  await ev("document.querySelector('[data-act=artifacts]').click()");
+  await waitFor("document.querySelector('.art-drawer')?.textContent.includes('Login release QA report')", "artifact in drawer");
+  await ev("document.querySelector('.art-drawer [data-art]').click()");
+  await waitFor("document.querySelector('.art-drawer .art-doc')?.textContent.includes('TC-03')", "artifact opened in drawer");
+  check((await ev("location.hash")) === hash, "left the chat");
+  await sleep(500);
+  await shot("16-artifacts-drawer");
+  await ev("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+  await waitFor("!document.querySelector('.art-drawer')", "drawer closed");
+  return "Sheets TSV and Jira markup copied; drawer lists and opens the QA report without leaving the chat";
+});
+
+await uc("17 Delete the project", async () => {
   await go(`#/p/${ctx.pid}/settings`);
   await ev("document.querySelector('#delProj').click()");
   await waitFor("document.querySelector('.modal-card button.danger')", "confirm");
