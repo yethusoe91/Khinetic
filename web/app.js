@@ -59,7 +59,7 @@ function toast(msg, kind = "err", href = "") {
   const t = document.createElement(href ? "a" : "div");
   t.className = "toast " + kind;
   t.setAttribute("role", kind === "err" ? "alert" : "status");
-  t.textContent = msg;
+  t.textContent = msg || "Something went wrong";
   if (href) { t.href = href; t.onclick = () => t.remove(); }
   $("#toasts").appendChild(t);
   setTimeout(() => t.remove(), href ? 8000 : 4000);
