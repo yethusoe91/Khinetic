@@ -536,16 +536,35 @@ body.side-mini #collapseBtn svg { transform: scaleX(-1); }
 .menu button .sug { margin-left: auto; font-size: 11px; color: var(--ci); }
 .empty-drop { display: grid; place-items: center; min-height: 120px; border: 1.5px dashed var(--line-3); border-radius: 14px; color: var(--muted); font-size: 13px; text-align: center; padding: 12px; }
 
-.mem-wrap { display: flex; flex-direction: column; gap: 16px; max-width: 900px; }
-.mem-wrap > .muted { max-width: 720px; }
+.mem-wrap { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 24px; align-items: start; }
+.mem-side { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 14px; }
 .mem-add { display: flex; flex-direction: column; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 18px; }
-.mem-add .row { display: flex; gap: 10px; align-items: center; }
-.mem-add .row input[name=tags] { flex: 1; }
+.mem-add h4 { margin: 0; font-size: 15px; }
+.mem-add p { margin: 0; line-height: 1.45; }
+.mem-add textarea { min-height: 140px; resize: vertical; }
+.mem-add .row { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
 .mem-add .row button { height: 44px; padding: 0 18px; border-radius: 12px; }
+.mem-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mem-stats div { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); }
+.mem-stats b { font-size: 22px; line-height: 1.1; }
+.mem-stats span { font-size: 12px; color: var(--muted); }
+.mem-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.mem-tools { display: flex; gap: 12px; align-items: center; }
+.mem-tools .search-box { flex: 1; }
+.mem-seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--chip); flex: none; }
+.mem-seg button { height: 34px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; color: var(--ink-2); font-size: 13px; font-weight: 600; gap: 6px; }
+.mem-seg button span { font-size: 11.5px; color: var(--muted); font-weight: 500; }
+.mem-seg button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+.mems[data-show="project"] .mem[data-kind="global"], .mems[data-show="global"] .mem[data-kind="project"] { display: none; }
+@media (max-width: 1100px) { .mem-wrap { grid-template-columns: minmax(0, 1fr); } .mem-side { position: static; } }
+@media (max-width: 700px) { .mem-tools { flex-direction: column; align-items: stretch; } }
 .check { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; cursor: pointer; font-weight: 500; }
 .check input { width: 18px; height: 18px; accent-color: var(--accent); }
-.mems { display: flex; flex-direction: column; gap: 10px; }
-.mem { position: relative; display: flex; gap: 14px; align-items: flex-start; padding: 14px 16px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); }
+.mems { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 12px; align-items: start; }
+.mems > .empty { grid-column: 1 / -1; }
+.mem { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 16px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); min-width: 0; }
+.mem-head { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+.mem-head .info { margin-left: auto; }
 .mem .scope { flex: none; margin-top: 2px; padding: 1px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; background: var(--chip); color: var(--muted); }
 .mem .scope.global { background: var(--accent-soft); color: var(--accent-ink); }
 .mem-text { flex: 1; min-width: 0; }

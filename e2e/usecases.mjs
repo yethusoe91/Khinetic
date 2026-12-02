@@ -116,7 +116,23 @@ await uc("6 PM saves a memory", async () => {
   await waitFor("[...document.querySelectorAll('.msg.assistant .body')].some(b => b.textContent.includes('Saved the staging'))", "reply", 10000);
   await go(`#/p/${ctx.pid}/memory`);
   await waitFor("document.querySelector('.mem-wrap')?.textContent.includes('staging.shop.test')", "memory listed");
-  return "memory saved by agent and listed in Memory tab";
+  await type("#memForm [name=content]", "Release notes go out every Friday");
+  await ev("document.querySelector('#memForm [name=global]').click(); document.querySelector('#memForm').requestSubmit()");
+  await waitFor("document.querySelector('.mems')?.textContent.includes('every Friday')", "global memory added");
+  await ev("document.querySelector('.mem-seg [data-scope=global]').click()");
+  const shown = await ev("[...document.querySelectorAll('.mem')].filter(m => m.offsetParent).map(m => m.dataset.kind).join()");
+  check(shown === "global", "global filter shows " + shown);
+  await ev("document.querySelector('.mem-seg [data-scope=all]').click()");
+  await send("Emulation.setDeviceMetricsOverride", { width: 2400, height: 1300, deviceScaleFactor: 1, mobile: false });
+  await sleep(300); await shot("06-memory-wide");
+  const used = await ev("Math.round(document.querySelector('.mem-wrap').getBoundingClientRect().width / document.querySelector('#main').getBoundingClientRect().width * 100)");
+  await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  check(used > 85, "memory page uses only " + used + "% of the width");
+  await ev("document.querySelector('.mem[data-kind=global] [data-del]').click()");
+  await waitFor("document.querySelector('.modal-card button.danger')", "forget confirm");
+  await ev("document.querySelector('.modal-card button.danger').click()");
+  await waitFor("!document.querySelector('.mems').textContent.includes('every Friday')", "global memory forgotten");
+  return `memory saved by agent and listed; global memory added, filtered and forgotten; page uses ${used}% of a wide screen`;
 });
 
 await uc("7 PM writes a QA report artifact", async () => {

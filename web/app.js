@@ -2033,20 +2033,38 @@ async function artifactsView(p, pane, aid) {
 
 async function memoryView(p, pane, q = "") {
   const mems = await api("GET", `/api/projects/${p.id}/memories?q=${encodeURIComponent(q)}`);
+  const scope = sessionStorage.getItem("memScope") || "all";
+  const nProject = mems.filter(m => m.project_id).length, nGlobal = mems.length - nProject;
+  const seg = [["all", "All", mems.length], ["project", "Project", nProject], ["global", "Global", nGlobal]];
   pane.innerHTML = `<div class="mem-wrap">
-    <p class="muted">Agents read these at the start of every chat and save new ones with <code>remember</code>. <b>Global</b> memories are shared by every project.</p>
-    <form class="mem-add" id="memForm">
-      <textarea name="content" rows="2" aria-label="New memory" placeholder="Something every agent should know, e.g. “Staging is https://staging.example.com, test account qa1 / see 1Password”" required></textarea>
-      <div class="row"><input name="tags" aria-label="Tags" placeholder="tags (optional)"><label class="check"><input type="checkbox" name="global"><span>Global</span></label><button class="primary">Remember</button></div>
-    </form>
-    <label class="search-box">${svg(ICON.search, 16)}<span class="sr-only">Search memory</span><input id="memSearch" type="search" placeholder="Search memory" value="${esc(q)}"></label>
-    <div class="mems">${mems.map(m => `<div class="mem">
-        <span class="scope ${m.project_id ? "" : "global"}">${m.project_id ? "project" : "global"}</span>
-        <div class="mem-text">${md(m.content)}${m.tags ? `<div class="tags">${m.tags.split(",").map(t => `<span>${esc(t.trim())}</span>`).join("")}</div>` : ""}</div>
-        <span class="info">#${m.id} · ${ago(m.created_at)}</span>
-        <button type="button" class="icon del" data-del="${m.id}" title="Forget" aria-label="Forget memory #${m.id}">${svg(ICON.x, 14)}</button>
-      </div>`).join("") || (q ? `<div class="empty small"><p>Nothing matches “${esc(q)}”.</p></div>` : `<div class="empty"><div class="empty-icon">${svg(ICON.brain, 26)}</div><h3>No memories yet</h3><p>Add facts every agent should know, like test accounts, staging URLs or how the team writes bugs. Agents save their own too.</p></div>`)}</div>
+    <aside class="mem-side">
+      <form class="mem-add" id="memForm">
+        <h4>Add a memory</h4>
+        <p class="muted small">Agents read these at the start of every chat and save new ones with <code>remember</code>. <b>Global</b> memories are shared by every project.</p>
+        <textarea name="content" rows="6" aria-label="New memory" placeholder="Something every agent should know, e.g. “Staging is https://staging.example.com, test account qa1 / see 1Password”" required></textarea>
+        <input name="tags" aria-label="Tags" placeholder="tags (optional), e.g. staging, accounts">
+        <div class="row"><label class="check"><input type="checkbox" name="global"><span>Global</span></label><button class="primary">Remember</button></div>
+      </form>
+      <div class="mem-stats"><div><b>${nProject}</b><span>Project</span></div><div><b>${nGlobal}</b><span>Global</span></div></div>
+    </aside>
+    <section class="mem-main">
+      <div class="mem-tools">
+        <label class="search-box">${svg(ICON.search, 16)}<span class="sr-only">Search memory</span><input id="memSearch" type="search" placeholder="Search memory" value="${esc(q)}"></label>
+        <div class="mem-seg" role="radiogroup" aria-label="Show">${seg.map(([k, l, n]) => `<button type="button" role="radio" aria-checked="${k === scope}" class="${k === scope ? "on" : ""}" data-scope="${k}">${l}<span>${n}</span></button>`).join("")}</div>
+      </div>
+      <div class="mems" data-show="${scope}">${mems.map(m => `<article class="mem" data-kind="${m.project_id ? "project" : "global"}">
+          <div class="mem-head"><span class="scope ${m.project_id ? "" : "global"}">${m.project_id ? "project" : "global"}</span><span class="info">#${m.id} · ${ago(m.created_at)}</span>
+          <button type="button" class="icon del" data-del="${m.id}" title="Forget" aria-label="Forget memory #${m.id}">${svg(ICON.x, 14)}</button></div>
+          <div class="mem-text">${md(m.content)}</div>
+          ${m.tags ? `<div class="tags">${m.tags.split(",").map(t => `<span>${esc(t.trim())}</span>`).join("")}</div>` : ""}
+        </article>`).join("") || (q ? `<div class="empty small"><p>Nothing matches “${esc(q)}”.</p></div>` : `<div class="empty"><div class="empty-icon">${svg(ICON.brain, 26)}</div><h3>No memories yet</h3><p>Add facts every agent should know, like test accounts, staging URLs or how the team writes bugs. Agents save their own too.</p></div>`)}</div>
+    </section>
   </div>`;
+  $$(".mem-seg [data-scope]", pane).forEach(b => b.onclick = () => {
+    sessionStorage.setItem("memScope", b.dataset.scope);
+    $(".mems", pane).dataset.show = b.dataset.scope;
+    $$(".mem-seg [data-scope]", pane).forEach(x => { const on = x === b; x.classList.toggle("on", on); x.setAttribute("aria-checked", on); });
+  });
   $("#memForm").onsubmit = async e => {
     e.preventDefault();
     const f = new FormData(e.target);
