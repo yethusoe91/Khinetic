@@ -331,6 +331,17 @@ await uc("15 QA + PM: default agent, pin a chat, chat-only layout", async () => 
   const tip = await waitFor("document.querySelector('.sess-tip')?.textContent", "hover card on collapsed chat");
   check(tip.includes("New chat") && tip.includes("QA + PM") && tip.includes("pinned"), "hover card " + tip);
   await sleep(250); await shot("15-collapsed-hover");
+  check(await ev("document.body.classList.contains('side-mini')"), "main sidebar not collapsed on a project page");
+  await ev(`document.querySelector('#pinnedList a.rc[href$="/chat/${sid}"]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
+  const sideTip = await waitFor("document.querySelector('.sess-tip')?.textContent", "hover card in collapsed sidebar");
+  check(sideTip.includes("New chat") && sideTip.includes("pinned"), "sidebar card " + sideTip);
+  await ev(`document.querySelector('#projectList a[href="#/p/${ctx.pid}/chat"]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
+  await waitFor("document.querySelector('.sess-tip')?.textContent.includes('Shop')", "project hover card");
+  await sleep(250); await shot("15-sidebar-hover");
+  await ev("document.querySelector('#side').dispatchEvent(new MouseEvent('mouseleave'))");
+  await go("#/templates");
+  check(!(await ev("document.body.classList.contains('side-mini')")), "sidebar still collapsed off project pages");
+  await go(`#/p/${ctx.pid}/chat/${sid}`);
   await ev("document.querySelector('.sessions').dispatchEvent(new MouseEvent('mouseleave'))");
   check(!(await ev("document.querySelector('.sess-tip')")), "hover card stays after leaving");
   await ev("document.querySelector('#themeBtn').click()");

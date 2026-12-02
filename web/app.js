@@ -217,7 +217,7 @@ function drawRecent() {
 }
 
 function recentRow(s, live, cur) {
-  return `<a href="#/p/${s.project_id}/chat/${s.id}" class="rc ${s.id == cur ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" title="${esc(s.title)} · ${esc(s.pname)}">${initials(s.agent, "xs")}<span class="rc-txt"><span class="rc-t">${esc(s.title)}</span><span class="rc-p">${live.has(s.id) ? `<i class="live-dot"></i>working · ` : ""}${esc(s.pname)}</span></span></a>`;
+  return `<a href="#/p/${s.project_id}/chat/${s.id}" class="rc ${s.id == cur ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" data-agent="${esc(s.agent)}" title="${esc(s.title)} · ${esc(s.pname)}">${initials(s.agent, "xs")}<span class="rc-txt"><span class="rc-t">${esc(s.title)}</span><span class="rc-p">${live.has(s.id) ? `<i class="live-dot"></i>working · ` : ""}${esc(s.pname)}</span></span></a>`;
 }
 
 async function loadProjects() {
@@ -786,7 +786,9 @@ async function projectView(pid, tab, sid) {
   if (tab === "settings") return settingsView(p, pane);
 }
 
-function miniTips(box) {
+let hideTip = null;
+
+function miniTips(box, { row, text, title, sub }) {
   let tip = null, from = null;
   const hide = () => {
     tip?.remove();
@@ -794,30 +796,37 @@ function miniTips(box) {
     if (from) { from.title = from.dataset.tip || ""; from = null; }
   };
   const show = a => {
-    hide();
-    const txt = $(".txt", a);
+    hideTip?.();
+    hideTip = hide;
+    const txt = $(text, a);
     if (!txt || getComputedStyle(txt).display !== "none") return;
     from = a;
     a.dataset.tip = a.title;
     a.title = "";
-    const meta = $(".meta", a)?.textContent || "";
+    const icon = $(".initials, .mini-initial", a)?.cloneNode(true);
     tip = document.createElement("div");
-    tip.className = "sess-tip " + pc(a.dataset.agent);
+    tip.className = "sess-tip" + (a.dataset.agent ? " " + pc(a.dataset.agent) : "");
     tip.setAttribute("role", "tooltip");
-    tip.innerHTML = `${initials(a.dataset.agent, "xs")}<span class="rc-txt"><span class="rc-t">${esc($(".t", a).textContent)}</span><span class="rc-p">${esc(agentName(a.dataset.agent))}${meta ? " · " + esc(meta) : ""}${a.closest(".sess-group")?.getAttribute("aria-label") === "Pinned" ? " · pinned" : ""}</span></span>`;
+    tip.innerHTML = `<span class="rc-txt"><span class="rc-t">${esc($(title, a).textContent)}</span><span class="rc-p">${esc(sub(a))}</span></span>`;
+    if (icon) { icon.classList.remove("lg", "sm"); icon.classList.add("xs"); tip.prepend(icon); }
     document.body.appendChild(tip);
     const r = a.getBoundingClientRect(), h = tip.offsetHeight;
     tip.style.left = r.right + 10 + "px";
     tip.style.top = Math.max(8, Math.min(innerHeight - h - 8, r.top + r.height / 2 - h / 2)) + "px";
   };
-  box.addEventListener("mouseover", e => { const a = e.target.closest(".sess"); if (a && a !== from) show(a); });
+  box.addEventListener("mouseover", e => {
+    const a = e.target.closest(row);
+    if (a && box.contains(a)) { if (a !== from) show(a); } else if (from) hide();
+  });
   box.addEventListener("mouseleave", hide);
-  box.addEventListener("focusin", e => { const a = e.target.closest(".sess"); if (a) show(a); });
+  box.addEventListener("focusin", e => { const a = e.target.closest(row); if (a && box.contains(a)) show(a); });
   box.addEventListener("focusout", hide);
   box.addEventListener("click", hide);
-  $("#sessionList", box)?.addEventListener("scroll", hide, { passive: true });
-  addEventListener("hashchange", hide, { once: true });
+  box.addEventListener("scroll", hide, { capture: true, passive: true });
+  addEventListener("hashchange", hide);
 }
+
+const chatTipSub = a => [agentName(a.dataset.agent), $(".meta, .rc-p", a)?.textContent || "", a.closest(".sess-group")?.getAttribute("aria-label") === "Pinned" || a.closest("#pinnedList") ? "pinned" : ""].filter(Boolean).join(" · ");
 
 function sessMeta(s) {
   if (s.running) return `<span class="meta live">working</span>`;
@@ -953,7 +962,8 @@ function linkCards(root, cards, sel = ".msg .body, .note, .btw-a") {
 
 async function chatView(p, pane, sid) {
   const roles = { lead: "Plans and hands out work", pm: "Stories, notes, updates", qa: "Tests and bug reports", qapm: "Tests, stories and updates", helper: "Anything else" };
-  const mini = localStorage.getItem("chatsMini") !== "0";
+  localStorage.removeItem("chatsMini");
+  const mini = localStorage.getItem("chatList") !== "open";
   const def = p.default_agent && state.meta.personas.some(x => x.key === p.default_agent) ? p.default_agent : "";
   pane.classList.toggle("chats-mini", mini);
   pane.innerHTML = `<aside class="sessions" aria-label="Chats">
@@ -970,7 +980,6 @@ async function chatView(p, pane, sid) {
     <section class="chat" id="chat" aria-label="Conversation"></section>`;
   $$(".newchat [data-agent]", pane).forEach(b => b.onclick = () => { $(".newchat details", pane).open = false; newChat(p.id, b.dataset.agent); });
   const setMini = on => {
-    localStorage.setItem("chatsMini", on ? "1" : "0");
     pane.classList.toggle("chats-mini", on);
     const b = $("#sessCollapse");
     b.setAttribute("aria-label", on ? "Expand chat list" : "Collapse chat list");
@@ -978,8 +987,12 @@ async function chatView(p, pane, sid) {
     b.setAttribute("aria-expanded", String(!on));
   };
   setMini(mini);
-  miniTips($(".sessions", pane));
-  $("#sessCollapse").onclick = () => setMini(!pane.classList.contains("chats-mini"));
+  miniTips($(".sessions", pane), { row: ".sess", text: ".txt", title: ".t", sub: chatTipSub });
+  $("#sessCollapse").onclick = () => {
+    const on = !pane.classList.contains("chats-mini");
+    localStorage.setItem("chatList", on ? "mini" : "open");
+    setMini(on);
+  };
   const sessions = await api("GET", `/api/projects/${p.id}/sessions`);
   const live = new Set((state.floor.find(r => r.id === p.id)?.agents || []).filter(a => a.state === "working").map(a => a.session_id));
   sessions.forEach(s => { s.running = live.has(s.id); });
@@ -2506,14 +2519,25 @@ function listen() {
   $("#sideScrim").onclick = () => setSide(false);
   const setCollapsed = on => {
     document.body.classList.toggle("side-mini", on);
-    localStorage.setItem("sideMini", on ? "1" : "");
     const btn = $("#collapseBtn");
     btn.setAttribute("aria-label", on ? "Expand sidebar" : "Collapse sidebar");
     btn.title = on ? "Expand sidebar" : "Collapse sidebar";
     btn.setAttribute("aria-expanded", String(!on));
   };
-  setCollapsed(localStorage.getItem("sideMini") === "1");
-  $("#collapseBtn").onclick = () => setCollapsed(!document.body.classList.contains("side-mini"));
+  localStorage.removeItem("sideMini");
+  const autoCollapse = () => {
+    const pref = localStorage.getItem("sidePref");
+    setCollapsed(pref ? pref === "mini" : /^#\/p\//.test(location.hash));
+  };
+  autoCollapse();
+  addEventListener("hashchange", autoCollapse);
+  $("#collapseBtn").onclick = () => {
+    const on = !document.body.classList.contains("side-mini");
+    localStorage.setItem("sidePref", on ? "mini" : "open");
+    setCollapsed(on);
+  };
+  miniTips($("#side"), { row: "#pinnedList a.rc, #recentList a.rc", text: ".rc-txt", title: ".rc-t", sub: chatTipSub });
+  miniTips($("#side"), { row: "#projectList a", text: ".name", title: ".name", sub: a => (a.dataset.tip || a.title).split(" · ").slice(1).join(" · ") || "Project" });
   $(".skip").onclick = e => { e.preventDefault(); $("#main").focus(); };
   setupNotifyButton();
   applyLayout();
