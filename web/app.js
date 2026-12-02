@@ -786,6 +786,39 @@ async function projectView(pid, tab, sid) {
   if (tab === "settings") return settingsView(p, pane);
 }
 
+function miniTips(box) {
+  let tip = null, from = null;
+  const hide = () => {
+    tip?.remove();
+    tip = null;
+    if (from) { from.title = from.dataset.tip || ""; from = null; }
+  };
+  const show = a => {
+    hide();
+    const txt = $(".txt", a);
+    if (!txt || getComputedStyle(txt).display !== "none") return;
+    from = a;
+    a.dataset.tip = a.title;
+    a.title = "";
+    const meta = $(".meta", a)?.textContent || "";
+    tip = document.createElement("div");
+    tip.className = "sess-tip " + pc(a.dataset.agent);
+    tip.setAttribute("role", "tooltip");
+    tip.innerHTML = `${initials(a.dataset.agent, "xs")}<span class="rc-txt"><span class="rc-t">${esc($(".t", a).textContent)}</span><span class="rc-p">${esc(agentName(a.dataset.agent))}${meta ? " · " + esc(meta) : ""}${a.closest(".sess-group")?.getAttribute("aria-label") === "Pinned" ? " · pinned" : ""}</span></span>`;
+    document.body.appendChild(tip);
+    const r = a.getBoundingClientRect(), h = tip.offsetHeight;
+    tip.style.left = r.right + 10 + "px";
+    tip.style.top = Math.max(8, Math.min(innerHeight - h - 8, r.top + r.height / 2 - h / 2)) + "px";
+  };
+  box.addEventListener("mouseover", e => { const a = e.target.closest(".sess"); if (a && a !== from) show(a); });
+  box.addEventListener("mouseleave", hide);
+  box.addEventListener("focusin", e => { const a = e.target.closest(".sess"); if (a) show(a); });
+  box.addEventListener("focusout", hide);
+  box.addEventListener("click", hide);
+  $("#sessionList", box)?.addEventListener("scroll", hide, { passive: true });
+  addEventListener("hashchange", hide, { once: true });
+}
+
 function sessMeta(s) {
   if (s.running) return `<span class="meta live">working</span>`;
   return `<span class="meta">${s.card_id ? "task · " : ""}${ago(s.updated_at)}</span>`;
@@ -920,7 +953,7 @@ function linkCards(root, cards, sel = ".msg .body, .note, .btw-a") {
 
 async function chatView(p, pane, sid) {
   const roles = { lead: "Plans and hands out work", pm: "Stories, notes, updates", qa: "Tests and bug reports", qapm: "Tests, stories and updates", helper: "Anything else" };
-  const mini = localStorage.getItem("chatsMini") === "1";
+  const mini = localStorage.getItem("chatsMini") !== "0";
   const def = p.default_agent && state.meta.personas.some(x => x.key === p.default_agent) ? p.default_agent : "";
   pane.classList.toggle("chats-mini", mini);
   pane.innerHTML = `<aside class="sessions" aria-label="Chats">
@@ -945,13 +978,14 @@ async function chatView(p, pane, sid) {
     b.setAttribute("aria-expanded", String(!on));
   };
   setMini(mini);
+  miniTips($(".sessions", pane));
   $("#sessCollapse").onclick = () => setMini(!pane.classList.contains("chats-mini"));
   const sessions = await api("GET", `/api/projects/${p.id}/sessions`);
   const live = new Set((state.floor.find(r => r.id === p.id)?.agents || []).filter(a => a.state === "working").map(a => a.session_id));
   sessions.forEach(s => { s.running = live.has(s.id); });
   const list = $("#sessionList");
   sessions.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  const row = s => `<a href="#/p/${p.id}/chat/${s.id}" class="sess ${s.id === sid ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" data-sid="${s.id}" data-title="${esc(s.title.toLowerCase())}" title="${esc(s.title)}">
+  const row = s => `<a href="#/p/${p.id}/chat/${s.id}" class="sess ${s.id === sid ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" data-sid="${s.id}" data-agent="${esc(s.agent)}" data-title="${esc(s.title.toLowerCase())}" title="${esc(s.title)}">
       ${initials(s.agent)}<span class="txt"><span class="t">${esc(s.title)}</span>${sessMeta(s)}<span class="snip" hidden></span></span>
       <button type="button" class="icon pin" data-pin="${s.id}" data-on="${s.pinned ? 1 : ""}" title="${s.pinned ? "Unpin chat" : "Pin chat"}" aria-label="${s.pinned ? "Unpin" : "Pin"} chat ${esc(s.title)}">${svg(ICON.pin, 14)}</button>
       <button type="button" class="icon del" data-del="${s.id}" title="Delete chat" aria-label="Delete chat ${esc(s.title)}">${svg(ICON.x, 14)}</button></a>`;

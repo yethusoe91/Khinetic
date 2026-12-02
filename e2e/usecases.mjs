@@ -326,6 +326,13 @@ await uc("15 QA + PM: default agent, pin a chat, chat-only layout", async () => 
   check((await api(`/api/projects/${ctx.pid}/sessions`)).find(s => s.id === sid)?.pinned, "pin not saved");
   await waitFor(`document.querySelector('#pinnedList a[href$="/chat/${sid}"]') && !document.querySelector('#recentList a[href$="/chat/${sid}"]')`, "pinned chat in main sidebar");
   await shot("15-pinned-qapm");
+  check(await ev("document.querySelector('.pane-chat').classList.contains('chats-mini')"), "chat list not collapsed by default");
+  await ev(`document.querySelector('.sess[data-sid="${sid}"]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
+  const tip = await waitFor("document.querySelector('.sess-tip')?.textContent", "hover card on collapsed chat");
+  check(tip.includes("New chat") && tip.includes("QA + PM") && tip.includes("pinned"), "hover card " + tip);
+  await sleep(250); await shot("15-collapsed-hover");
+  await ev("document.querySelector('.sessions').dispatchEvent(new MouseEvent('mouseleave'))");
+  check(!(await ev("document.querySelector('.sess-tip')")), "hover card stays after leaving");
   await ev("document.querySelector('#themeBtn').click()");
   await waitFor("document.querySelector('#themeMenu [data-layout=simple]')", "layout switch");
   await ev("document.querySelector('#themeMenu [data-layout=simple]').click(); document.querySelector('#themeBtn').click()");

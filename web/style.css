@@ -1056,3 +1056,8 @@ a.toast:hover { filter: brightness(1.08); }
 
 body.simple #side [data-nav="floor"], body.simple #side [data-nav="summary"], body.simple #side [data-nav="metrics"], body.simple #side [data-nav="skills"],
 body.simple .tabs a[href$="/board"], body.simple .tabs a[href$="/skills"] { display: none; }
+.sess-tip { position: fixed; z-index: 60; display: flex; align-items: center; gap: 9px; max-width: 300px; padding: 8px 12px 8px 9px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); pointer-events: none; animation: tip-in .12s ease-out; }
+.sess-tip .rc-t { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-weight: 600; }
+.sess-tip::before { content: ""; position: absolute; left: -5px; top: 50%; width: 8px; height: 8px; background: var(--panel); border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); transform: translateY(-50%) rotate(45deg); }
+@keyframes tip-in { from { opacity: 0; transform: translateX(-4px); } }
+@media (prefers-reduced-motion: reduce) { .sess-tip { animation: none; } }
