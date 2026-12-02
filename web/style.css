@@ -216,15 +216,15 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 #projectList .dot.live { background: var(--ok); }
 #projectList .name { overflow: hidden; text-overflow: ellipsis; }
 #projectList .live-n { margin-left: auto; font-size: 12px; color: var(--muted); font-weight: 500; }
-#recentList a.rc { gap: 9px; padding: 6px 10px; }
-#recentList a.rc.on { background: var(--accent-soft); }
+#recentList a.rc, #pinnedList a.rc { gap: 9px; padding: 6px 10px; }
+#recentList a.rc.on, #pinnedList a.rc.on { background: var(--accent-soft); }
 .initials.xs { flex: 0 0 22px; width: 22px; height: 22px; font-size: 8.5px; }
 .rc-txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
 .rc-t { font-size: 13px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-p { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-p .live-dot { width: 6px; height: 6px; color: var(--ok); flex: none; }
-body.side-mini #recentList, body.side-mini #recentHead { display: none; }
-#recentHead[hidden], #recentList[hidden] { display: none; }
+body.side-mini #recentList, body.side-mini #recentHead, body.side-mini #pinnedList, body.side-mini #pinnedHead { display: none; }
+#recentHead[hidden], #recentList[hidden], #pinnedHead[hidden], #pinnedList[hidden] { display: none; }
 .side-head {
   display: flex; justify-content: space-between; align-items: center; padding: 20px 10px 6px;
   color: var(--muted); font-size: 11.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;

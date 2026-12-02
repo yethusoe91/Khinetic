@@ -199,17 +199,25 @@ function markUnseenChats() {
 
 async function loadRecent() {
   const lists = await Promise.all(state.projects.map(p => api("GET", `/api/projects/${p.id}/sessions`).then(l => l.map(s => ({ ...s, pname: p.name }))).catch(() => [])));
-  state.recent = lists.flat().sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 6);
+  const all = lists.flat().sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  state.pinned = all.filter(s => s.pinned);
+  state.recent = all.filter(s => !s.pinned).slice(0, 6);
   drawRecent();
 }
 
 function drawRecent() {
-  const box = $("#recentList");
-  const list = state.recent || [];
-  $("#recentHead").hidden = box.hidden = !list.length;
   const live = new Set(state.floor.flatMap(r => r.agents.filter(a => a.state === "working").map(a => a.session_id)));
   const cur = location.hash.match(/^#\/p\/\d+\/chat\/(\d+)/)?.[1];
-  box.innerHTML = list.map(s => `<a href="#/p/${s.project_id}/chat/${s.id}" class="rc ${s.id == cur ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" title="${esc(s.title)} · ${esc(s.pname)}">${initials(s.agent, "xs")}<span class="rc-txt"><span class="rc-t">${esc(s.title)}</span><span class="rc-p">${live.has(s.id) ? `<i class="live-dot"></i>working · ` : ""}${esc(s.pname)}</span></span></a>`).join("");
+  const draw = (box, head, list) => {
+    $(head).hidden = box.hidden = !list.length;
+    box.innerHTML = list.map(s => recentRow(s, live, cur)).join("");
+  };
+  draw($("#pinnedList"), "#pinnedHead", state.pinned || []);
+  draw($("#recentList"), "#recentHead", state.recent || []);
+}
+
+function recentRow(s, live, cur) {
+  return `<a href="#/p/${s.project_id}/chat/${s.id}" class="rc ${s.id == cur ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" title="${esc(s.title)} · ${esc(s.pname)}">${initials(s.agent, "xs")}<span class="rc-txt"><span class="rc-t">${esc(s.title)}</span><span class="rc-p">${live.has(s.id) ? `<i class="live-dot"></i>working · ` : ""}${esc(s.pname)}</span></span></a>`;
 }
 
 async function loadProjects() {

@@ -324,6 +324,7 @@ await uc("15 QA + PM: default agent, pin a chat, chat-only layout", async () => 
   await ev("document.querySelector('.chat-more [data-act=pin]').click()");
   await waitFor(`document.querySelector('.sess-group[aria-label=Pinned] .sess[data-sid="${sid}"]')`, "pinned group");
   check((await api(`/api/projects/${ctx.pid}/sessions`)).find(s => s.id === sid)?.pinned, "pin not saved");
+  await waitFor(`document.querySelector('#pinnedList a[href$="/chat/${sid}"]') && !document.querySelector('#recentList a[href$="/chat/${sid}"]')`, "pinned chat in main sidebar");
   await shot("15-pinned-qapm");
   await ev("document.querySelector('#themeBtn').click()");
   await waitFor("document.querySelector('#themeMenu [data-layout=simple]')", "layout switch");
@@ -336,7 +337,7 @@ await uc("15 QA + PM: default agent, pin a chat, chat-only layout", async () => 
   } finally {
     await ev("localStorage.setItem('layout', 'full'); applyLayout()");
   }
-  return `New starts QA + PM in one click; chat #${sid} pinned; chat-only layout hides Floor and Board and opens the last chat`;
+  return `New starts QA + PM in one click; chat #${sid} pinned in chat list and main sidebar; chat-only layout hides Floor and Board and opens the last chat`;
 });
 
 await uc("16 Delete the project", async () => {
