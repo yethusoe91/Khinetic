@@ -417,8 +417,19 @@ body.side-mini #collapseBtn svg { transform: scaleX(-1); }
 .msg.user { align-self: flex-end; max-width: 70%; }
 .msg.user .body { padding: 10px 14px; border-radius: 16px 16px 4px 16px; background: var(--accent); color: var(--on-accent); overflow-wrap: anywhere; }
 .msg.assistant .body { overflow-wrap: anywhere; }
-.msg.assistant .copy { position: absolute; right: -40px; top: 0; opacity: 0; color: var(--muted); }
-.msg.assistant:hover .copy, .msg.assistant .copy:focus-visible { opacity: 1; }
+.msg.assistant .msg-actions { display: flex; align-items: center; gap: 6px; margin-top: 4px; opacity: 0; color: var(--muted); }
+.msg.assistant:hover .msg-actions, .msg.assistant .msg-actions:focus-within { opacity: 1; }
+.msg.assistant .copy-as { height: 28px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
+.chat { position: relative; }
+.art-drawer { position: absolute; top: 0; right: 0; bottom: 0; width: 380px; max-width: 100%; z-index: 20; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); box-shadow: var(--shadow-3); }
+.art-drawer-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--line-2); }
+.art-drawer-head b { flex: 1; }
+.art-drawer-head .icon { margin-left: auto; }
+.art-drawer-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; padding: 8px; gap: 4px; }
+.art-row { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; height: auto; padding: 10px 12px; text-align: left; }
+.art-row span { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.art-drawer-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.art-drawer-view .art-scroll { padding: 16px; }
 .tools { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; background: var(--chip); color: var(--ink-2); font-size: 12px; max-width: 100%; }
 .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

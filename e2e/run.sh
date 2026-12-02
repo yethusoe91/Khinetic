@@ -20,7 +20,8 @@ cleanup() {
   [ -n "$CHROME_PID" ] && kill "$CHROME_PID" 2>/dev/null || true
   [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null || true
   wait 2>/dev/null || true
-  rm -rf "$WORK/data" "$WORK/chrome"
+  sleep 1
+  rm -rf "$WORK/data" "$WORK/chrome" 2>/dev/null || { sleep 2; rm -rf "$WORK/data" "$WORK/chrome" 2>/dev/null || true; }
 }
 trap cleanup EXIT INT TERM
 

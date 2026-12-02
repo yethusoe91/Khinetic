@@ -1066,7 +1066,7 @@ async function renderChat(p, session) {
   try { localStorage.setItem("lastChat", `#/p/${p.id}/chat/${session.id}`); } catch {}
   chat.innerHTML = `<div class="chat-head">${initials(session.agent, "lg")}
       <div class="who"><b class="title">${esc(session.title)}</b><span class="sub">${esc(per.name)} agent${p.chrome ? " · Chrome on" : ""}<span id="chatCost"></span></span></div>
-      <div class="right">${session.card_id ? `<button type="button" class="card-chip" data-act="card" title="Open card #${session.card_id}">#${session.card_id}<span id="cardTitle"></span></button>` : ""}<span id="pageSlot"></span><span class="pill live" id="livePill" hidden><span class="live-dot"></span>Working</span>
+      <div class="right">${session.card_id ? `<button type="button" class="card-chip" data-act="card" title="Open card #${session.card_id}">#${session.card_id}<span id="cardTitle"></span></button>` : ""}<span id="pageSlot"></span><button type="button" data-act="artifacts" title="Artifacts" aria-label="Artifacts">${svg(ICON.doc, 15)}Artifacts</button><span class="pill live" id="livePill" hidden><span class="live-dot"></span>Working</span>
         <div class="split dd chat-more"><details><summary title="Chat options" aria-label="Chat options">${svg(ICON.dots, 18)}</summary>
           <div class="menu" role="menu">
             <button type="button" role="menuitem" data-act="rename">${svg(ICON.edit, 15)}Rename</button>
@@ -1104,6 +1104,8 @@ async function renderChat(p, session) {
     if (a === "rename") {
       const t = await askText({ title: "Rename chat", label: "Title", value: $(".chat-head .title", chat).textContent });
       if (t && (await attempt(() => api("PATCH", `/api/sessions/${session.id}`, { title: t })))) route();
+    } else if (a === "artifacts") {
+      artDrawer(p, chat);
     } else if (a === "pin") {
       if (await setPinned(session.id, !session.pinned)) route();
     } else if (a === "copy") {
@@ -1566,7 +1568,8 @@ function msgHTML(m) {
   if (m.role === "error") return `<div class="msg error" role="alert">${esc(m.content)}${timeHTML(m)}</div>`;
   if (m.role === "system") return `<div class="msg system">${esc(m.content)}</div>`;
   if (m.role === "user") return `<div class="msg user">${m.content ? `<div class="body">${esc(m.content).replace(/\n/g, "<br>")}</div>` : ""}${attachmentsHTML(m.attachments)}${timeHTML(m)}</div>`;
-  return `<div class="msg assistant"><div class="body">${md(m.content)}</div><button type="button" class="icon copy" title="Copy" aria-label="Copy message" data-copy="${esc(m.content)}">${svg(ICON.copy, 15)}</button>${timeHTML(m)}</div>`;
+  const hasTable = window.mdTables(m.content).length > 0;
+  return `<div class="msg assistant"><div class="body">${md(m.content)}</div><div class="msg-actions"><button type="button" class="icon copy" title="Copy" aria-label="Copy message" data-copy="${esc(m.content)}">${svg(ICON.copy, 15)}</button>${hasTable ? `<button type="button" class="copy-as" data-copy-as="tsv" data-src="${esc(m.content)}">Copy for Sheets</button>` : ""}<button type="button" class="copy-as" data-copy-as="jira" data-src="${esc(m.content)}">Copy for Jira</button></div>${timeHTML(m)}</div>`;
 }
 
 async function stream(url, body, on) {
@@ -1992,6 +1995,47 @@ function kb(n) {
   return n < 1024 ? n + " B" : (n / 1024).toFixed(n < 10240 ? 1 : 0) + " KB";
 }
 
+function artViewHTML(x) {
+  const raw = `/api/artifacts/${x.id}/raw`;
+  return `<div class="art-head">
+      <div class="who"><b class="title">${esc(x.title)}</b><span class="sub"><i class="tag kind-${x.kind}">${x.kind}</i> updated ${ago(x.updated_at)} · ${kb(x.size)}</span></div>
+      <div class="right">
+        ${x.kind === "markdown" ? `<button type="button" id="artCopy">${svg(ICON.copy, 15)}Copy</button>` : `<a class="btn" href="${raw}" target="_blank" rel="noopener">${svg(ICON.open, 15)}Open</a>`}
+        <a class="btn" href="${raw}?download" download>${svg(ICON.download, 15)}Download</a>
+        <button type="button" id="artRename">Rename</button>
+        <button type="button" class="icon danger" id="artDel" title="Delete artifact" aria-label="Delete artifact">${svg(ICON.x, 15)}</button>
+      </div></div>
+    ${x.kind === "markdown" ? `<div class="art-scroll"><article class="art-doc body">${md(x.content)}</article><nav class="art-toc" aria-label="On this page" hidden></nav></div>` : `<iframe class="art-frame" title="${esc(x.title)}" sandbox="allow-scripts allow-popups allow-modals allow-forms allow-downloads" referrerpolicy="no-referrer" src="${raw}"></iframe>`}`;
+}
+
+async function artDrawer(p, chat) {
+  $(".art-drawer", chat)?.remove();
+  const d = document.createElement("aside");
+  d.className = "art-drawer";
+  d.setAttribute("aria-label", "Artifacts");
+  chat.appendChild(d);
+  const close = () => { d.remove(); };
+  const showList = async () => {
+    let list;
+    try { list = await api("GET", `/api/projects/${p.id}/artifacts`); } catch (err) { d.innerHTML = `<div class="art-drawer-head"><b>Artifacts</b><button type="button" class="icon" data-drawer="close" aria-label="Close artifacts">${svg(ICON.x, 15)}</button></div><div class="empty small"><p>${esc(err.message)}</p></div>`; $("[data-drawer=close]", d).onclick = close; return; }
+    d.innerHTML = `<div class="art-drawer-head"><b>Artifacts</b><button type="button" class="icon" data-drawer="close" aria-label="Close artifacts">${svg(ICON.x, 15)}</button></div>
+      <div class="art-drawer-list">${list.map(x => `<button type="button" class="art-row" data-art="${x.id}"><b>${esc(x.title)}</b><span><i class="tag kind-${x.kind}">${x.kind}</i> ${ago(x.updated_at)} · ${kb(x.size)}</span></button>`).join("") || `<div class="empty small"><p>Nothing saved yet.</p></div>`}</div>`;
+    $("[data-drawer=close]", d).onclick = close;
+    $$("[data-art]", d).forEach(b => b.onclick = () => showOne(+b.dataset.art));
+  };
+  const showOne = async id => {
+    let x;
+    try { x = await api("GET", `/api/artifacts/${id}`); } catch (err) { toast(err.message, "err"); return; }
+    d.innerHTML = `<div class="art-drawer-head"><button type="button" data-drawer="back">← Back</button><a class="btn" href="#/p/${p.id}/artifacts/${x.id}">Open full page</a><button type="button" class="icon" data-drawer="close" aria-label="Close artifacts">${svg(ICON.x, 15)}</button></div>
+      <div class="art-drawer-view">${x.kind === "markdown" ? `<div class="art-head"><div class="who"><b class="title">${esc(x.title)}</b></div><div class="right"><button type="button" id="drawerCopy">${svg(ICON.copy, 15)}Copy</button></div></div><div class="art-scroll"><article class="art-doc body">${md(x.content)}</article></div>` : `<div class="art-head"><div class="who"><b class="title">${esc(x.title)}</b></div></div><iframe class="art-frame" title="${esc(x.title)}" sandbox="allow-scripts allow-popups allow-modals allow-forms allow-downloads" referrerpolicy="no-referrer" src="/api/artifacts/${x.id}/raw"></iframe>`}</div>`;
+    $("[data-drawer=close]", d).onclick = close;
+    $("[data-drawer=back]", d).onclick = showList;
+    const copy = $("#drawerCopy", d);
+    if (copy) copy.onclick = () => navigator.clipboard.writeText(x.content).then(() => toast("Copied", "ok"), () => toast("Copy failed"));
+  };
+  await showList();
+}
+
 async function artifactsView(p, pane, aid) {
   const list = await api("GET", `/api/projects/${p.id}/artifacts`);
   state.artSig = JSON.stringify(list.map(x => [x.id, x.title, x.updated_at]));
@@ -2005,17 +2049,8 @@ async function artifactsView(p, pane, aid) {
   let x;
   try { x = await api("GET", `/api/artifacts/${aid}`); } catch (err) { location.replace(`#/p/${p.id}/artifacts`); return; }
   if (x.project_id !== p.id) { location.replace(`#/p/${p.id}/artifacts`); return; }
-  const raw = `/api/artifacts/${x.id}/raw`;
   const view = $("#artView");
-  view.innerHTML = `<div class="art-head">
-      <div class="who"><b class="title">${esc(x.title)}</b><span class="sub"><i class="tag kind-${x.kind}">${x.kind}</i> updated ${ago(x.updated_at)} · ${kb(x.size)}</span></div>
-      <div class="right">
-        ${x.kind === "markdown" ? `<button type="button" id="artCopy">${svg(ICON.copy, 15)}Copy</button>` : `<a class="btn" href="${raw}" target="_blank" rel="noopener">${svg(ICON.open, 15)}Open</a>`}
-        <a class="btn" href="${raw}?download" download>${svg(ICON.download, 15)}Download</a>
-        <button type="button" id="artRename">Rename</button>
-        <button type="button" class="icon danger" id="artDel" title="Delete artifact" aria-label="Delete artifact">${svg(ICON.x, 15)}</button>
-      </div></div>
-    ${x.kind === "markdown" ? `<div class="art-scroll"><article class="art-doc body">${md(x.content)}</article><nav class="art-toc" aria-label="On this page" hidden></nav></div>` : `<iframe class="art-frame" title="${esc(x.title)}" sandbox="allow-scripts allow-popups allow-modals allow-forms allow-downloads" referrerpolicy="no-referrer" src="${raw}"></iframe>`}`;
+  view.innerHTML = artViewHTML(x);
   if (x.kind === "markdown") dressDoc($(".art-scroll", view));
   const copy = $("#artCopy");
   if (copy) copy.onclick = () => navigator.clipboard.writeText(x.content).then(() => toast("Copied", "ok"), () => toast("Copy failed"));
@@ -2588,9 +2623,18 @@ function listen() {
     if (!$("#modal").hidden) { closeModal(); return; }
     const menu = $(".split details[open]");
     if (menu) { menu.open = false; $("summary", menu).focus(); return; }
+    const drawer = $(".art-drawer");
+    if (drawer) { drawer.remove(); return; }
     if (document.body.classList.contains("side-open")) { setSide(false); $("#menuBtn").focus(); }
   });
   document.addEventListener("click", e => {
+    const as = e.target.closest("[data-copy-as]");
+    if (as) {
+      const jira = as.dataset.copyAs === "jira";
+      const text = jira ? window.mdToJira(as.dataset.src) : window.mdToTSV(as.dataset.src);
+      navigator.clipboard.writeText(text).then(() => toast(jira ? "Copied for Jira" : "Copied for Sheets", "ok"), () => toast("Copy failed"));
+      return;
+    }
     const copy = e.target.closest("[data-copy]");
     if (copy) {
       navigator.clipboard.writeText(copy.dataset.copy).then(() => toast("Copied", "ok"), () => toast("Copy failed"));

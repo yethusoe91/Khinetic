@@ -6,7 +6,12 @@ A small, local workspace for PM and QA work, with Claude agents.
 - **Summary**: one day at a glance: what agents worked on, what failed, cards finished and created, and cards waiting for your review. Step back through earlier days.
 - **Metrics**: the last 7, 30 or 90 days for all projects or one: runs, success rate, cards done, cycle time, spend per week and tokens, with daily charts and a breakdown by agent and by project.
 - **Projects**, each with:
-  - **Chat**: a list of chat sessions with four agents: Lead, PM, QA and Helper, grouped by day and searchable by message text. Chats resume where they left off. Type `#` to link a card: the agent gets that card's details, and `#12` in any message opens the card. Retry a failed turn, or press ↑ to edit and resend your last message.
+  - **Chat**: a list of chat sessions with five agents: Lead, PM, QA, QA + PM and Helper, grouped by day and searchable by message text. Chats resume where they left off. Type `#` to link a card: the agent gets that card's details, and `#12` in any message opens the card. Retry a failed turn, or press ↑ to edit and resend your last message.
+  - **QA + PM agent**: for people who do both jobs. It writes test cases, bug reports, user stories and status updates, and answers in tables and lists that paste cleanly into Sheets and Jira. Set **New chats start with** in the project settings to this agent (or any other) and **New** in the chat list starts that chat in one click; leave it on "Pick an agent each time" to choose.
+  - **Pinned chats**: pin a chat from its `...` menu to keep it in a **Pinned** group at the top of the chat list.
+  - **Chat-only layout**: in the palette menu choose **Layout: Chat only** to hide Floor, Summary, Metrics, Skills and the Board tab. Home opens your last chat. Choose **Layout: Everything** to get them back.
+  - **Copy for Sheets / Copy for Jira**: under every agent reply, **Copy for Jira** converts the whole reply to Jira wiki markup (headings, bold, lists, code, links, tables). When the reply has a markdown table, **Copy for Sheets** copies it as tab-separated text that pastes as cells in Google Sheets or Excel; several tables are separated by a blank row.
+  - **Artifacts drawer**: the chat header has an Artifacts button that opens a side panel with the project's artifacts. Click one to read it without leaving the chat; use **Open full page** for the full view.
   - **Board**: To do, Doing, QA and Done columns. Drag cards between columns, or press Enter on a focused card to open it. Each card has a Run button that starts an agent on it in the background (up to 6 at once). A card can wait for other cards: pick the agent to start it, and it starts by itself once they are all Done. The Lead can plan a whole chain in one proposal. Opening a card shows its details and an activity timeline: who created, moved or edited it, every agent run with its cost, approvals and send-back notes. Agents see the same history through MCP.
   - **Memory**: facts agents read at the start of every chat, and again when one is added mid-chat. Mark one Global to share it with every project.
   - **Settings**: folder (Browse opens the macOS folder window), model, permission mode, an optional Claude in Chrome switch, and "Use my Claude Code setup". New projects run lean: only Khinetic's tools, your project's skills and Claude in Chrome, without your own MCP servers, plugins, hooks or user settings. That saves about a third of the input tokens per turn and keeps your other tools out of the project. Turn the switch on to load your full setup; projects made before this switch existed keep it on.
@@ -83,13 +88,13 @@ End-to-end use cases (needs Google Chrome and `node`):
 ./e2e/run.sh
 ```
 
-It builds Khinetic, starts it on a free port with a throwaway data folder, and drives the UI in headless Chrome through 15 PM/QA use cases: plan with the Lead, run a card, review and send back, memory, artifacts, attachments, search, usage with Summary and Metrics, asking and steering a working agent, stop, chained cards, templates, delete. `e2e/bin/claude` stands in for Claude Code: it calls Khinetic's MCP tools the way an agent would, so no tokens are spent and your own data is never touched. Screenshots are saved and their folder is printed at the end; set `E2E_OUT` to keep them somewhere else.
+It builds Khinetic, starts it on a free port with a throwaway data folder, and drives the UI in headless Chrome through 17 PM/QA use cases: plan with the Lead, run a card, review and send back, memory, artifacts, attachments, search, usage with Summary and Metrics, asking and steering a working agent, stop, chained cards, templates, delete. `e2e/bin/claude` stands in for Claude Code: it calls Khinetic's MCP tools the way an agent would, so no tokens are spent and your own data is never touched. Screenshots are saved and their folder is printed at the end; set `E2E_OUT` to keep them somewhere else.
 
 ## How agents work
 
 Each message runs `claude -p` in the project's folder (or in a private workspace under `<data>/workspaces`), with:
 
-- a persona prompt (Lead / PM / QA / Helper) and the project's memories,
+- a persona prompt (Lead / PM / QA / QA + PM / Helper) and the project's memories,
 - a `khinetic` MCP server at `/mcp/<project>` with the tools `board_list`, `board_add`, `board_update`, `board_move`, `remember`, `recall`, `forget`, `task_run` and `task_status`,
 - `--resume`, so each chat session continues the same Claude conversation,
 - the project's permission mode (default `acceptEdits`).
