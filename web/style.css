@@ -1073,7 +1073,7 @@ html:not([data-theme="rose"]) button.primary { box-shadow: 0 8px 24px -10px var(
 .menu-foot button { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12px; font-weight: 600; }
 .theme-menu .mode-seg button { justify-content: center; text-align: center; padding: 0; }
 
-a.toast { display: block; color: inherit; text-decoration: none; cursor: pointer; }
+a.toast { display: block; color: var(--tip-ink); text-decoration: none; cursor: pointer; }
 a.toast:hover { filter: brightness(1.08); }
 .sess.unseen .t, .rc.unseen .rc-t { font-weight: 700; color: var(--ink); }
 .sess.unseen .t::after, .rc.unseen .rc-t::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
