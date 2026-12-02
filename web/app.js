@@ -199,17 +199,25 @@ function markUnseenChats() {
 
 async function loadRecent() {
   const lists = await Promise.all(state.projects.map(p => api("GET", `/api/projects/${p.id}/sessions`).then(l => l.map(s => ({ ...s, pname: p.name }))).catch(() => [])));
-  state.recent = lists.flat().sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 6);
+  const all = lists.flat().sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  state.pinned = all.filter(s => s.pinned);
+  state.recent = all.filter(s => !s.pinned).slice(0, 6);
   drawRecent();
 }
 
 function drawRecent() {
-  const box = $("#recentList");
-  const list = state.recent || [];
-  $("#recentHead").hidden = box.hidden = !list.length;
   const live = new Set(state.floor.flatMap(r => r.agents.filter(a => a.state === "working").map(a => a.session_id)));
   const cur = location.hash.match(/^#\/p\/\d+\/chat\/(\d+)/)?.[1];
-  box.innerHTML = list.map(s => `<a href="#/p/${s.project_id}/chat/${s.id}" class="rc ${s.id == cur ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" title="${esc(s.title)} · ${esc(s.pname)}">${initials(s.agent, "xs")}<span class="rc-txt"><span class="rc-t">${esc(s.title)}</span><span class="rc-p">${live.has(s.id) ? `<i class="live-dot"></i>working · ` : ""}${esc(s.pname)}</span></span></a>`).join("");
+  const draw = (box, head, list) => {
+    $(head).hidden = box.hidden = !list.length;
+    box.innerHTML = list.map(s => recentRow(s, live, cur)).join("");
+  };
+  draw($("#pinnedList"), "#pinnedHead", state.pinned || []);
+  draw($("#recentList"), "#recentHead", state.recent || []);
+}
+
+function recentRow(s, live, cur) {
+  return `<a href="#/p/${s.project_id}/chat/${s.id}" class="rc ${s.id == cur ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" data-agent="${esc(s.agent)}" title="${esc(s.title)} · ${esc(s.pname)}">${initials(s.agent, "xs")}<span class="rc-txt"><span class="rc-t">${esc(s.title)}</span><span class="rc-p">${live.has(s.id) ? `<i class="live-dot"></i>working · ` : ""}${esc(s.pname)}</span></span></a>`;
 }
 
 async function loadProjects() {
@@ -623,27 +631,23 @@ const BREAKS = [
 ];
 
 function setupBreaks() {
-  const box = $("#breakBox");
   const last = k => +localStorage.getItem("break-" + k) || 0;
-  BREAKS.forEach(b => { if (!last(b.key)) localStorage.setItem("break-" + b.key, Date.now()); });
-  let shown = "";
-  const draw = () => {
-    const due = localStorage.getItem("breaks") === "off" ? [] : BREAKS.filter(b => Date.now() - last(b.key) >= b.every * 60000);
-    const sig = due.map(b => b.key).join();
-    if (sig === shown) return;
-    const fresh = due.filter(b => !shown.split(",").includes(b.key));
-    shown = sig;
-    box.hidden = !due.length;
-    box.innerHTML = due.map(b => `<div class="break br-${b.key}">
-        <button type="button" class="break-icon" data-done="${b.key}" title="${esc(b.text)}. Click when done." aria-label="${esc(b.text)}: done">${b.icon}</button>
-        <span class="break-text label">${esc(b.text)}</span>
-        <button type="button" class="break-done label" data-done="${b.key}" title="Remind me again in ${b.next}">Done</button></div>`).join("");
-    $$("[data-done]", box).forEach(x => x.onclick = () => { localStorage.setItem("break-" + x.dataset.done, Date.now()); draw(); });
-    if (document.hidden && "Notification" in window && Notification.permission === "granted") fresh.forEach(b => new Notification(`${b.icon} ${b.text}`, { tag: "break-" + b.key }));
+  const reset = k => localStorage.setItem("break-" + k, Date.now());
+  BREAKS.forEach(b => { if (!last(b.key)) reset(b.key); });
+  const tick = () => {
+    if (localStorage.getItem("breaks") === "off") return;
+    BREAKS.forEach(b => {
+      const gap = Date.now() - last(b.key), every = b.every * 60000;
+      if (gap < every) return;
+      reset(b.key);
+      if (gap > 2 * every) return;
+      if ("Notification" in window && Notification.permission === "granted") new Notification(`${b.icon} ${b.text}`, { tag: "break-" + b.key, body: `Next reminder in ${b.next}.` });
+      else toast(`${b.icon} ${b.text}`);
+    });
   };
-  draw();
-  setInterval(draw, 30000);
-  window.drawBreaks = () => { BREAKS.forEach(b => localStorage.setItem("break-" + b.key, Date.now())); shown = "-"; draw(); };
+  tick();
+  setInterval(tick, 30000);
+  window.drawBreaks = () => BREAKS.forEach(b => reset(b.key));
 }
 
 function setupThemeButton() {
@@ -782,6 +786,48 @@ async function projectView(pid, tab, sid) {
   if (tab === "settings") return settingsView(p, pane);
 }
 
+let hideTip = null;
+
+function miniTips(box, { row, text, title, sub }) {
+  let tip = null, from = null;
+  const hide = () => {
+    tip?.remove();
+    tip = null;
+    if (from) { from.title = from.dataset.tip || ""; from = null; }
+  };
+  const show = a => {
+    hideTip?.();
+    hideTip = hide;
+    const txt = $(text, a);
+    if (!txt || getComputedStyle(txt).display !== "none") return;
+    from = a;
+    a.dataset.tip = a.title;
+    a.title = "";
+    const icon = $(".initials, .mini-initial", a)?.cloneNode(true);
+    tip = document.createElement("div");
+    tip.className = "sess-tip" + (a.dataset.agent ? " " + pc(a.dataset.agent) : "");
+    tip.setAttribute("role", "tooltip");
+    tip.innerHTML = `<span class="rc-txt"><span class="rc-t">${esc($(title, a).textContent)}</span><span class="rc-p">${esc(sub(a))}</span></span>`;
+    if (icon) { icon.classList.remove("lg", "sm"); icon.classList.add("xs"); tip.prepend(icon); }
+    document.body.appendChild(tip);
+    const r = a.getBoundingClientRect(), h = tip.offsetHeight;
+    tip.style.left = r.right + 10 + "px";
+    tip.style.top = Math.max(8, Math.min(innerHeight - h - 8, r.top + r.height / 2 - h / 2)) + "px";
+  };
+  box.addEventListener("mouseover", e => {
+    const a = e.target.closest(row);
+    if (a && box.contains(a)) { if (a !== from) show(a); } else if (from) hide();
+  });
+  box.addEventListener("mouseleave", hide);
+  box.addEventListener("focusin", e => { const a = e.target.closest(row); if (a && box.contains(a)) show(a); });
+  box.addEventListener("focusout", hide);
+  box.addEventListener("click", hide);
+  box.addEventListener("scroll", hide, { capture: true, passive: true });
+  addEventListener("hashchange", hide);
+}
+
+const chatTipSub = a => [agentName(a.dataset.agent), $(".meta, .rc-p", a)?.textContent || "", a.closest(".sess-group")?.getAttribute("aria-label") === "Pinned" || a.closest("#pinnedList") ? "pinned" : ""].filter(Boolean).join(" · ");
+
 function sessMeta(s) {
   if (s.running) return `<span class="meta live">working</span>`;
   return `<span class="meta">${s.card_id ? "task · " : ""}${ago(s.updated_at)}</span>`;
@@ -916,7 +962,8 @@ function linkCards(root, cards, sel = ".msg .body, .note, .btw-a") {
 
 async function chatView(p, pane, sid) {
   const roles = { lead: "Plans and hands out work", pm: "Stories, notes, updates", qa: "Tests and bug reports", qapm: "Tests, stories and updates", helper: "Anything else" };
-  const mini = localStorage.getItem("chatsMini") === "1";
+  localStorage.removeItem("chatsMini");
+  const mini = localStorage.getItem("chatList") !== "open";
   const def = p.default_agent && state.meta.personas.some(x => x.key === p.default_agent) ? p.default_agent : "";
   pane.classList.toggle("chats-mini", mini);
   pane.innerHTML = `<aside class="sessions" aria-label="Chats">
@@ -933,7 +980,6 @@ async function chatView(p, pane, sid) {
     <section class="chat" id="chat" aria-label="Conversation"></section>`;
   $$(".newchat [data-agent]", pane).forEach(b => b.onclick = () => { $(".newchat details", pane).open = false; newChat(p.id, b.dataset.agent); });
   const setMini = on => {
-    localStorage.setItem("chatsMini", on ? "1" : "0");
     pane.classList.toggle("chats-mini", on);
     const b = $("#sessCollapse");
     b.setAttribute("aria-label", on ? "Expand chat list" : "Collapse chat list");
@@ -941,13 +987,18 @@ async function chatView(p, pane, sid) {
     b.setAttribute("aria-expanded", String(!on));
   };
   setMini(mini);
-  $("#sessCollapse").onclick = () => setMini(!pane.classList.contains("chats-mini"));
+  miniTips($(".sessions", pane), { row: ".sess", text: ".txt", title: ".t", sub: chatTipSub });
+  $("#sessCollapse").onclick = () => {
+    const on = !pane.classList.contains("chats-mini");
+    localStorage.setItem("chatList", on ? "mini" : "open");
+    setMini(on);
+  };
   const sessions = await api("GET", `/api/projects/${p.id}/sessions`);
   const live = new Set((state.floor.find(r => r.id === p.id)?.agents || []).filter(a => a.state === "working").map(a => a.session_id));
   sessions.forEach(s => { s.running = live.has(s.id); });
   const list = $("#sessionList");
   sessions.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  const row = s => `<a href="#/p/${p.id}/chat/${s.id}" class="sess ${s.id === sid ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" data-sid="${s.id}" data-title="${esc(s.title.toLowerCase())}" title="${esc(s.title)}">
+  const row = s => `<a href="#/p/${p.id}/chat/${s.id}" class="sess ${s.id === sid ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" data-sid="${s.id}" data-agent="${esc(s.agent)}" data-title="${esc(s.title.toLowerCase())}" title="${esc(s.title)}">
       ${initials(s.agent)}<span class="txt"><span class="t">${esc(s.title)}</span>${sessMeta(s)}<span class="snip" hidden></span></span>
       <button type="button" class="icon pin" data-pin="${s.id}" data-on="${s.pinned ? 1 : ""}" title="${s.pinned ? "Unpin chat" : "Pin chat"}" aria-label="${s.pinned ? "Unpin" : "Pin"} chat ${esc(s.title)}">${svg(ICON.pin, 14)}</button>
       <button type="button" class="icon del" data-del="${s.id}" title="Delete chat" aria-label="Delete chat ${esc(s.title)}">${svg(ICON.x, 14)}</button></a>`;
@@ -2017,20 +2068,38 @@ async function artifactsView(p, pane, aid) {
 
 async function memoryView(p, pane, q = "") {
   const mems = await api("GET", `/api/projects/${p.id}/memories?q=${encodeURIComponent(q)}`);
+  const scope = sessionStorage.getItem("memScope") || "all";
+  const nProject = mems.filter(m => m.project_id).length, nGlobal = mems.length - nProject;
+  const seg = [["all", "All", mems.length], ["project", "Project", nProject], ["global", "Global", nGlobal]];
   pane.innerHTML = `<div class="mem-wrap">
-    <p class="muted">Agents read these at the start of every chat and save new ones with <code>remember</code>. <b>Global</b> memories are shared by every project.</p>
-    <form class="mem-add" id="memForm">
-      <textarea name="content" rows="2" aria-label="New memory" placeholder="Something every agent should know, e.g. “Staging is https://staging.example.com, test account qa1 / see 1Password”" required></textarea>
-      <div class="row"><input name="tags" aria-label="Tags" placeholder="tags (optional)"><label class="check"><input type="checkbox" name="global"><span>Global</span></label><button class="primary">Remember</button></div>
-    </form>
-    <label class="search-box">${svg(ICON.search, 16)}<span class="sr-only">Search memory</span><input id="memSearch" type="search" placeholder="Search memory" value="${esc(q)}"></label>
-    <div class="mems">${mems.map(m => `<div class="mem">
-        <span class="scope ${m.project_id ? "" : "global"}">${m.project_id ? "project" : "global"}</span>
-        <div class="mem-text">${md(m.content)}${m.tags ? `<div class="tags">${m.tags.split(",").map(t => `<span>${esc(t.trim())}</span>`).join("")}</div>` : ""}</div>
-        <span class="info">#${m.id} · ${ago(m.created_at)}</span>
-        <button type="button" class="icon del" data-del="${m.id}" title="Forget" aria-label="Forget memory #${m.id}">${svg(ICON.x, 14)}</button>
-      </div>`).join("") || (q ? `<div class="empty small"><p>Nothing matches “${esc(q)}”.</p></div>` : `<div class="empty"><div class="empty-icon">${svg(ICON.brain, 26)}</div><h3>No memories yet</h3><p>Add facts every agent should know, like test accounts, staging URLs or how the team writes bugs. Agents save their own too.</p></div>`)}</div>
+    <aside class="mem-side">
+      <form class="mem-add" id="memForm">
+        <h4>Add a memory</h4>
+        <p class="muted small">Agents read these at the start of every chat and save new ones with <code>remember</code>. <b>Global</b> memories are shared by every project.</p>
+        <textarea name="content" rows="6" aria-label="New memory" placeholder="Something every agent should know, e.g. “Staging is https://staging.example.com, test account qa1 / see 1Password”" required></textarea>
+        <input name="tags" aria-label="Tags" placeholder="tags (optional), e.g. staging, accounts">
+        <div class="row"><label class="check"><input type="checkbox" name="global"><span>Global</span></label><button class="primary">Remember</button></div>
+      </form>
+      <div class="mem-stats"><div><b>${nProject}</b><span>Project</span></div><div><b>${nGlobal}</b><span>Global</span></div></div>
+    </aside>
+    <section class="mem-main">
+      <div class="mem-tools">
+        <label class="search-box">${svg(ICON.search, 16)}<span class="sr-only">Search memory</span><input id="memSearch" type="search" placeholder="Search memory" value="${esc(q)}"></label>
+        <div class="mem-seg" role="radiogroup" aria-label="Show">${seg.map(([k, l, n]) => `<button type="button" role="radio" aria-checked="${k === scope}" class="${k === scope ? "on" : ""}" data-scope="${k}">${l}<span>${n}</span></button>`).join("")}</div>
+      </div>
+      <div class="mems" data-show="${scope}">${mems.map(m => `<article class="mem" data-kind="${m.project_id ? "project" : "global"}">
+          <div class="mem-head"><span class="scope ${m.project_id ? "" : "global"}">${m.project_id ? "project" : "global"}</span><span class="info">#${m.id} · ${ago(m.created_at)}</span>
+          <button type="button" class="icon del" data-del="${m.id}" title="Forget" aria-label="Forget memory #${m.id}">${svg(ICON.x, 14)}</button></div>
+          <div class="mem-text">${md(m.content)}</div>
+          ${m.tags ? `<div class="tags">${m.tags.split(",").map(t => `<span>${esc(t.trim())}</span>`).join("")}</div>` : ""}
+        </article>`).join("") || (q ? `<div class="empty small"><p>Nothing matches “${esc(q)}”.</p></div>` : `<div class="empty"><div class="empty-icon">${svg(ICON.brain, 26)}</div><h3>No memories yet</h3><p>Add facts every agent should know, like test accounts, staging URLs or how the team writes bugs. Agents save their own too.</p></div>`)}</div>
+    </section>
   </div>`;
+  $$(".mem-seg [data-scope]", pane).forEach(b => b.onclick = () => {
+    sessionStorage.setItem("memScope", b.dataset.scope);
+    $(".mems", pane).dataset.show = b.dataset.scope;
+    $$(".mem-seg [data-scope]", pane).forEach(x => { const on = x === b; x.classList.toggle("on", on); x.setAttribute("aria-checked", on); });
+  });
   $("#memForm").onsubmit = async e => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -2052,7 +2121,7 @@ function projectForm(p) {
   const perms = { default: "Ask first (tools that need approval are skipped)", acceptEdits: "Accept file edits (recommended)", plan: "Plan only, no changes", bypassPermissions: "Allow everything (careful)" };
   const models = state.meta.models || [{ value: "", label: "Claude Code default" }];
   const known = models.some(m => m.value === (p.model || ""));
-  return `<section class="section"><h4>Project</h4>
+  return `<section class="section" data-sec="project"><h4>Project</h4>
       <div class="row-name"><label class="emoji-field">Emoji<input name="emoji" maxlength="4" value="${esc(p.emoji || "📁")}"></label>
       <label class="grow">Name<input name="name" required value="${esc(p.name)}"></label></div>
       <label>Model
@@ -2063,7 +2132,7 @@ function projectForm(p) {
         <div class="folder-row"><input name="dir" aria-label="Folder" placeholder="~/Documents/my-project" value="${esc(p.dir)}"><button type="button" class="browse">${svg(ICON.folder, 16)}Browse…</button></div>
       </div>
     </section>
-    <section class="section"><h4>Agents</h4>
+    <section class="section" data-sec="agents"><h4>Agents</h4>
       <label>New chats start with<select name="default_agent"><option value="">Pick an agent each time</option>${state.meta.personas.map(x => `<option value="${x.key}" ${p.default_agent === x.key ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
       <label>Agent permissions<select name="permission_mode">${Object.entries(perms).map(([k, v]) => `<option value="${k}" ${(p.permission_mode || "acceptEdits") === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
       <label class="switch-row"><span><b>Use Chrome</b><small>Agents can open and test web pages in your Chrome with Claude in Chrome. Needs the Claude in Chrome extension.</small></span>
@@ -2071,7 +2140,7 @@ function projectForm(p) {
       <label class="switch-row"><span><b>Use my Claude Code setup</b><small>Also load your own MCP servers, plugins, hooks and user settings. Off keeps agents lean: fewer tokens per turn, and your other tools stay out of this project.</small></span>
         <span class="switch"><input type="checkbox" role="switch" name="my_setup" aria-label="Use my Claude Code setup" ${p.my_setup ? "checked" : ""}><span class="slider"></span></span></label>
     </section>
-    <section class="section"><h4>Import skills</h4>
+    <section class="section" data-sec="skills"><h4>Import skills</h4>
       <div class="scope-seg" role="radiogroup" aria-label="Add skills to">
         <label><input type="radio" name="skill_scope" value="project" checked><span><b>This project only</b><small>Only this project's agents see them</small></span></label>
         <label><input type="radio" name="skill_scope" value="all"><span><b>All projects</b><small>Shared by every agent</small></span></label>
@@ -2127,8 +2196,7 @@ async function skillPicker(box, dir, base = "/api/skills") {
         <span><b>${esc(x.name)}</b>${x.installed ? `<em>added · tick to update</em>` : ""}<small>${esc(x.description)}</small></span></label>`).join("")}</div>`;
   }).join("");
   box.innerHTML = (d.skills.length > 8 ? `<label class="search-box">${svg(ICON.search, 16)}<span class="sr-only">Filter skills</span><input type="search" data-filter placeholder="Filter ${d.skills.length} skills"></label>` : "")
-    + (groups || `<p class="muted small">No skills found in ${d.sources.map(x => `<code>${esc(tilde(x.path))}</code>`).join(", ")}.</p>`)
-    + other
+    + `<div class="pick-scroll">${groups || `<p class="muted small">No skills found in ${d.sources.map(x => `<code>${esc(tilde(x.path))}</code>`).join(", ")}.</p>`}${other}</div>`
     + (d.skills.length ? `<div class="pick-tools"><button type="button" data-all>Select all new</button><button type="button" data-none>Clear</button><span class="muted small" data-count></span></div>` : "");
   const count = () => { const c = $("[data-count]", box); if (c) { const n = $$("input[data-path]:checked", box).length; c.textContent = n ? `${n} selected` : ""; } };
   box.onchange = count;
@@ -2177,11 +2245,13 @@ function projectPayload(form) {
 }
 
 function settingsView(p, pane) {
-  pane.innerHTML = `<form class="form settings" id="projForm">${projectForm(p)}
-    <div class="actions"><span class="grow"></span><button class="primary">Save changes</button></div>
-    <section class="section" id="projUsage" hidden></section>
-    <section class="section danger"><h4>Danger zone</h4><p class="muted">Deleting removes every chat, card and memory in this project.</p>
-      <div><button type="button" class="danger" id="delProj">Delete project</button></div></section></form>`;
+  pane.innerHTML = `<form class="form settings" id="projForm">
+    <div class="set-grid"><div class="set-col" id="setMain">${projectForm(p)}</div>
+      <div class="set-col" id="setSide"><section class="section" id="projUsage" hidden></section>
+        <section class="section danger"><h4>Danger zone</h4><p class="muted">Deleting removes every chat, card and memory in this project.</p>
+          <div><button type="button" class="danger" id="delProj">Delete project</button></div></section></div></div>
+    <div class="actions set-actions"><span class="grow"></span><button class="primary">Save changes</button></div></form>`;
+  $("#projUsage", pane).after($('[data-sec="skills"]', pane));
   mountProjectForm($("#projForm"), p.id);
   loadProjectUsage($("#projUsage"), p);
   $("#projForm").onsubmit = async e => {
@@ -2503,14 +2573,25 @@ function listen() {
   $("#sideScrim").onclick = () => setSide(false);
   const setCollapsed = on => {
     document.body.classList.toggle("side-mini", on);
-    localStorage.setItem("sideMini", on ? "1" : "");
     const btn = $("#collapseBtn");
     btn.setAttribute("aria-label", on ? "Expand sidebar" : "Collapse sidebar");
     btn.title = on ? "Expand sidebar" : "Collapse sidebar";
     btn.setAttribute("aria-expanded", String(!on));
   };
-  setCollapsed(localStorage.getItem("sideMini") === "1");
-  $("#collapseBtn").onclick = () => setCollapsed(!document.body.classList.contains("side-mini"));
+  localStorage.removeItem("sideMini");
+  const autoCollapse = () => {
+    const pref = localStorage.getItem("sidePref");
+    setCollapsed(pref ? pref === "mini" : /^#\/p\//.test(location.hash));
+  };
+  autoCollapse();
+  addEventListener("hashchange", autoCollapse);
+  $("#collapseBtn").onclick = () => {
+    const on = !document.body.classList.contains("side-mini");
+    localStorage.setItem("sidePref", on ? "mini" : "open");
+    setCollapsed(on);
+  };
+  miniTips($("#side"), { row: "#pinnedList a.rc, #recentList a.rc", text: ".rc-txt", title: ".rc-t", sub: chatTipSub });
+  miniTips($("#side"), { row: "#projectList a", text: ".name", title: ".name", sub: a => (a.dataset.tip || a.title).split(" · ").slice(1).join(" · ") || "Project" });
   $(".skip").onclick = e => { e.preventDefault(); $("#main").focus(); };
   setupNotifyButton();
   applyLayout();

@@ -116,7 +116,23 @@ await uc("6 PM saves a memory", async () => {
   await waitFor("[...document.querySelectorAll('.msg.assistant .body')].some(b => b.textContent.includes('Saved the staging'))", "reply", 10000);
   await go(`#/p/${ctx.pid}/memory`);
   await waitFor("document.querySelector('.mem-wrap')?.textContent.includes('staging.shop.test')", "memory listed");
-  return "memory saved by agent and listed in Memory tab";
+  await type("#memForm [name=content]", "Release notes go out every Friday");
+  await ev("document.querySelector('#memForm [name=global]').click(); document.querySelector('#memForm').requestSubmit()");
+  await waitFor("document.querySelector('.mems')?.textContent.includes('every Friday')", "global memory added");
+  await ev("document.querySelector('.mem-seg [data-scope=global]').click()");
+  const shown = await ev("[...document.querySelectorAll('.mem')].filter(m => m.offsetParent).map(m => m.dataset.kind).join()");
+  check(shown === "global", "global filter shows " + shown);
+  await ev("document.querySelector('.mem-seg [data-scope=all]').click()");
+  await send("Emulation.setDeviceMetricsOverride", { width: 2400, height: 1300, deviceScaleFactor: 1, mobile: false });
+  await sleep(300); await shot("06-memory-wide");
+  const used = await ev("Math.round(document.querySelector('.mem-wrap').getBoundingClientRect().width / document.querySelector('#main').getBoundingClientRect().width * 100)");
+  await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  check(used > 85, "memory page uses only " + used + "% of the width");
+  await ev("document.querySelector('.mem[data-kind=global] [data-del]').click()");
+  await waitFor("document.querySelector('.modal-card button.danger')", "forget confirm");
+  await ev("document.querySelector('.modal-card button.danger').click()");
+  await waitFor("!document.querySelector('.mems').textContent.includes('every Friday')", "global memory forgotten");
+  return `memory saved by agent and listed; global memory added, filtered and forgotten; page uses ${used}% of a wide screen`;
 });
 
 await uc("7 PM writes a QA report artifact", async () => {
@@ -193,7 +209,13 @@ await uc("10 Usage in Settings, Summary and Metrics", async () => {
   check(!(await proj()).my_setup, "lean by default");
   await ev("document.querySelector('[name=my_setup]').click(); document.querySelector('#projForm').requestSubmit()");
   await waitFor(`fetch('/api/projects').then(r => r.json()).then(ps => ps.find(x => x.id === ${ctx.pid})?.my_setup)`, "my setup saved");
-  await shot("10-settings");
+  await send("Emulation.setDeviceMetricsOverride", { width: 2400, height: 1300, deviceScaleFactor: 1, mobile: false });
+  await sleep(300); await shot("10-settings");
+  const setUsed = await ev("Math.round(document.querySelector('#projForm').getBoundingClientRect().width / document.querySelector('#main').getBoundingClientRect().width * 100)");
+  const cols = await ev("[...document.querySelectorAll('.set-col')].map(c => [...c.children].map(x => x.dataset.sec || x.id || x.className.split(' ').pop()).join('+')).join(' | ')");
+  await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  check(setUsed > 85, "settings uses only " + setUsed + "% of the width");
+  check(cols === "project+agents | projUsage+skills+danger", "settings columns " + cols);
   return `Shop today ${today} (${runs}); metrics ${mruns} runs; summary ${chats} chats today, ← goes to yesterday; my setup switch saves`;
 });
 
@@ -324,7 +346,26 @@ await uc("15 QA + PM: default agent, pin a chat, chat-only layout", async () => 
   await ev("document.querySelector('.chat-more [data-act=pin]').click()");
   await waitFor(`document.querySelector('.sess-group[aria-label=Pinned] .sess[data-sid="${sid}"]')`, "pinned group");
   check((await api(`/api/projects/${ctx.pid}/sessions`)).find(s => s.id === sid)?.pinned, "pin not saved");
+  await waitFor(`document.querySelector('#pinnedList a[href$="/chat/${sid}"]') && !document.querySelector('#recentList a[href$="/chat/${sid}"]')`, "pinned chat in main sidebar");
   await shot("15-pinned-qapm");
+  check(await ev("document.querySelector('.pane-chat').classList.contains('chats-mini')"), "chat list not collapsed by default");
+  await ev(`document.querySelector('.sess[data-sid="${sid}"]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
+  const tip = await waitFor("document.querySelector('.sess-tip')?.textContent", "hover card on collapsed chat");
+  check(tip.includes("New chat") && tip.includes("QA + PM") && tip.includes("pinned"), "hover card " + tip);
+  await sleep(250); await shot("15-collapsed-hover");
+  check(await ev("document.body.classList.contains('side-mini')"), "main sidebar not collapsed on a project page");
+  await ev(`document.querySelector('#pinnedList a.rc[href$="/chat/${sid}"]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
+  const sideTip = await waitFor("document.querySelector('.sess-tip')?.textContent", "hover card in collapsed sidebar");
+  check(sideTip.includes("New chat") && sideTip.includes("pinned"), "sidebar card " + sideTip);
+  await ev(`document.querySelector('#projectList a[href="#/p/${ctx.pid}/chat"]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
+  await waitFor("document.querySelector('.sess-tip')?.textContent.includes('Shop')", "project hover card");
+  await sleep(250); await shot("15-sidebar-hover");
+  await ev("document.querySelector('#side').dispatchEvent(new MouseEvent('mouseleave'))");
+  await go("#/templates");
+  check(!(await ev("document.body.classList.contains('side-mini')")), "sidebar still collapsed off project pages");
+  await go(`#/p/${ctx.pid}/chat/${sid}`);
+  await ev("document.querySelector('.sessions').dispatchEvent(new MouseEvent('mouseleave'))");
+  check(!(await ev("document.querySelector('.sess-tip')")), "hover card stays after leaving");
   await ev("document.querySelector('#themeBtn').click()");
   await waitFor("document.querySelector('#themeMenu [data-layout=simple]')", "layout switch");
   await ev("document.querySelector('#themeMenu [data-layout=simple]').click(); document.querySelector('#themeBtn').click()");
@@ -336,7 +377,7 @@ await uc("15 QA + PM: default agent, pin a chat, chat-only layout", async () => 
   } finally {
     await ev("localStorage.setItem('layout', 'full'); applyLayout()");
   }
-  return `New starts QA + PM in one click; chat #${sid} pinned; chat-only layout hides Floor and Board and opens the last chat`;
+  return `New starts QA + PM in one click; chat #${sid} pinned in chat list and main sidebar; chat-only layout hides Floor and Board and opens the last chat`;
 });
 
 await uc("16 Copy a table for Sheets and Jira, open artifacts from the chat", async () => {
