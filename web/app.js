@@ -2086,7 +2086,7 @@ function projectForm(p) {
   const perms = { default: "Ask first (tools that need approval are skipped)", acceptEdits: "Accept file edits (recommended)", plan: "Plan only, no changes", bypassPermissions: "Allow everything (careful)" };
   const models = state.meta.models || [{ value: "", label: "Claude Code default" }];
   const known = models.some(m => m.value === (p.model || ""));
-  return `<section class="section"><h4>Project</h4>
+  return `<section class="section" data-sec="project"><h4>Project</h4>
       <div class="row-name"><label class="emoji-field">Emoji<input name="emoji" maxlength="4" value="${esc(p.emoji || "📁")}"></label>
       <label class="grow">Name<input name="name" required value="${esc(p.name)}"></label></div>
       <label>Model
@@ -2097,7 +2097,7 @@ function projectForm(p) {
         <div class="folder-row"><input name="dir" aria-label="Folder" placeholder="~/Documents/my-project" value="${esc(p.dir)}"><button type="button" class="browse">${svg(ICON.folder, 16)}Browse…</button></div>
       </div>
     </section>
-    <section class="section"><h4>Agents</h4>
+    <section class="section" data-sec="agents"><h4>Agents</h4>
       <label>New chats start with<select name="default_agent"><option value="">Pick an agent each time</option>${state.meta.personas.map(x => `<option value="${x.key}" ${p.default_agent === x.key ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
       <label>Agent permissions<select name="permission_mode">${Object.entries(perms).map(([k, v]) => `<option value="${k}" ${(p.permission_mode || "acceptEdits") === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
       <label class="switch-row"><span><b>Use Chrome</b><small>Agents can open and test web pages in your Chrome with Claude in Chrome. Needs the Claude in Chrome extension.</small></span>
@@ -2105,7 +2105,7 @@ function projectForm(p) {
       <label class="switch-row"><span><b>Use my Claude Code setup</b><small>Also load your own MCP servers, plugins, hooks and user settings. Off keeps agents lean: fewer tokens per turn, and your other tools stay out of this project.</small></span>
         <span class="switch"><input type="checkbox" role="switch" name="my_setup" aria-label="Use my Claude Code setup" ${p.my_setup ? "checked" : ""}><span class="slider"></span></span></label>
     </section>
-    <section class="section"><h4>Import skills</h4>
+    <section class="section" data-sec="skills"><h4>Import skills</h4>
       <div class="scope-seg" role="radiogroup" aria-label="Add skills to">
         <label><input type="radio" name="skill_scope" value="project" checked><span><b>This project only</b><small>Only this project's agents see them</small></span></label>
         <label><input type="radio" name="skill_scope" value="all"><span><b>All projects</b><small>Shared by every agent</small></span></label>
@@ -2161,8 +2161,7 @@ async function skillPicker(box, dir, base = "/api/skills") {
         <span><b>${esc(x.name)}</b>${x.installed ? `<em>added · tick to update</em>` : ""}<small>${esc(x.description)}</small></span></label>`).join("")}</div>`;
   }).join("");
   box.innerHTML = (d.skills.length > 8 ? `<label class="search-box">${svg(ICON.search, 16)}<span class="sr-only">Filter skills</span><input type="search" data-filter placeholder="Filter ${d.skills.length} skills"></label>` : "")
-    + (groups || `<p class="muted small">No skills found in ${d.sources.map(x => `<code>${esc(tilde(x.path))}</code>`).join(", ")}.</p>`)
-    + other
+    + `<div class="pick-scroll">${groups || `<p class="muted small">No skills found in ${d.sources.map(x => `<code>${esc(tilde(x.path))}</code>`).join(", ")}.</p>`}${other}</div>`
     + (d.skills.length ? `<div class="pick-tools"><button type="button" data-all>Select all new</button><button type="button" data-none>Clear</button><span class="muted small" data-count></span></div>` : "");
   const count = () => { const c = $("[data-count]", box); if (c) { const n = $$("input[data-path]:checked", box).length; c.textContent = n ? `${n} selected` : ""; } };
   box.onchange = count;
@@ -2211,11 +2210,13 @@ function projectPayload(form) {
 }
 
 function settingsView(p, pane) {
-  pane.innerHTML = `<form class="form settings" id="projForm">${projectForm(p)}
-    <div class="actions"><span class="grow"></span><button class="primary">Save changes</button></div>
-    <section class="section" id="projUsage" hidden></section>
-    <section class="section danger"><h4>Danger zone</h4><p class="muted">Deleting removes every chat, card and memory in this project.</p>
-      <div><button type="button" class="danger" id="delProj">Delete project</button></div></section></form>`;
+  pane.innerHTML = `<form class="form settings" id="projForm">
+    <div class="set-grid"><div class="set-col" id="setMain">${projectForm(p)}</div>
+      <div class="set-col" id="setSide"><section class="section" id="projUsage" hidden></section>
+        <section class="section danger"><h4>Danger zone</h4><p class="muted">Deleting removes every chat, card and memory in this project.</p>
+          <div><button type="button" class="danger" id="delProj">Delete project</button></div></section></div></div>
+    <div class="actions set-actions"><span class="grow"></span><button class="primary">Save changes</button></div></form>`;
+  $("#projUsage", pane).after($('[data-sec="skills"]', pane));
   mountProjectForm($("#projForm"), p.id);
   loadProjectUsage($("#projUsage"), p);
   $("#projForm").onsubmit = async e => {

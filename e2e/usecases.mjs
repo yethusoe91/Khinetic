@@ -209,7 +209,13 @@ await uc("10 Usage in Settings, Summary and Metrics", async () => {
   check(!(await proj()).my_setup, "lean by default");
   await ev("document.querySelector('[name=my_setup]').click(); document.querySelector('#projForm').requestSubmit()");
   await waitFor(`fetch('/api/projects').then(r => r.json()).then(ps => ps.find(x => x.id === ${ctx.pid})?.my_setup)`, "my setup saved");
-  await shot("10-settings");
+  await send("Emulation.setDeviceMetricsOverride", { width: 2400, height: 1300, deviceScaleFactor: 1, mobile: false });
+  await sleep(300); await shot("10-settings");
+  const setUsed = await ev("Math.round(document.querySelector('#projForm').getBoundingClientRect().width / document.querySelector('#main').getBoundingClientRect().width * 100)");
+  const cols = await ev("[...document.querySelectorAll('.set-col')].map(c => [...c.children].map(x => x.dataset.sec || x.id || x.className.split(' ').pop()).join('+')).join(' | ')");
+  await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  check(setUsed > 85, "settings uses only " + setUsed + "% of the width");
+  check(cols === "project+agents | projUsage+skills+danger", "settings columns " + cols);
   return `Shop today ${today} (${runs}); metrics ${mruns} runs; summary ${chats} chats today, ← goes to yesterday; my setup switch saves`;
 });
 
