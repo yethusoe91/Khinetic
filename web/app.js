@@ -631,27 +631,23 @@ const BREAKS = [
 ];
 
 function setupBreaks() {
-  const box = $("#breakBox");
   const last = k => +localStorage.getItem("break-" + k) || 0;
-  BREAKS.forEach(b => { if (!last(b.key)) localStorage.setItem("break-" + b.key, Date.now()); });
-  let shown = "";
-  const draw = () => {
-    const due = localStorage.getItem("breaks") === "off" ? [] : BREAKS.filter(b => Date.now() - last(b.key) >= b.every * 60000);
-    const sig = due.map(b => b.key).join();
-    if (sig === shown) return;
-    const fresh = due.filter(b => !shown.split(",").includes(b.key));
-    shown = sig;
-    box.hidden = !due.length;
-    box.innerHTML = due.map(b => `<div class="break br-${b.key}">
-        <button type="button" class="break-icon" data-done="${b.key}" title="${esc(b.text)}. Click when done." aria-label="${esc(b.text)}: done">${b.icon}</button>
-        <span class="break-text label">${esc(b.text)}</span>
-        <button type="button" class="break-done label" data-done="${b.key}" title="Remind me again in ${b.next}">Done</button></div>`).join("");
-    $$("[data-done]", box).forEach(x => x.onclick = () => { localStorage.setItem("break-" + x.dataset.done, Date.now()); draw(); });
-    if (document.hidden && "Notification" in window && Notification.permission === "granted") fresh.forEach(b => new Notification(`${b.icon} ${b.text}`, { tag: "break-" + b.key }));
+  const reset = k => localStorage.setItem("break-" + k, Date.now());
+  BREAKS.forEach(b => { if (!last(b.key)) reset(b.key); });
+  const tick = () => {
+    if (localStorage.getItem("breaks") === "off") return;
+    BREAKS.forEach(b => {
+      const gap = Date.now() - last(b.key), every = b.every * 60000;
+      if (gap < every) return;
+      reset(b.key);
+      if (gap > 2 * every) return;
+      if ("Notification" in window && Notification.permission === "granted") new Notification(`${b.icon} ${b.text}`, { tag: "break-" + b.key, body: `Next reminder in ${b.next}.` });
+      else toast(`${b.icon} ${b.text}`);
+    });
   };
-  draw();
-  setInterval(draw, 30000);
-  window.drawBreaks = () => { BREAKS.forEach(b => localStorage.setItem("break-" + b.key, Date.now())); shown = "-"; draw(); };
+  tick();
+  setInterval(tick, 30000);
+  window.drawBreaks = () => BREAKS.forEach(b => reset(b.key));
 }
 
 function setupThemeButton() {
