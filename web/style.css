@@ -1305,3 +1305,6 @@ a.home-row:hover { background: var(--sunk); color: var(--ink); }
 .sess .pin:hover, .sess .del:hover { background: var(--sunk); }
 #side, #sessionList, .skill-list, .art-drawer-list, .art-toc { scrollbar-width: none; }
 #side::-webkit-scrollbar, #sessionList::-webkit-scrollbar, .skill-list::-webkit-scrollbar, .art-drawer-list::-webkit-scrollbar, .art-toc::-webkit-scrollbar { display: none; }
+.set-head { margin-bottom: -6px; }
+.set-sub { align-items: flex-end; }
+.set-sub .sub { margin-top: 0; }

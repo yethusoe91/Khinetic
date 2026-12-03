@@ -274,7 +274,8 @@ async function loadProjects() {
 
 function setNav() {
   const h = location.hash || "#/floor";
-  $$("[data-nav]").forEach(a => a.classList.toggle("on", h.startsWith("#/" + a.dataset.nav)));
+  const navKey = /^#\/(skills|agents|templates)/.test(h) ? "#/settings" : h;
+  $$("[data-nav]").forEach(a => a.classList.toggle("on", navKey.startsWith("#/" + a.dataset.nav)));
   const cur = h.match(/^#\/p\/(\d+)/)?.[1];
   $$("#projectList a").forEach(a => a.classList.toggle("on", a.getAttribute("href").startsWith(`#/p/${cur}/`)));
 }
@@ -296,6 +297,7 @@ async function route() {
     if ((m = h.match(/^#\/p\/(\d+)\/(\w+)(?:\/([^/]+))?/))) return await projectView(+m[1], m[2], m[2] === "skills" ? decodeURIComponent(m[3] || "") : m[3] ? +m[3] : null);
     if (h.startsWith("#/summary")) return await summaryView(h.split("/")[2] || "");
     if (h.startsWith("#/metrics")) return await metricsView();
+    if (h.startsWith("#/settings")) { location.replace("#/skills"); return; }
     if (h.startsWith("#/templates")) return await templatesView(+(h.split("/")[2] || 0));
     if (h.startsWith("#/agents")) return await agentsView(h.split("/")[2] || "", +(h.split("/")[3] || 0));
     if (h.startsWith("#/skills")) return await skillsView(decodeURIComponent(h.split("/")[2] || ""));
@@ -569,7 +571,7 @@ async function agentsView(key, pid) {
   if (!a) { location.replace(`#/agents/${list[0].key}${pid ? `/${pid}` : ""}`); return; }
   const proj = state.projects.find(x => x.id === pid);
   const mine = pid ? a.project : a.global;
-  $("#main").innerHTML = `<header class="page-head row"><div><h1>Agents</h1><p class="sub">Each agent has a built-in role that improves with Khinetic updates. Add your own standing instructions on top. They are never overwritten, and agents can suggest new ones for you to approve in chat.</p></div></header>
+  $("#main").innerHTML = `${settingsHead("agents")}<header class="page-head row set-sub"><div><p class="sub">Each agent has a built-in role that improves with Khinetic updates. Add your own standing instructions on top. They are never overwritten, and agents can suggest new ones for you to approve in chat.</p></div></header>
     <div class="skills agents"><div class="skill-list">${list.map(x => `<a href="#/agents/${x.key}${pid ? `/${pid}` : ""}" class="${pc(x.key)} ${x.key === key ? "on" : ""}">${initials(x.key)}<span><b>${esc(x.name)}</b><span>${x.global || x.project ? "Has your instructions" : "Built-in role only"}</span></span></a>`).join("")}</div>
     <div class="skill-edit"><form class="form" id="agentForm">
       <label>Applies to<select id="agentScope"><option value="0">All projects</option>${state.projects.map(x => `<option value="${x.id}" ${x.id === pid ? "selected" : ""}>${esc(x.name)} only</option>`).join("")}</select></label>
@@ -597,7 +599,7 @@ async function templatesView(id) {
     const xs = ts.filter(t => t.kind === kind);
     return `<div class="list-head">${kind === "card" ? "Cards" : "Chat prompts"}</div>` + (xs.map(t => `<a href="#/templates/${t.id}" class="${t.id === id ? "on" : ""}"><b>${esc(t.name)}</b><span>${esc(scopeName(t))}${t.fields.length ? " · " + t.fields.length + " blank" + (t.fields.length > 1 ? "s" : "") : ""}</span></a>`).join("") || `<p class="muted small list-empty">None yet.</p>`);
   };
-  $("#main").innerHTML = `<header class="page-head row"><div><h1>Templates</h1><p class="sub">Reusable cards and chat prompts. Write <code>{{field}}</code> where a value goes; you fill it in each time you use the template.</p></div>
+  $("#main").innerHTML = `${settingsHead("templates")}<header class="page-head row set-sub"><div><p class="sub">Reusable cards and chat prompts. Write <code>{{field}}</code> where a value goes; you fill it in each time you use the template.</p></div>
       <div class="acts"><button class="primary" id="newTpl">New template</button></div></header>
     <div class="skills"><div class="skill-list tpl-list">${group("card")}${group("prompt")}</div>
       <div class="skill-edit" id="tplEdit"><div class="empty"><div class="empty-icon">${svg(ICON.doc, 26)}</div><h3>Pick a template</h3><p>Use card templates from <b>New card</b> on a board, and chat prompts from the templates button next to the message box.</p></div></div></div>`;
@@ -2750,6 +2752,9 @@ function importSkillsModal(scope) {
 
 const skillTitle = n => n.replace(/[-_]+/g, " ").replace(/^./, c => c.toUpperCase());
 
+const SETTINGS_TABS = [["skills", "Skills"], ["agents", "Agents"], ["templates", "Templates"]];
+const settingsHead = cur => `<header class="page-head row set-head"><h1>Settings</h1><nav class="tabs" aria-label="Settings">${SETTINGS_TABS.map(([k, l]) => `<a href="#/${k}" class="${k === cur ? "on" : ""}" ${k === cur ? 'aria-current="page"' : ""}>${l}</a>`).join("")}</nav></header>`;
+
 function skillLinks(scope, skills, name) {
   return skills.map(s => `<a href="${scope.hash}/${encodeURIComponent(s.name)}" class="sk-link ${s.name === name ? "on" : ""}"><span class="sk-ic sm" aria-hidden="true">${svg(ICON.puzzle, 15)}</span><span class="sk-txt"><b>${esc(skillTitle(s.name))}</b><span>${esc(s.description)}</span></span></a>`).join("");
 }
@@ -2768,7 +2773,7 @@ async function skillsView(name, scope = GLOBAL_SKILLS, pane = null) {
   if (pane) {
     pane.innerHTML = `<div class="page-head row sub-head"><p class="sub">Only agents in <b>${esc(scope.project.name)}</b> use these, along with the shared skills. Kept in <code>${esc(tilde(dir))}</code>.</p>${acts}</div>${body}`;
   } else {
-    $("#main").innerHTML = `<header class="page-head row"><div><h1>Skills</h1><p class="sub">Know-how every agent can use, in every project. Skills for one project live in that project's Skills tab.</p><p class="sub small" title="${esc(dir)}">Kept in <code>${esc(tilde(dir))}</code></p></div>${acts}</header>${body}`;
+    $("#main").innerHTML = `${settingsHead("skills")}<header class="page-head row set-sub"><div><p class="sub">Know-how every agent can use, in every project. Skills for one project live in that project's Skills tab.</p><p class="sub small" title="${esc(dir)}">Kept in <code>${esc(tilde(dir))}</code></p></div>${acts}</header>${body}`;
   }
   state.skillDirty = false;
   $("#importSkill").onclick = async () => { if (await confirmDiscard()) importSkillsModal(scope); };
