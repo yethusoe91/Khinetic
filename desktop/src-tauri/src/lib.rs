@@ -1,14 +1,19 @@
+mod notice;
+
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::{DownloadEvent, NewWindowResponse};
-use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{
+    AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
 
 const MAIN: &str = "main";
 const EXIT_ALREADY_RUNNING: i32 = 3;
@@ -17,14 +22,41 @@ const EXIT_ALREADY_RUNNING: i32 = 3;
 struct Server {
     child: Mutex<Option<Child>>,
     origin: Mutex<Option<Url>>,
+    exiting: AtomicBool,
 }
 
-fn data_dir() -> PathBuf {
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn origin(app: &AppHandle) -> Option<Url> {
+    lock(&app.state::<Server>().origin).clone()
+}
+
+fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+}
+
+fn data_dir() -> Option<PathBuf> {
     if let Some(d) = std::env::var_os("KHINETIC_DATA").filter(|d| !d.is_empty()) {
-        return PathBuf::from(d);
+        return Some(PathBuf::from(d));
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"));
-    home.join(".khinetic")
+    home().map(|h| h.join(".khinetic"))
+}
+
+fn reap(mut cmd: Command) {
+    if let Ok(mut child) = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
 }
 
 fn port_of(url: &str) -> Option<u16> {
@@ -33,7 +65,9 @@ fn port_of(url: &str) -> Option<u16> {
 }
 
 fn alive(port: u16) -> bool {
-    let Ok(mut s) = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(400)) else {
+    let Ok(mut s) =
+        TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(400))
+    else {
         return false;
     };
     let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
@@ -41,8 +75,13 @@ fn alive(port: u16) -> bool {
     if s.write_all(req.as_bytes()).is_err() {
         return false;
     }
-    let mut buf = [0u8; 12];
-    s.read_exact(&mut buf).is_ok() && buf.starts_with(b"HTTP/1.") && &buf[9..12] == b"200"
+    let mut body = Vec::new();
+    if s.take(64 * 1024).read_to_end(&mut body).is_err() {
+        return false;
+    }
+    let text = String::from_utf8_lossy(&body);
+    (text.starts_with("HTTP/1.0 200") || text.starts_with("HTTP/1.1 200"))
+        && text.contains(r#""columns":["todo","doing","qa","done"]"#)
 }
 
 fn running_port(dir: &Path) -> Option<u16> {
@@ -52,33 +91,35 @@ fn running_port(dir: &Path) -> Option<u16> {
 }
 
 fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map(|a| a.port()).unwrap_or(7790)
+    TcpListener::bind("127.0.0.1:0")
+        .and_then(|l| l.local_addr())
+        .map(|a| a.port())
+        .unwrap_or(7790)
 }
 
 fn login_path() -> Option<String> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-    let mut child = Command::new(shell)
-        .args(["-l", "-c", "printf %s \"$PATH\""])
+    let child = Command::new(shell)
+        .args(["-l", "-c", "printf '\\n%s' \"$PATH\""])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    let end = Instant::now() + Duration::from_secs(4);
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(50)),
-            _ => {
-                let _ = child.kill();
-                return None;
-            }
-        }
-    }
-    let mut out = String::new();
-    child.stdout.take()?.read_to_string(&mut out).ok()?;
-    let out = out.trim().to_string();
-    (!out.is_empty()).then_some(out)
+    let pid = child.id();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(child.wait_with_output());
+    });
+    let Ok(Ok(out)) = rx.recv_timeout(Duration::from_secs(4)) else {
+        let _ = Command::new("kill")
+            .args(["-KILL", &pid.to_string()])
+            .status();
+        return None;
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let path = text.lines().last().unwrap_or("").trim().to_string();
+    (path.contains('/')).then_some(path)
 }
 
 fn sidecar() -> Option<PathBuf> {
@@ -107,25 +148,41 @@ fn start_server(dir: &Path) -> Result<Start, String> {
     let mut cmd = Command::new(bin);
     cmd.args(["-addr", &format!("127.0.0.1:{port}"), "-data"])
         .arg(dir)
-        .args(["-host", "localhost", "-parent", &std::process::id().to_string()])
+        .args([
+            "-host",
+            "localhost",
+            "-parent",
+            &std::process::id().to_string(),
+        ])
         .stdin(Stdio::null())
         .stdout(log.try_clone().map_err(|e| e.to_string())?)
         .stderr(log);
     if let Some(path) = login_path() {
         cmd.env("PATH", path);
     }
-    let mut child = cmd.spawn().map_err(|e| format!("Couldn't start the server: {e}"))?;
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Couldn't start the server: {e}"))?;
     let end = Instant::now() + Duration::from_secs(20);
     while Instant::now() < end {
         if let Ok(Some(st)) = child.try_wait() {
             if st.code() == Some(EXIT_ALREADY_RUNNING) {
                 std::thread::sleep(Duration::from_millis(500));
-                return running_port(dir).map(Start::Running).ok_or_else(|| "Another Khinetic is starting. Try again in a moment.".into());
+                return running_port(dir)
+                    .map(Start::Running)
+                    .ok_or_else(|| "Another Khinetic is starting. Try again in a moment.".into());
             }
-            return Err(format!("The server stopped ({st}). See {}", dir.join("desktop.log").display()));
+            return Err(format!(
+                "The server stopped ({st}). See {}",
+                dir.join("desktop.log").display()
+            ));
         }
         if alive(port) {
-            return Ok(Start::Spawned(port, child));
+            std::thread::sleep(Duration::from_millis(200));
+            if matches!(child.try_wait(), Ok(None)) {
+                return Ok(Start::Spawned(port, child));
+            }
+            return Err("Another program took Khinetic's port. Open Khinetic again.".into());
         }
         std::thread::sleep(Duration::from_millis(150));
     }
@@ -134,10 +191,17 @@ fn start_server(dir: &Path) -> Result<Start, String> {
 }
 
 fn stop_server(app: &AppHandle) {
-    let Some(mut child) = app.state::<Server>().child.lock().unwrap().take() else {
+    let state = app.state::<Server>();
+    state.exiting.store(true, Ordering::SeqCst);
+    let Some(mut child) = lock(&state.child).take() else {
         return;
     };
-    let _ = Command::new("kill").args(["-TERM", &child.id().to_string()]).status();
+    for w in app.webview_windows().values() {
+        let _ = w.hide();
+    }
+    let _ = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status();
     let end = Instant::now() + Duration::from_secs(12);
     while Instant::now() < end {
         if matches!(child.try_wait(), Ok(Some(_))) {
@@ -149,7 +213,10 @@ fn stop_server(app: &AppHandle) {
 }
 
 fn same_origin(a: &Url, b: &Url) -> bool {
-    a.scheme() == b.scheme() && a.port_or_known_default() == b.port_or_known_default() && is_local(a) && is_local(b)
+    a.scheme() == b.scheme()
+        && a.port_or_known_default() == b.port_or_known_default()
+        && is_local(a)
+        && is_local(b)
 }
 
 fn is_local(u: &Url) -> bool {
@@ -158,22 +225,45 @@ fn is_local(u: &Url) -> bool {
 
 fn open_external(u: &Url) {
     if matches!(u.scheme(), "http" | "https" | "mailto") {
-        let _ = Command::new("open").arg(u.as_str()).spawn();
+        let mut cmd = Command::new("open");
+        cmd.arg(u.as_str());
+        reap(cmd);
     }
 }
 
-fn unique_download(name: &str) -> PathBuf {
-    let dir = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join("Downloads");
-    let name = if name.is_empty() { "download" } else { name };
-    let first = dir.join(name);
+fn safe_name(name: &str) -> String {
+    let clean: String = name
+        .chars()
+        .map(|c| {
+            if c == '/' || c == '\\' || c == ':' || c.is_control() {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let clean = clean.trim().trim_start_matches('.').to_string();
+    if clean.is_empty() {
+        "download".into()
+    } else {
+        clean.chars().take(200).collect()
+    }
+}
+
+fn unique_download(name: &str) -> Option<PathBuf> {
+    let dir = home()?.join("Downloads");
+    let name = safe_name(name);
+    let first = dir.join(&name);
     if !first.exists() {
-        return first;
+        return Some(first);
     }
     let (stem, ext) = match name.rsplit_once('.') {
         Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
-        _ => (name.to_string(), String::new()),
+        _ => (name.clone(), String::new()),
     };
-    (2..1000).map(|i| dir.join(format!("{stem} {i}{ext}"))).find(|p| !p.exists()).unwrap_or(first)
+    (2..1000)
+        .map(|i| dir.join(format!("{stem} {i}{ext}")))
+        .find(|p| !p.exists())
 }
 
 const INIT: &str = r##"
@@ -184,7 +274,7 @@ const INIT: &str = r##"
   class NativeNotification {
     static permission = "granted";
     static requestPermission() { return Promise.resolve("granted"); }
-    constructor(title, opts = {}) { ipc.invoke("notify", { title: String(title), body: String(opts.body || "") }).catch(() => {}); }
+    constructor(title, opts = {}) { ipc.invoke("notify", { title: String(title), body: String(opts.body || ""), target: String((opts.data && opts.data.href) || "") }).catch(() => {}); }
     close() {}
   }
   window.Notification = NativeNotification;
@@ -212,13 +302,11 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .traffic_light_position(tauri::LogicalPosition::new(18.0, 22.0))
         .initialization_script(INIT)
         .on_navigation(move |u| {
-            if u.scheme() == "tauri" || u.scheme() == "about" || u.scheme() == "data" || u.scheme() == "blob" {
+            if matches!(u.scheme(), "tauri" | "about" | "blob") {
                 return true;
             }
-            let origin = nav_handle.state::<Server>().origin.lock().unwrap().clone();
-            match origin {
+            match origin(&nav_handle) {
                 Some(o) if same_origin(&o, u) => true,
-                None if is_local(u) => true,
                 _ => {
                     open_external(u);
                     false
@@ -226,8 +314,7 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             }
         })
         .on_new_window(move |u, _| {
-            let origin = handle.state::<Server>().origin.lock().unwrap().clone();
-            match origin {
+            match origin(&handle) {
                 Some(o) if same_origin(&o, &u) => {
                     if let Some(w) = handle.get_webview_window(MAIN) {
                         let _ = w.navigate(u);
@@ -243,9 +330,15 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .filter(|n| !n.is_empty())
-                    .or_else(|| url.path_segments().and_then(|mut s| s.next_back().map(str::to_string)))
+                    .or_else(|| {
+                        url.path_segments()
+                            .and_then(|mut s| s.next_back().map(str::to_string))
+                    })
                     .unwrap_or_default();
-                *destination = unique_download(&name);
+                match unique_download(&name) {
+                    Some(p) => *destination = p,
+                    None => return false,
+                }
             }
             true
         })
@@ -253,10 +346,37 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 }
 
 #[tauri::command]
-fn notify(title: String, body: String) {
-    let q = |t: &str| format!("\"{}\"", t.replace('\\', "\\\\").replace('"', "\\\"").replace(['\n', '\r'], " "));
-    let script = format!("display notification {} with title {}", q(&body), q(&title));
-    let _ = Command::new("osascript").args(["-e", &script]).spawn();
+fn notify(webview: tauri::Webview, title: String, body: String, target: Option<String>) {
+    let app = webview.app_handle();
+    let ok = match (origin(app), webview.url()) {
+        (Some(o), Ok(u)) => same_origin(&o, &u),
+        _ => false,
+    };
+    if !ok {
+        return;
+    }
+    let state = app.state::<Notifier>();
+    let mut last = lock(&state.last);
+    if last.is_some_and(|t| t.elapsed() < Duration::from_millis(400)) {
+        return;
+    }
+    *last = Some(Instant::now());
+    let clip = |t: &str, max: usize| {
+        t.chars()
+            .filter(|c| !c.is_control() || *c == '\n')
+            .take(max)
+            .collect::<String>()
+    };
+    notice::show(
+        &clip(&title, 120),
+        &clip(&body, 300),
+        target.as_deref().unwrap_or(""),
+    );
+}
+
+#[derive(Default)]
+struct Notifier {
+    last: Mutex<Option<Instant>>,
 }
 
 fn show(app: &AppHandle) {
@@ -269,34 +389,53 @@ fn show(app: &AppHandle) {
 
 fn go(app: &AppHandle, hash: &str) {
     show(app);
-    if let Some(w) = app.get_webview_window(MAIN) {
-        let _ = w.eval(format!("location.hash = {hash:?}"));
+    if let (Some(w), Ok(arg)) = (app.get_webview_window(MAIN), serde_json::to_string(hash)) {
+        let _ = w.eval(format!("location.hash = {arg}"));
     }
 }
 
 fn report(app: &AppHandle, msg: &str) {
     if let Some(w) = app.get_webview_window(MAIN) {
-        let _ = w.eval(format!("window.khineticFailed && window.khineticFailed({msg:?})"));
+        let arg = serde_json::to_string(msg).unwrap_or_else(|_| "\"\"".into());
+        let _ = w.eval(format!(
+            "window.khineticFailed && window.khineticFailed({arg})"
+        ));
     }
 }
 
 fn boot(app: AppHandle) {
-    std::thread::spawn(move || match start_server(&data_dir()) {
-        Ok(start) => {
-            let port = match start {
-                Start::Running(p) => p,
-                Start::Spawned(p, child) => {
-                    *app.state::<Server>().child.lock().unwrap() = Some(child);
-                    p
+    std::thread::spawn(move || {
+        let started = match data_dir() {
+            Some(dir) => start_server(&dir),
+            None => Err("HOME is not set, so Khinetic can't find its data folder.".into()),
+        };
+        match started {
+            Ok(start) => {
+                let state = app.state::<Server>();
+                let port = match start {
+                    Start::Running(p) => p,
+                    Start::Spawned(p, mut child) => {
+                        let mut slot = lock(&state.child);
+                        if state.exiting.load(Ordering::SeqCst) {
+                            drop(slot);
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            return;
+                        }
+                        *slot = Some(child);
+                        p
+                    }
+                };
+                let Ok(url) = Url::parse(&format!("http://localhost:{port}/")) else {
+                    return;
+                };
+                *lock(&state.origin) = Some(url.clone());
+                if let Some(w) = app.get_webview_window(MAIN) {
+                    let _ = w.navigate(url);
                 }
-            };
-            let url = Url::parse(&format!("http://localhost:{port}/")).expect("url");
-            *app.state::<Server>().origin.lock().unwrap() = Some(url.clone());
-            if let Some(w) = app.get_webview_window(MAIN) {
-                let _ = w.navigate(url);
             }
+            Err(e) => report(&app, &e),
         }
-        Err(e) => report(&app, &e),
     });
 }
 
@@ -342,13 +481,27 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         app,
         "View",
         true,
-        &[&home, &summary, &metrics, &search, &PredefinedMenuItem::separator(app)?, &reload, &PredefinedMenuItem::separator(app)?, &PredefinedMenuItem::fullscreen(app, None)?],
+        &[
+            &home,
+            &summary,
+            &metrics,
+            &search,
+            &PredefinedMenuItem::separator(app)?,
+            &reload,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::fullscreen(app, None)?,
+        ],
     )?;
     let window = Submenu::with_items(
         app,
         "Window",
         true,
-        &[&PredefinedMenuItem::minimize(app, None)?, &PredefinedMenuItem::maximize(app, None)?, &PredefinedMenuItem::separator(app)?, &PredefinedMenuItem::close_window(app, None)?],
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::maximize(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::close_window(app, None)?,
+        ],
     )?;
     let help = Submenu::with_items(app, "Help", true, &[&data])?;
     Menu::with_items(app, &[&app_menu, &edit, &view, &window, &help])
@@ -372,7 +525,11 @@ fn on_menu(app: &AppHandle, id: &str) {
             }
         }
         "data" => {
-            let _ = Command::new("open").arg(data_dir()).spawn();
+            if let Some(dir) = data_dir() {
+                let mut cmd = Command::new("open");
+                cmd.arg(dir);
+                reap(cmd);
+            }
         }
         "tray-open" => show(app),
         "tray-new" => go(app, "#/floor"),
@@ -385,7 +542,10 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "tray-open", "Open Khinetic", true, None::<&str>)?;
     let home = MenuItem::with_id(app, "tray-new", "Home", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "tray-quit", "Quit Khinetic", true, None::<&str>)?;
-    let m = Menu::with_items(app, &[&open, &home, &PredefinedMenuItem::separator(app)?, &quit])?;
+    let m = Menu::with_items(
+        app,
+        &[&open, &home, &PredefinedMenuItem::separator(app)?, &quit],
+    )?;
     let icon = tauri::image::Image::from_bytes(include_bytes!("../tray.png"))?;
     TrayIconBuilder::with_id("main")
         .icon(icon)
@@ -394,7 +554,12 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
         .menu(&m)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|t, ev| {
-            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = ev
+            {
                 show(t.app_handle());
             }
         })
@@ -405,22 +570,31 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
 pub fn run() {
     let app = tauri::Builder::default()
         .manage(Server::default())
+        .manage(Notifier::default())
         .invoke_handler(tauri::generate_handler![notify])
-        .menu(|app| menu(app))
+        .menu(menu)
         .on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()))
         .setup(|app| {
             let handle = app.handle().clone();
             build_window(&handle)?;
+            let click = handle.clone();
+            notice::setup(&handle, move |hash| {
+                if hash.is_empty() {
+                    show(&click);
+                } else {
+                    go(&click, &hash);
+                }
+            });
             tray(&handle)?;
             boot(handle);
             Ok(())
         })
         .on_window_event(|w, ev| {
-            if let WindowEvent::CloseRequested { api, .. } = ev {
-                if w.label() == MAIN {
-                    api.prevent_close();
-                    let _ = w.hide();
-                }
+            if let WindowEvent::CloseRequested { api, .. } = ev
+                && w.label() == MAIN
+            {
+                api.prevent_close();
+                let _ = w.hide();
             }
         })
         .build(tauri::generate_context!())
@@ -430,4 +604,50 @@ pub fn run() {
         RunEvent::Exit => stop_server(app),
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn download_names_stay_in_the_folder() {
+        assert_eq!(safe_name("../../etc/passwd"), "-..-etc-passwd");
+        assert_eq!(safe_name(".."), "download");
+        assert_eq!(safe_name(""), "download");
+        assert_eq!(safe_name(".hidden"), "hidden");
+        assert_eq!(safe_name("report.md"), "report.md");
+        assert!(!safe_name("a/b\\c:d").contains(['/', '\\', ':']));
+    }
+
+    #[test]
+    fn origins_match_only_local_same_port() {
+        let o = Url::parse("http://localhost:5000/").unwrap();
+        assert!(same_origin(
+            &o,
+            &Url::parse("http://localhost:5000/#/p/1/chat").unwrap()
+        ));
+        assert!(!same_origin(
+            &o,
+            &Url::parse("http://localhost:5001/").unwrap()
+        ));
+        assert!(!same_origin(
+            &o,
+            &Url::parse("https://localhost:5000/").unwrap()
+        ));
+        assert!(!same_origin(
+            &o,
+            &Url::parse("http://example.com:5000/").unwrap()
+        ));
+        assert!(!same_origin(
+            &o,
+            &Url::parse("http://localhost.evil.com:5000/").unwrap()
+        ));
+    }
+
+    #[test]
+    fn url_file_port() {
+        assert_eq!(port_of("http://khinetic.localhost:7799\n"), Some(7799));
+        assert_eq!(port_of("nonsense"), None);
+    }
 }

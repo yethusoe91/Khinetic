@@ -2917,7 +2917,7 @@ function onRunFinished(r) {
   loadUnseen();
   const n = runNotice(r);
   if (document.hidden && "Notification" in window && Notification.permission === "granted") {
-    const note = new Notification(n.title, { body: n.body, tag: `run-${r.id}` });
+    const note = new Notification(n.title, { body: n.body, tag: `run-${r.id}`, data: { href: n.href } });
     note.onclick = () => { window.focus(); location.hash = n.href; note.close(); };
   }
   toast(`${n.title}${r.cost_usd ? " · " + usd(r.cost_usd) : ""}`, r.status === "ok" ? "ok" : "err", n.href);
