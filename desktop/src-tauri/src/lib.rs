@@ -22,6 +22,7 @@ const EXIT_ALREADY_RUNNING: i32 = 3;
 struct Server {
     child: Mutex<Option<Child>>,
     origin: Mutex<Option<Url>>,
+    failure: Mutex<Option<String>>,
     exiting: AtomicBool,
 }
 
@@ -84,7 +85,57 @@ fn alive(port: u16) -> bool {
         && text.contains(r#""columns":["todo","doing","qa","done"]"#)
 }
 
+fn lock_is_free(dir: &Path) -> bool {
+    let Ok(f) = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(dir.join("khinetic.lock"))
+    else {
+        return true;
+    };
+    match f.try_lock() {
+        Ok(()) => {
+            let _ = f.unlock();
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+fn plist_arg(plist: &str, flag: &str) -> Option<String> {
+    let key = format!("<string>{flag}</string>");
+    let rest = &plist[plist.find(&key)? + key.len()..];
+    let start = rest.find("<string>")? + "<string>".len();
+    let end = rest[start..].find("</string>")?;
+    Some(rest[start..start + end].trim().to_string())
+}
+
+fn agent_port(plist: &str, dir: &Path, default_dir: Option<&Path>) -> Option<u16> {
+    let data = plist_arg(plist, "-data")
+        .map(PathBuf::from)
+        .or_else(|| default_dir.map(Path::to_path_buf))?;
+    if data != dir {
+        return None;
+    }
+    let addr = plist_arg(plist, "-addr").unwrap_or_else(|| "127.0.0.1:7790".into());
+    addr.rsplit_once(':')?.1.parse().ok()
+}
+
+fn launch_agent_port(dir: &Path) -> Option<u16> {
+    let home = home()?;
+    let plist =
+        std::fs::read_to_string(home.join("Library/LaunchAgents/dev.khinetic.plist")).ok()?;
+    let port = agent_port(&plist, dir, Some(&home.join(".khinetic")))?;
+    alive(port).then_some(port)
+}
+
 fn running_port(dir: &Path) -> Option<u16> {
+    if let Some(p) = launch_agent_port(dir) {
+        return Some(p);
+    }
+    if lock_is_free(dir) {
+        return None;
+    }
     let url = std::fs::read_to_string(dir.join("url")).ok()?;
     let port = port_of(&url)?;
     alive(port).then_some(port)
@@ -167,10 +218,14 @@ fn start_server(dir: &Path) -> Result<Start, String> {
     while Instant::now() < end {
         if let Ok(Some(st)) = child.try_wait() {
             if st.code() == Some(EXIT_ALREADY_RUNNING) {
-                std::thread::sleep(Duration::from_millis(500));
-                return running_port(dir)
-                    .map(Start::Running)
-                    .ok_or_else(|| "Another Khinetic is starting. Try again in a moment.".into());
+                let wait = Instant::now() + Duration::from_secs(12);
+                while Instant::now() < wait {
+                    if let Some(p) = running_port(dir) {
+                        return Ok(Start::Running(p));
+                    }
+                    std::thread::sleep(Duration::from_millis(300));
+                }
+                return Err("Another Khinetic is using this data folder but isn't answering. Quit it and try again.".into());
             }
             return Err(format!(
                 "The server stopped ({st}). See {}",
@@ -301,6 +356,13 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .hidden_title(true)
         .traffic_light_position(tauri::LogicalPosition::new(18.0, 22.0))
         .initialization_script(INIT)
+        .on_page_load(|w, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Finished
+                && payload.url().scheme() == "tauri"
+            {
+                show_failure(w.app_handle());
+            }
+        })
         .on_navigation(move |u| {
             if matches!(u.scheme(), "tauri" | "about" | "blob") {
                 return true;
@@ -395,8 +457,16 @@ fn go(app: &AppHandle, hash: &str) {
 }
 
 fn report(app: &AppHandle, msg: &str) {
+    *lock(&app.state::<Server>().failure) = Some(msg.to_string());
+    show_failure(app);
+}
+
+fn show_failure(app: &AppHandle) {
+    let Some(msg) = lock(&app.state::<Server>().failure).clone() else {
+        return;
+    };
     if let Some(w) = app.get_webview_window(MAIN) {
-        let arg = serde_json::to_string(msg).unwrap_or_else(|_| "\"\"".into());
+        let arg = serde_json::to_string(&msg).unwrap_or_else(|_| "\"\"".into());
         let _ = w.eval(format!(
             "window.khineticFailed && window.khineticFailed({arg})"
         ));
@@ -643,6 +713,33 @@ mod tests {
             &o,
             &Url::parse("http://localhost.evil.com:5000/").unwrap()
         ));
+    }
+
+    #[test]
+    fn launch_agent_port_matches_the_data_folder() {
+        let plist = "<array><string>/x/khinetic</string><string>-addr</string>\n    <string>127.0.0.1:7799</string><string>-data</string><string>/Users/me/.khinetic</string></array>";
+        assert_eq!(
+            agent_port(plist, Path::new("/Users/me/.khinetic"), None),
+            Some(7799)
+        );
+        assert_eq!(agent_port(plist, Path::new("/tmp/other"), None), None);
+        let bare = "<array><string>/x/khinetic</string></array>";
+        assert_eq!(
+            agent_port(
+                bare,
+                Path::new("/Users/me/.khinetic"),
+                Some(Path::new("/Users/me/.khinetic"))
+            ),
+            Some(7790)
+        );
+        assert_eq!(
+            agent_port(
+                bare,
+                Path::new("/tmp/other"),
+                Some(Path::new("/Users/me/.khinetic"))
+            ),
+            None
+        );
     }
 
     #[test]
