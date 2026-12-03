@@ -39,6 +39,7 @@ type config struct {
 	dataDir string
 	host    string
 	open    bool
+	parent  int
 }
 
 const (
@@ -72,6 +73,7 @@ func main() {
 	serverFlags(flag.CommandLine, &cfg)
 	flag.Usage = usage
 	flag.BoolVar(&cfg.open, "open", false, "open the browser after starting")
+	flag.IntVar(&cfg.parent, "parent", 0, "stop when the process with this id exits (used by the desktop app)")
 	flag.Parse()
 	if !localName(cfg.host) {
 		log.Fatalf("-host %q must be localhost or end in .localhost", cfg.host)
@@ -79,6 +81,12 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if cfg.parent > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		go watchParent(ctx, cfg.parent, time.Second, cancel)
+	}
 	if err := run(ctx, cfg); err != nil {
 		log.Print(err)
 		if errors.Is(err, errAlreadyRunning) {

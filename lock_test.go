@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDataLockOneServer(t *testing.T) {
@@ -29,4 +31,24 @@ func TestDataLockOneServer(t *testing.T) {
 		t.Fatalf("relock: %v", err)
 	}
 	b.release()
+}
+
+func TestWatchParentStopsWhenParentDiffers(t *testing.T) {
+	done := make(chan struct{})
+	go watchParent(context.Background(), os.Getppid()+1, 10*time.Millisecond, func() { close(done) })
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("watchParent did not notice the parent was gone")
+	}
+}
+
+func TestWatchParentKeepsRunningWithParent(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
+	defer cancel()
+	gone := false
+	watchParent(ctx, os.Getppid(), 10*time.Millisecond, func() { gone = true })
+	if gone {
+		t.Fatal("watchParent stopped while the parent was alive")
+	}
 }
