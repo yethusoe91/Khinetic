@@ -335,7 +335,7 @@ const INIT: &str = r##"
   window.Notification = NativeNotification;
   window.addEventListener("DOMContentLoaded", () => {
     const css = document.createElement("style");
-    css.textContent = "#side { padding-top: 46px !important; } #notifyBtn { display: none !important; } @media (max-width: 900px) { #menuBtn { left: 84px !important; } }";
+    css.textContent = "#side { padding-top: 46px !important; } #notifyBtn { display: none !important; } body.side-mini { grid-template-columns: 84px minmax(0, 1fr) !important; } @media (max-width: 900px) { #menuBtn { left: 84px !important; } }";
     document.head.append(css);
     const d = document.createElement("div");
     d.setAttribute("data-tauri-drag-region", "");
