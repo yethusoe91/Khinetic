@@ -652,6 +652,7 @@ pub fn run() {
         .manage(Notifier::default())
         .manage(update::Updates::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![notify])
         .menu(menu)
         .on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()))

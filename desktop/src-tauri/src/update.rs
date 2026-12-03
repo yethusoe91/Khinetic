@@ -4,9 +4,10 @@ use std::time::Duration;
 
 use tauri::menu::MenuItem;
 use tauri::{AppHandle, Manager, Wry};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_updater::UpdaterExt;
 
-use crate::{Server, get, lock, notice, origin, stop_server};
+use crate::{MAIN, Server, get, lock, notice, origin, stop_server};
 
 const FIRST_CHECK: Duration = Duration::from_secs(90);
 const EVERY: Duration = Duration::from_secs(6 * 3600);
@@ -14,6 +15,7 @@ const WAIT_FOR_AGENTS: Duration = Duration::from_secs(30);
 
 pub const MENU_ID: &str = "update";
 const CHECK_LABEL: &str = "Check for Updates…";
+const CHECKING_LABEL: &str = "Checking for Updates…";
 
 #[derive(Default)]
 pub struct Updates {
@@ -55,11 +57,47 @@ pub fn on_menu(app: &AppHandle) {
     });
 }
 
+fn set_item(app: &AppHandle, text: &str, enabled: bool) {
+    if let Some(item) = lock(&app.state::<Updates>().item).as_ref() {
+        let _ = item.set_text(text);
+        let _ = item.set_enabled(enabled);
+    }
+}
+
+fn dialog(app: &AppHandle, body: &str) -> tauri_plugin_dialog::MessageDialogBuilder<Wry> {
+    let d = app.dialog().message(body);
+    match app.get_webview_window(MAIN) {
+        Some(w) => {
+            let _ = w.show();
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+            d.parent(&w)
+        }
+        None => d,
+    }
+}
+
+fn tell(app: &AppHandle, title: &str, body: &str, kind: MessageDialogKind) {
+    dialog(app, body).title(title).kind(kind).blocking_show();
+}
+
+fn ask_restart(app: &AppHandle, version: &str) -> bool {
+    dialog(app, "The update is installed. Restart Khinetic now to use it, or later from the Khinetic menu. If agents are working, Khinetic waits for them to finish.")
+        .title(format!("Khinetic {version} is ready"))
+        .kind(MessageDialogKind::Info)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "Restart Now".into(),
+            "Later".into(),
+        ))
+        .blocking_show()
+}
+
 fn check(app: &AppHandle, manual: bool) {
     let st = app.state::<Updates>();
     if lock(&st.ready).is_some() || st.busy.swap(true, Ordering::SeqCst) {
         return;
     }
+    set_item(app, CHECKING_LABEL, false);
     let found = tauri::async_runtime::block_on(async {
         let Some(update) = app
             .updater()
@@ -80,22 +118,44 @@ fn check(app: &AppHandle, manual: bool) {
     match found {
         Ok(Some(version)) => {
             *lock(&st.ready) = Some(version.clone());
-            if let Some(item) = lock(&st.item).as_ref() {
-                let _ = item.set_text(format!("Restart to Update to {version}"));
+            set_item(app, &format!("Restart to Update to {version}"), true);
+            if manual {
+                if ask_restart(app, &version) {
+                    restart_when_idle(app);
+                }
+            } else {
+                notice::show(
+                    &format!("Khinetic {version} is ready"),
+                    "Restart Khinetic from its menu to use it, or it updates the next time you open it.",
+                    "",
+                );
             }
-            notice::show(
-                &format!("Khinetic {version} is ready"),
-                "Restart Khinetic from its menu to use it, or it updates the next time you open it.",
-                "",
-            );
         }
-        Ok(None) if manual => notice::show(
-            "Khinetic is up to date",
-            &format!("You're on version {}.", app.package_info().version),
-            "",
-        ),
-        Err(e) if manual => notice::show("Couldn't check for updates", &e, ""),
-        _ => {}
+        Ok(None) => {
+            set_item(app, CHECK_LABEL, true);
+            if manual {
+                tell(
+                    app,
+                    "You're up to date",
+                    &format!(
+                        "Khinetic {} is the newest version.",
+                        app.package_info().version
+                    ),
+                    MessageDialogKind::Info,
+                );
+            }
+        }
+        Err(e) => {
+            set_item(app, CHECK_LABEL, true);
+            if manual {
+                tell(
+                    app,
+                    "Couldn't check for updates",
+                    &format!("{e}\n\nCheck your internet connection and try again."),
+                    MessageDialogKind::Warning,
+                );
+            }
+        }
     }
 }
 
