@@ -75,6 +75,7 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/digest", a.digest)
 	mux.HandleFunc("GET /api/metrics", a.metrics)
 	a.templateRoutes(mux)
+	a.agentRoutes(mux)
 	a.cardActivityRoutes(mux)
 	mux.HandleFunc("GET /api/events", a.sse)
 

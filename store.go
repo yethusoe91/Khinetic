@@ -183,7 +183,7 @@ func OpenStore(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema + runsSchema + attachSchema + depsSchema + templatesSchema + cardEventsSchema); err != nil {
+	if _, err := db.Exec(schema + runsSchema + attachSchema + depsSchema + templatesSchema + cardEventsSchema + agentNotesSchema); err != nil {
 		return nil, err
 	}
 	for _, m := range []string{
@@ -300,6 +300,9 @@ func (s *Store) SaveProject(p Project) (Project, error) {
 }
 
 func (s *Store) DeleteProject(id int64) error {
+	if _, err := s.db.Exec(`DELETE FROM agent_notes WHERE project_id=?`, id); err != nil {
+		return err
+	}
 	_, err := s.db.Exec(`DELETE FROM projects WHERE id=?`, id)
 	return err
 }

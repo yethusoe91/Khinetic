@@ -320,7 +320,7 @@ func expandHome(p string) string {
 }
 
 func (r *Runner) systemPrompt(p Project, s Session) string {
-	return persona(s.Agent).Prompt + fmt.Sprintf("\n\nYou work inside Khinetic, project %q (id %d). The khinetic MCP tools hold this project's board (columns: %s) and shared memory. Check the board with board_list before answering status questions. Suggest new cards with board_propose, not as a text list. If this chat's title is vague or a pasted link, rename it with chat_rename after your first reply. When you offer the user choices, end with a short numbered list (2 to 5 options). Save anything the user will read, reuse or share (report, test plan, test cases, release note, checklist, diagram, small HTML tool) with artifact_save and mention its title. Keep replies short.", p.Name, p.ID, strings.Join(Columns, ", "))
+	return agentPrompt(p, s.Agent, r.store.AgentNote(0, s.Agent), r.store.AgentNote(p.ID, s.Agent))
 }
 
 const (

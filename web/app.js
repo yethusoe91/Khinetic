@@ -251,6 +251,7 @@ async function route() {
     if (h.startsWith("#/summary")) return await summaryView(h.split("/")[2] || "");
     if (h.startsWith("#/metrics")) return await metricsView();
     if (h.startsWith("#/templates")) return await templatesView(+(h.split("/")[2] || 0));
+    if (h.startsWith("#/agents")) return await agentsView(h.split("/")[2] || "", +(h.split("/")[3] || 0));
     if (h.startsWith("#/skills")) return await skillsView(decodeURIComponent(h.split("/")[2] || ""));
     return await floorView(h.split("/")[2] || "");
   } catch (err) {
@@ -512,6 +513,35 @@ function askTemplate(t) {
       const first = $("[data-field]", el); if (first) first.focus();
     }, { cls: "dialog", done: v => resolve(v && typeof v === "object" ? v : null) });
   });
+}
+
+async function agentsView(key, pid) {
+  if (!state.projects) await loadProjects().catch(() => {});
+  if (pid && !state.projects.some(x => x.id === pid)) { location.replace(`#/agents/${key}`); return; }
+  const list = await api("GET", `/api/agents${pid ? `?project=${pid}` : ""}`);
+  const a = list.find(x => x.key === key);
+  if (!a) { location.replace(`#/agents/${list[0].key}${pid ? `/${pid}` : ""}`); return; }
+  const proj = state.projects.find(x => x.id === pid);
+  const mine = pid ? a.project : a.global;
+  $("#main").innerHTML = `<header class="page-head row"><div><h1>Agents</h1><p class="sub">Each agent has a built-in role that improves with Khinetic updates. Add your own standing instructions on top. They are never overwritten, and agents can suggest new ones for you to approve in chat.</p></div></header>
+    <div class="skills agents"><div class="skill-list">${list.map(x => `<a href="#/agents/${x.key}${pid ? `/${pid}` : ""}" class="${pc(x.key)} ${x.key === key ? "on" : ""}">${initials(x.key)}<span><b>${esc(x.name)}</b><span>${x.global || x.project ? "Has your instructions" : "Built-in role only"}</span></span></a>`).join("")}</div>
+    <div class="skill-edit"><form class="form" id="agentForm">
+      <label>Applies to<select id="agentScope"><option value="0">All projects</option>${state.projects.map(x => `<option value="${x.id}" ${x.id === pid ? "selected" : ""}>${esc(x.name)} only</option>`).join("")}</select></label>
+      ${pid && a.global ? `<div class="field-note"><b>From all projects</b><pre class="role-pre">${esc(a.global)}</pre></div>` : ""}
+      <label>Your instructions for ${esc(a.name)}${proj ? ` in ${esc(proj.name)}` : ""} <span class="muted">One per line. They win over the built-in role when they conflict.</span><textarea name="body" rows="10" placeholder="${esc(pid ? "e.g. Use our story template. Link the Jira epic in every story." : "e.g. Write test cases as a table with ID, Steps, Expected. Keep answers under 200 words.")}">${esc(mine)}</textarea></label>
+      <div class="actions">${mine ? `<button type="button" class="danger" id="agentClear">Clear</button>` : ""}<span class="grow"></span><button class="primary">Save</button></div>
+      <details class="role-more"><summary>Built-in role</summary><pre class="role-pre">${esc(a.base)}</pre></details>
+      <details class="role-more"><summary>Full prompt ${esc(a.name)} gets${proj ? ` in ${esc(proj.name)}` : ""}</summary><pre class="role-pre">${esc(a.prompt)}</pre></details>
+    </form></div></div>`;
+  $("#agentScope").onchange = e => { location.hash = `#/agents/${key}${+e.target.value ? `/${e.target.value}` : ""}`; };
+  const save = async body => {
+    if (await attempt(() => api("PUT", `/api/agents/${key}/notes`, { project_id: pid, body }))) { toast(body.trim() ? "Saved" : "Cleared", "ok"); route(); }
+  };
+  $("#agentForm").onsubmit = e => { e.preventDefault(); save(e.target.body.value); };
+  const clear = $("#agentClear");
+  if (clear) clear.onclick = async () => {
+    if (await askConfirm({ title: `Clear your instructions for ${a.name}?`, body: proj ? `Only the ones for ${proj.name}.` : "Only the ones for all projects.", ok: "Clear", danger: true })) save("");
+  };
 }
 
 async function templatesView(id) {
@@ -1207,7 +1237,7 @@ async function renderChat(p, session) {
   };
   const quick = $("#quick");
   const showQuick = () => {
-    const last = data.messages.filter(m => !["tool", "note", "proposal", "btw"].includes(m.role)).pop();
+    const last = data.messages.filter(m => !["tool", "note", "proposal", "role_note", "btw"].includes(m.role)).pop();
     const opts = last && last.role === "assistant" ? quickReplies(last.content) : [];
     quick.hidden = !opts.length || chat.classList.contains("busy");
     quick.innerHTML = opts.map(o => `<button type="button" data-say="${esc(o.say)}">${o.n ? `<b>${o.n}</b>` : ""}<span>${esc(o.label)}</span></button>`).join("");
@@ -1401,7 +1431,31 @@ function proposalHTML(m) {
   </div>`;
 }
 
+function roleNoteHTML(m) {
+  let n;
+  try { n = JSON.parse(m.content); } catch { return ""; }
+  const name = esc(persona(n.agent).name);
+  const where = n.scope === "all" ? "all projects" : "this project";
+  const head = `<div class="prop-head">${svg(ICON.edit, 16)}<b>Suggested instruction for ${name}</b>${n.why ? `<span>${esc(n.why)}</span>` : ""}</div>`;
+  if (n.status) return `<div class="proposal role-note" data-mid="${m.id}">${head}<div class="role-text">${esc(n.text)}</div>
+    <div class="prop-acts ${n.status === "added" ? "done" : "muted"}">${n.status === "added" ? `<span>Added to ${name} for ${where}.</span><a href="#/agents/${esc(n.agent)}/${n.scope === "all" ? 0 : location.hash.match(/^#\/p\/(\d+)/)?.[1] || 0}">Edit instructions</a>` : "<span>Dismissed.</span>"}</div></div>`;
+  return `<div class="proposal role-note" data-mid="${m.id}">${head}
+    <label class="sr-only" for="rn${m.id}">Instruction</label><textarea id="rn${m.id}" class="role-text" rows="2">${esc(n.text)}</textarea>
+    <div class="prop-acts"><button type="button" class="primary" data-rn="add">Add to ${name}</button>
+      <select data-rn-scope aria-label="Where it applies"><option value="project" ${n.scope !== "all" ? "selected" : ""}>This project</option><option value="all" ${n.scope === "all" ? "selected" : ""}>All projects</option></select>
+      <button type="button" data-rn="dismiss">Dismiss</button><span class="muted small">Applies from the next chat. You can change it on the Agents page.</span></div></div>`;
+}
+
 function bindProposals(msgs, p, session) {
+  $$(".role-note [data-rn]", msgs).forEach(b => b.onclick = async () => {
+    const box = b.closest(".role-note");
+    $$("button", box).forEach(x => { x.disabled = true; });
+    const body = { action: b.dataset.rn, text: $("textarea", box).value, scope: $("[data-rn-scope]", box).value };
+    const r = await attempt(() => api("POST", `/api/sessions/${session.id}/role-notes/${box.dataset.mid}`, body));
+    if (!r) { $$("button", box).forEach(x => { x.disabled = false; }); return; }
+    if (r.note.status === "added") toast(`Added to ${persona(r.note.agent).name}`, "ok");
+    box.outerHTML = roleNoteHTML({ id: box.dataset.mid, content: JSON.stringify(r.note) });
+  });
   $$(".proposal", msgs).forEach(box => {
     const btn = $("[data-create]", box);
     if (!btn) return;
@@ -1509,7 +1563,7 @@ function renderMsgs(list) {
   let out = "", group = [];
   const flush = () => { if (group.length) out += stepsHTML(group); group = []; };
   for (const m of list) {
-    if (m.role === "tool" && m.content.startsWith("board propose")) continue;
+    if (m.role === "tool" && /^(board|role) propose/.test(m.content)) continue;
     if (m.role === "tool" || m.role === "note") { group.push(m); continue; }
     flush();
     out += msgHTML(m);
@@ -1589,6 +1643,7 @@ function msgHTML(m) {
   if (m.role === "tool") return `<div class="tools">${chipHTML(m.content)}</div>`;
   if (m.role === "note") return `<div class="note">${md(m.content)}</div>`;
   if (m.role === "proposal") return proposalHTML(m);
+  if (m.role === "role_note") return roleNoteHTML(m);
   if (m.role === "btw") { try { return btwHTML(JSON.parse(m.content)); } catch { return ""; } }
   if (m.role === "error") return `<div class="msg error" role="alert">${esc(m.content)}${timeHTML(m)}</div>`;
   if (m.role === "system") return `<div class="msg system">${esc(m.content)}</div>`;
@@ -2312,6 +2367,7 @@ function settingsView(p, pane) {
   pane.innerHTML = `<form class="form settings" id="projForm">
     <div class="set-grid"><div class="set-col" id="setMain">${projectForm(p)}</div>
       <div class="set-col" id="setSide"><section class="section" id="projUsage" hidden></section>
+        <section class="section"><h4>Agent instructions</h4><p class="muted">Add standing instructions that agents follow in this project only, on top of their built-in roles.</p><div><a class="btn" href="#/agents/${esc(p.default_agent || "lead")}/${p.id}">Edit agent instructions</a></div></section>
         <section class="section danger"><h4>Danger zone</h4><p class="muted">Deleting removes every chat, card and memory in this project.</p>
           <div><button type="button" class="danger" id="delProj">Delete project</button></div></section></div></div>
     <div class="actions set-actions"><span class="grow"></span><button class="primary">Save changes</button></div></form>`;

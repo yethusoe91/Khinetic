@@ -71,6 +71,10 @@ var mcpTools = []mcpTool{
 		"title": str("short title"), "content": str("the full document"),
 		"kind": map[string]any{"type": "string", "enum": ArtifactKinds}, "id": num("artifact id to update"),
 	}, "title", "content")},
+	{"role_propose", "Suggest a standing instruction for your own role, such as an output format, structure or step the user wants every time. The chat shows it with Add and Dismiss buttons; once added, it is part of your role in future chats. Use remember for facts, not this.", obj(map[string]any{
+		"text": str("the instruction, one or two sentences, written to yourself"), "why": str("one line on what the user said that led to this"),
+		"scope": map[string]any{"type": "string", "enum": []string{"project", "all"}, "description": "project (default) or all projects"},
+	}, "text")},
 	{"artifact_list", "List this project's artifacts.", obj(map[string]any{})},
 	{"artifact_read", "Read an artifact by id. Long artifacts come in pages; pass offset to read further.", obj(map[string]any{"id": num("artifact id"), "offset": num("character offset to start from")}, "id")},
 	{"board_propose", "Propose new board cards to the user. The chat shows them with checkboxes and a Create button, so they can add them in one click. Use this instead of listing proposed cards in text and asking.", obj(map[string]any{
@@ -231,6 +235,20 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 			return "", err
 		}
 		return fmt.Sprintf("Showed %d proposed cards to the user with Create buttons. Don't list them again in text; say in one line that they're ready to create, and wait for them.", len(prop.Cards)), nil
+	case "role_propose":
+		s, err := a.chatSession(pid, sid)
+		if err != nil {
+			return "", err
+		}
+		n, err := parseRoleNote(s.Agent, args)
+		if err != nil {
+			return "", err
+		}
+		raw, _ := json.Marshal(n)
+		if _, err := a.store.AddMessage(s.ID, "role_note", string(raw)); err != nil {
+			return "", err
+		}
+		return "Showed the suggested instruction to the user with Add and Dismiss buttons. Mention it in one line and carry on; it applies from the next chat once added.", nil
 	case "chat_rename":
 		s, err := a.chatSession(pid, sid)
 		if err != nil {
