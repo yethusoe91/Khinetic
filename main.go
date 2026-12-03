@@ -80,7 +80,11 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, cfg); err != nil {
-		log.Fatal(err)
+		log.Print(err)
+		if errors.Is(err, errAlreadyRunning) {
+			os.Exit(exitAlreadyRunning)
+		}
+		os.Exit(1)
 	}
 }
 
@@ -129,6 +133,11 @@ func newApp(cfg config) (*App, error) {
 }
 
 func run(ctx context.Context, cfg config) error {
+	lock, err := lockData(cfg.dataDir)
+	if err != nil {
+		return err
+	}
+	defer lock.release()
 	app, err := newApp(cfg)
 	if err != nil {
 		return err
@@ -151,6 +160,9 @@ func run(ctx context.Context, cfg config) error {
 	go func() { errc <- srv.ListenAndServe() }()
 	go func() {
 		if waitUp("http://"+cfg.addr+"/api/meta", 10*time.Second) == nil {
+			if err := lock.publish(url); err != nil {
+				log.Printf("url file: %v", err)
+			}
 			app.drainAllQueues()
 			app.startPending()
 		}
