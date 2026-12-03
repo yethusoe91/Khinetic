@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Khinetic</title>
+<style>
+  :root { color-scheme: light dark; }
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; place-items: center; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; background: #faf9f7; color: #2b2a28; -webkit-user-select: none; cursor: default; }
+  @media (prefers-color-scheme: dark) { body { background: #1c1b1a; color: #e8e6e3; } .sub { color: #9a978f; } }
+  main { text-align: center; max-width: 440px; padding: 24px; }
+  img { width: 72px; height: 72px; }
+  h1 { font-size: 17px; font-weight: 600; margin: 14px 0 4px; }
+  .sub { color: #77746d; margin: 0; }
+  .err { display: none; text-align: left; margin-top: 18px; }
+  .err pre { white-space: pre-wrap; font: 12px/1.5 ui-monospace, Menlo, monospace; background: rgba(127,127,127,.12); border-radius: 8px; padding: 10px 12px; max-height: 260px; overflow: auto; -webkit-user-select: text; }
+  body.failed .err { display: block; }
+  body.failed .dots { display: none; }
+  .dots::after { content: "…"; animation: d 1.2s steps(4) infinite; display: inline-block; width: 1em; text-align: left; overflow: hidden; vertical-align: bottom; }
+  @keyframes d { 0% { width: 0 } 100% { width: 1em } }
+</style>
+</head>
+<body>
+<main>
+  <img src="icon.png" alt="">
+  <h1 id="title">Starting Khinetic<span class="dots"></span></h1>
+  <p class="sub" id="sub">Opening your projects.</p>
+  <div class="err"><pre id="detail"></pre></div>
+</main>
+</body>
+</html>

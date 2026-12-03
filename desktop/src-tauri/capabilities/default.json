@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "The window shows the local Khinetic server. It gets no Tauri commands.",
+  "windows": [],
+  "permissions": []
+}

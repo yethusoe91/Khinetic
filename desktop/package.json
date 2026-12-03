@@ -1,0 +1,16 @@
+{
+  "name": "khinetic-desktop",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "server": "sh scripts/server.sh",
+    "dev": "npm run server && tauri dev",
+    "build": "npm run server && tauri build --bundles app",
+    "dmg": "npm run server && tauri build",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.6"
+  }
+}
