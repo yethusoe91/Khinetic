@@ -362,7 +362,7 @@ await uc("15 QA + PM: default agent, pin a chat, chat-only layout", async () => 
   await sleep(250); await shot("15-sidebar-hover");
   await ev("document.querySelector('#side').dispatchEvent(new MouseEvent('mouseleave'))");
   await go("#/templates");
-  check(!(await ev("document.body.classList.contains('side-mini')")), "sidebar still collapsed off project pages");
+  check(await ev("document.body.classList.contains('side-mini')"), "sidebar not collapsed by default");
   await go(`#/p/${ctx.pid}/chat/${sid}`);
   await ev("document.querySelector('.sessions').dispatchEvent(new MouseEvent('mouseleave'))");
   check(!(await ev("document.querySelector('.sess-tip')")), "hover card stays after leaving");
@@ -371,7 +371,7 @@ await uc("15 QA + PM: default agent, pin a chat, chat-only layout", async () => 
   await ev("document.querySelector('#genGrid [data-layout=simple]').click()");
   await go(`#/p/${ctx.pid}/chat/${sid}`);
   try {
-  check(await ev("getComputedStyle(document.querySelector('[data-nav=floor]')).display === 'none' && getComputedStyle(document.querySelector('.tabs a[href$=\"/board\"]')).display === 'none'"), "floor or board still shown");
+  check(await ev("getComputedStyle(document.querySelector('[data-nav=floor]')).display === 'none' && getComputedStyle(document.querySelector('.rail a[data-tab=board]')).display === 'none'"), "floor or board still shown");
   await go("#/floor");
   await waitFor(`location.hash === '#/p/${ctx.pid}/chat/${sid}'`, "home opens last chat");
   await shot("15-chat-only");

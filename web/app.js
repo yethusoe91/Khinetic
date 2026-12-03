@@ -43,6 +43,8 @@ const ICON = {
   check: '<path d="M5 12l5 5 9-10"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   panel: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path d="M15 10l-2 2 2 2"/>',
+  board: '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
   flower: '<path d="M12 3c2 3 2 6 0 9-2-3-2-6 0-9z"/><path d="M12 12c3-2 6-2 9 0-3 2-6 2-9 0z"/><path d="M12 12c-3-2-6-2-9 0 3 2 6 2 9 0z"/><path d="M12 12v9"/>',
 };
 const INITIALS = { lead: "LD", pm: "PM", qa: "QA", qapm: "QP", helper: "HP" };
@@ -101,7 +103,7 @@ const initials = (key, cls = "") => `<span class="initials ${cls} ${pc(key)}" ar
 
 function sideMiniPref() {
   const pref = localStorage.getItem("sidePref");
-  return pref ? pref === "mini" : /^#\/p\//.test(location.hash);
+  return pref ? pref === "mini" : true;
 }
 
 function setFocus(sid, on) {
@@ -978,12 +980,22 @@ async function projectView(pid, tab, sid) {
     if (location.hash.startsWith(`#/p/${pid}/`)) { toast("That project no longer exists"); location.hash = "#/floor"; }
   }, () => {});
   sessionStorage.setItem("lastProject", pid);
-  const tabs = [["chat", "Chat"], ["board", "Board"], ["artifacts", "Artifacts"], ["skills", "Skills"], ["memory", "Memory"], ["settings", "Settings"]];
+  const tabs = [["chat", "Chat", ICON.chat], ["board", "Board", ICON.board], ["artifacts", "Artifacts", ICON.doc], ["skills", "Skills", ICON.helper], ["memory", "Memory", ICON.brain], ["settings", "Settings", ICON.gear]];
   const main = $("#main");
+  const open = localStorage.getItem("railPref") === "open";
   main.innerHTML = `<header class="page-head row">
       <h1>${esc(p.name)}</h1>
-      <nav class="tabs" aria-label="Project views">${tabs.map(([k, l]) => `<a href="#/p/${pid}/${k}" class="${tab === k ? "on" : ""}" ${tab === k ? 'aria-current="page"' : ""}>${l}</a>`).join("")}</nav>
-    </header><div id="pane" class="pane pane-${tab}"></div>`;
+    </header><div class="proj-body"><div id="pane" class="pane pane-${tab}"></div>
+    <nav class="rail ${open ? "open" : ""}" aria-label="Project views">${tabs.map(([k, l, icon]) => `<a href="#/p/${pid}/${k}" data-tab="${k}" class="${tab === k ? "on" : ""}" ${tab === k ? 'aria-current="page"' : ""} title="${l}" aria-label="${l}">${svg(icon, 18, 1.8)}<span>${l}</span></a>`).join("")}
+      <button type="button" class="icon rail-toggle" aria-expanded="${open}" aria-label="${open ? "Collapse" : "Expand"} project menu" title="${open ? "Collapse" : "Expand"} menu">${svg(ICON.panel, 15)}</button></nav></div>`;
+  $(".rail-toggle", main).onclick = e => {
+    const rail = $(".rail", main), on = !rail.classList.contains("open");
+    rail.classList.toggle("open", on);
+    localStorage.setItem("railPref", on ? "open" : "mini");
+    e.currentTarget.setAttribute("aria-expanded", on);
+    e.currentTarget.setAttribute("aria-label", `${on ? "Collapse" : "Expand"} project menu`);
+    e.currentTarget.title = `${on ? "Collapse" : "Expand"} menu`;
+  };
   const pane = $("#pane");
   if (tab === "chat") return chatView(p, pane, sid);
   if (tab === "board") return boardView(p, pane, sid);
