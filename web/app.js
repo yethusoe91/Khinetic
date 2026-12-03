@@ -2915,7 +2915,8 @@ async function loadUpdate(given) {
     $("#updateOk", box).onclick = async () => loadUpdate(await api("POST", "/api/update/dismiss").catch(() => null));
     return;
   }
-  if (!u || !u.available) { box.hidden = true; return; }
+  const appUpdatesItself = !u?.can_apply && document.documentElement.classList.contains("native-mac");
+  if (!u || !u.available || appUpdatesItself) { box.hidden = true; return; }
   box.hidden = false;
   box.innerHTML = `<b>Khinetic ${esc(u.latest)} is available</b><small>You have ${esc(u.current)}.</small>` +
     (u.can_apply ? `<button type="button" class="primary" id="updateNow">Update</button>` : `<small>Run <code>khinetic update</code> in Terminal.</small>`);

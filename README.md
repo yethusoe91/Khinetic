@@ -52,7 +52,7 @@ Uninstall with `khinetic uninstall`. It stops Khinetic and removes the LaunchAge
 
 ## Desktop app
 
-`desktop/` wraps the same UI in a native macOS window (Tauri 2) with the Khinetic server bundled inside, so it installs like any other app.
+`desktop/` (macOS only) wraps the same UI in a native macOS window (Tauri 2) with the Khinetic server bundled inside, so it installs like any other app.
 
 - If a Khinetic server already runs for the data folder (for example the LaunchAgent from `khinetic install`), the app opens it. Otherwise it starts the bundled server on a free port and stops it when you quit.
 - Closing the window keeps Khinetic running in the menu bar; quit from the menu bar icon or with Cmd+Q.
@@ -71,6 +71,12 @@ npm run dmg     # the app plus a .dmg
 `UNIVERSAL=1 npm run server` builds the bundled server for both Apple Silicon and Intel. Builds are not notarized yet, so the first open needs right-click → Open.
 
 When the desktop app is in `/Applications`, `khinetic install` skips its own browser shortcut app.
+
+### Updates
+
+The app checks GitHub releases 90 seconds after launch and then every 6 hours. It downloads and installs a new version in the background, then shows a notification. **Khinetic → Restart to Update** applies it right away, waiting for running agents to finish first. Otherwise the new version starts the next time you open the app. **Khinetic → Check for Updates…** checks on demand.
+
+Updates are signed with the key in `~/.tauri/khinetic-updater.key`. `npm run build` and `npm run dmg` sign with it when it exists, and take the app version from the latest git tag. The release workflow needs the key and its password as the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. It publishes `Khinetic.app.tar.gz`, the `.dmg` and `latest.json` next to the server archives.
 
 ## Run from source
 

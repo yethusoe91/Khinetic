@@ -33,6 +33,15 @@
     "macOS": {
       "minimumSystemVersion": "11.0",
       "signingIdentity": "-"
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJCMDdFMUNFOEU1OUVEMjMKUldRajdWbU96dUVISzltR3R6alQxdlJsV2lwVTI0ZHNzSWFySTRJdjBYV2dMZmd5VEVUMGtDT1EK",
+      "endpoints": [
+        "https://github.com/yethusoe91/Khinetic/releases/latest/download/latest.json"
+      ]
     }
   }
 }

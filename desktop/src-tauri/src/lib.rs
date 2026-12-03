@@ -1,4 +1,5 @@
 mod notice;
+mod update;
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -65,24 +66,26 @@ fn port_of(url: &str) -> Option<u16> {
     u.port_or_known_default()
 }
 
-fn alive(port: u16) -> bool {
-    let Ok(mut s) =
+fn get(port: u16, path: &str) -> Option<String> {
+    let mut s =
         TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(400))
-    else {
-        return false;
-    };
+            .ok()?;
     let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
-    let req = format!("GET /api/meta HTTP/1.0\r\nHost: localhost:{port}\r\n\r\n");
-    if s.write_all(req.as_bytes()).is_err() {
-        return false;
+    let req = format!("GET {path} HTTP/1.0\r\nHost: localhost:{port}\r\n\r\n");
+    s.write_all(req.as_bytes()).ok()?;
+    let mut raw = Vec::new();
+    s.take(8 << 20).read_to_end(&mut raw).ok()?;
+    let text = String::from_utf8_lossy(&raw);
+    if !(text.starts_with("HTTP/1.0 200") || text.starts_with("HTTP/1.1 200")) {
+        return None;
     }
-    let mut body = Vec::new();
-    if s.take(64 * 1024).read_to_end(&mut body).is_err() {
-        return false;
-    }
-    let text = String::from_utf8_lossy(&body);
-    (text.starts_with("HTTP/1.0 200") || text.starts_with("HTTP/1.1 200"))
-        && text.contains(r#""columns":["todo","doing","qa","done"]"#)
+    text.split_once("\r\n\r\n")
+        .map(|(_, body)| body.to_string())
+}
+
+fn alive(port: u16) -> bool {
+    get(port, "/api/meta")
+        .is_some_and(|body| body.contains(r#""columns":["todo","doing","qa","done"]"#))
 }
 
 fn lock_is_free(dir: &Path) -> bool {
@@ -527,6 +530,7 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         true,
         &[
             &PredefinedMenuItem::about(app, Some("About Khinetic"), None)?,
+            &update::menu_item(app)?,
             &PredefinedMenuItem::separator(app)?,
             &settings,
             &PredefinedMenuItem::separator(app)?,
@@ -605,6 +609,7 @@ fn on_menu(app: &AppHandle, id: &str) {
                 reap(cmd);
             }
         }
+        update::MENU_ID => update::on_menu(app),
         "tray-open" => show(app),
         "tray-new" => go(app, "#/floor"),
         "tray-quit" => app.exit(0),
@@ -645,6 +650,8 @@ pub fn run() {
     let app = tauri::Builder::default()
         .manage(Server::default())
         .manage(Notifier::default())
+        .manage(update::Updates::default())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![notify])
         .menu(menu)
         .on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()))
@@ -660,6 +667,7 @@ pub fn run() {
                 }
             });
             tray(&handle)?;
+            update::spawn(handle.clone());
             boot(handle);
             Ok(())
         })
