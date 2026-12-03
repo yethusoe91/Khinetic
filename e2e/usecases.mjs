@@ -190,7 +190,7 @@ await uc("10 Usage in Settings, Summary and Metrics", async () => {
   const rep = await api(`/api/projects/${ctx.pid}/usage`);
   check(today === "$" + rep.today.cost_usd.toFixed(2), `panel ${today} vs api ${rep.today.cost_usd}`);
   await go("#/floor");
-  await waitFor("document.querySelector('.room')", "floor rooms");
+  await waitFor("document.querySelector('.proj-tile')", "home project tiles");
   check(!(await ev("document.querySelector('#main').textContent.includes('spent today')")), "floor still shows spend");
   await go(`#/metrics?days=7&project=${ctx.pid}`);
   const mruns = +(await waitFor("document.querySelector('.m-tiles .stat b')?.textContent", "metrics tiles"));
@@ -215,7 +215,7 @@ await uc("10 Usage in Settings, Summary and Metrics", async () => {
   const cols = await ev("[...document.querySelectorAll('.set-col')].map(c => [...c.children].map(x => x.dataset.sec || x.id || x.className.split(' ').pop()).join('+')).join(' | ')");
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   check(setUsed > 85, "settings uses only " + setUsed + "% of the width");
-  check(cols === "project+agents | projUsage+skills+danger", "settings columns " + cols);
+  check(cols === "project+agents | projUsage+skills+instructions+danger", "settings columns " + cols);
   return `Shop today ${today} (${runs}); metrics ${mruns} runs; summary ${chats} chats today, ← goes to yesterday; my setup switch saves`;
 });
 

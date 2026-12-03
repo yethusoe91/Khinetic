@@ -2679,7 +2679,7 @@ function settingsView(p, pane) {
   pane.innerHTML = `<form class="form settings" id="projForm">
     <div class="set-grid"><div class="set-col" id="setMain">${projectForm(p)}</div>
       <div class="set-col" id="setSide"><section class="section" id="projUsage" hidden></section>
-        <section class="section"><h4>Agent instructions</h4><p class="muted">Add standing instructions that agents follow in this project only, on top of their built-in roles.</p><div><a class="btn" href="#/agents/${esc(p.default_agent || "lead")}/${p.id}">Edit agent instructions</a></div></section>
+        <section class="section" data-sec="instructions"><h4>Agent instructions</h4><p class="muted">Add standing instructions that agents follow in this project only, on top of their built-in roles.</p><div><a class="btn" href="#/agents/${esc(p.default_agent || "lead")}/${p.id}">Edit agent instructions</a></div></section>
         <section class="section danger"><h4>Danger zone</h4><p class="muted">Deleting removes every chat, card and memory in this project.</p>
           <div><button type="button" class="danger" id="delProj">Delete project</button></div></section></div></div>
     <div class="actions set-actions"><span class="grow"></span><button class="primary">Save changes</button></div></form>`;
