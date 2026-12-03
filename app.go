@@ -20,6 +20,21 @@ func appPath() string {
 	return filepath.Join(home, "Applications", "Khinetic.app")
 }
 
+const desktopBundleID = "dev.khinetic.desktop"
+
+var desktopAppDirs = []string{"/Applications"}
+
+func desktopAppInstalled() bool {
+	home, _ := os.UserHomeDir()
+	for _, d := range append(desktopAppDirs, filepath.Join(home, "Applications")) {
+		b, err := os.ReadFile(filepath.Join(d, "Khinetic.app", "Contents", "Info.plist"))
+		if err == nil && bytes.Contains(b, []byte("<string>"+desktopBundleID+"</string>")) {
+			return true
+		}
+	}
+	return false
+}
+
 func appInfoPlist() string {
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

@@ -50,6 +50,28 @@ Khinetic checks GitHub for a new release every few hours and shows a notice in t
 
 Uninstall with `khinetic uninstall`. It stops Khinetic and removes the LaunchAgent and Khinetic.app; your data stays in `~/.khinetic`. Delete that folder too to remove everything.
 
+## Desktop app
+
+`desktop/` wraps the same UI in a native macOS window (Tauri 2) with the Khinetic server bundled inside, so it installs like any other app.
+
+- If a Khinetic server already runs for the data folder (for example the LaunchAgent from `khinetic install`), the app opens it. Otherwise it starts the bundled server on a free port and stops it when you quit.
+- Closing the window keeps Khinetic running in the menu bar; quit from the menu bar icon or with Cmd+Q.
+- Cmd+, opens Settings. Links to other sites open in your browser, downloads go to `~/Downloads`, and agent notifications show as macOS notifications.
+- `KHINETIC_DATA=/some/folder` points the app at another data folder (default `~/.khinetic`). The server writes its log to `desktop.log` there.
+
+Build it (needs Go, Rust and Node):
+
+```sh
+cd desktop
+npm install
+npm run build   # Khinetic.app in src-tauri/target/release/bundle/macos
+npm run dmg     # the app plus a .dmg
+```
+
+`UNIVERSAL=1 npm run server` builds the bundled server for both Apple Silicon and Intel. Builds are not notarized yet, so the first open needs right-click → Open.
+
+When the desktop app is in `/Applications`, `khinetic install` skips its own browser shortcut app.
+
 ## Run from source
 
 Needs Go 1.25+.

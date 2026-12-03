@@ -151,7 +151,9 @@ func installAgent(cfg config, open bool) error {
 		return fmt.Errorf("Khinetic did not start; see %s", filepath.Join(cfg.dataDir, "khinetic.log"))
 	}
 	fmt.Printf("Khinetic %s is running at %s\nIt starts when you log in. Remove it with: khinetic uninstall\n", version, url)
-	if err := writeApp(url); err != nil {
+	if desktopAppInstalled() {
+		fmt.Println("The Khinetic desktop app is installed; open it to use this server.")
+	} else if err := writeApp(url); err != nil {
 		fmt.Println("Could not add Khinetic.app to ~/Applications:", err)
 	} else {
 		fmt.Println("Open it any time from Khinetic in Launchpad or ~/Applications.")
