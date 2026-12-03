@@ -24,11 +24,15 @@ const desktopBundleID = "dev.khinetic.desktop"
 
 var desktopAppDirs = []string{"/Applications"}
 
+func isDesktopBundle(root string) bool {
+	b, err := os.ReadFile(filepath.Join(root, "Contents", "Info.plist"))
+	return err == nil && bytes.Contains(b, []byte("<string>"+desktopBundleID+"</string>"))
+}
+
 func desktopAppInstalled() bool {
 	home, _ := os.UserHomeDir()
 	for _, d := range append(desktopAppDirs, filepath.Join(home, "Applications")) {
-		b, err := os.ReadFile(filepath.Join(d, "Khinetic.app", "Contents", "Info.plist"))
-		if err == nil && bytes.Contains(b, []byte("<string>"+desktopBundleID+"</string>")) {
+		if isDesktopBundle(filepath.Join(d, "Khinetic.app")) {
 			return true
 		}
 	}
@@ -69,6 +73,9 @@ func appLauncher(url string) string {
 
 func writeApp(url string) error {
 	root := appPath()
+	if isDesktopBundle(root) {
+		return nil
+	}
 	tmp := root + ".new"
 	_ = os.RemoveAll(tmp)
 	for _, d := range []string{"Contents/MacOS", "Contents/Resources"} {
@@ -108,7 +115,7 @@ func writeApp(url string) error {
 
 func removeApp() error {
 	root := appPath()
-	if _, err := os.Stat(root); err != nil {
+	if _, err := os.Stat(root); err != nil || isDesktopBundle(root) {
 		return nil
 	}
 	if _, err := os.Stat(lsregister); err == nil {
