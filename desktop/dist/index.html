@@ -6,26 +6,35 @@
 <style>
   :root { color-scheme: light dark; }
   html, body { height: 100%; margin: 0; }
-  body { display: grid; place-items: center; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; background: #faf9f7; color: #2b2a28; -webkit-user-select: none; cursor: default; }
-  @media (prefers-color-scheme: dark) { body { background: #1c1b1a; color: #e8e6e3; } .sub { color: #9a978f; } }
-  main { text-align: center; max-width: 440px; padding: 24px; }
-  img { width: 72px; height: 72px; }
-  h1 { font-size: 17px; font-weight: 600; margin: 14px 0 4px; }
-  .sub { color: #77746d; margin: 0; }
+  body { display: grid; place-items: center; font: 14px/1.5 ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, sans-serif; background: #FFFCFA; color: #2E2530; -webkit-user-select: none; cursor: default; -webkit-font-smoothing: antialiased; }
+  .drag { position: fixed; inset: 0 0 auto 0; height: 40px; }
+  main { text-align: center; max-width: 460px; padding: 24px; }
+  .mark { width: 76px; height: 76px; border-radius: 24px; background: #C23A6E; display: inline-grid; place-items: center; box-shadow: 0 14px 30px -14px rgba(194, 58, 110, .7); animation: bob 2.4s ease-in-out infinite; }
+  .mark svg { width: 40px; height: 40px; }
+  h1 { font-size: 19px; font-weight: 800; margin: 18px 0 4px; }
+  .sub { color: #6A5E6E; margin: 0; }
   .err { display: none; text-align: left; margin-top: 18px; }
-  .err pre { white-space: pre-wrap; font: 12px/1.5 ui-monospace, Menlo, monospace; background: rgba(127,127,127,.12); border-radius: 8px; padding: 10px 12px; max-height: 260px; overflow: auto; -webkit-user-select: text; }
+  .err pre { white-space: pre-wrap; font: 12px/1.5 ui-monospace, Menlo, monospace; background: #FFF1EC; border-radius: 14px; padding: 12px 14px; max-height: 260px; overflow: auto; -webkit-user-select: text; cursor: text; }
+  .err button { margin-top: 12px; height: 36px; padding: 0 18px; border: 0; border-radius: 12px; background: #C23A6E; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
   body.failed .err { display: block; }
-  body.failed .dots { display: none; }
-  .dots::after { content: "…"; animation: d 1.2s steps(4) infinite; display: inline-block; width: 1em; text-align: left; overflow: hidden; vertical-align: bottom; }
-  @keyframes d { 0% { width: 0 } 100% { width: 1em } }
+  body.failed .mark { animation: none; background: #B8475A; }
+  @keyframes bob { 50% { transform: translateY(-5px) rotate(-3deg); } }
+  @media (prefers-color-scheme: dark) {
+    body { background: #1E1921; color: #F3ECF2; }
+    .sub { color: #A99FAB; }
+    .err pre { background: #2A2330; }
+    .mark { background: #E5679A; }
+  }
 </style>
 </head>
 <body>
+<div class="drag" data-tauri-drag-region></div>
 <main>
-  <img src="icon.png" alt="">
-  <h1 id="title">Starting Khinetic<span class="dots"></span></h1>
-  <p class="sub" id="sub">Opening your projects.</p>
-  <div class="err"><pre id="detail"></pre></div>
+  <span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3c2 3 2 6 0 9-2-3-2-6 0-9z"/><path d="M12 12c3-2 6-2 9 0-3 2-6 2-9 0z"/><path d="M12 12c-3-2-6-2-9 0 3 2 6 2 9 0z"/><path d="M12 12v9"/></svg></span>
+  <h1 id="title">Waking up your team…</h1>
+  <p class="sub" id="sub">Starting Khinetic and opening your projects.</p>
+  <div class="err"><pre id="detail"></pre><p class="sub">Quit Khinetic from the menu bar and open it again.</p></div>
 </main>
+<script src="boot.js"></script>
 </body>
 </html>

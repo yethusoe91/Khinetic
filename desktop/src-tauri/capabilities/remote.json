@@ -1,0 +1,16 @@
+{
+  "identifier": "remote",
+  "description": "The local Khinetic server page may drag the window and show notifications.",
+  "windows": [
+    "main"
+  ],
+  "remote": {
+    "urls": [
+      "http://localhost:*/*"
+    ]
+  },
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "allow-notify"
+  ]
+}

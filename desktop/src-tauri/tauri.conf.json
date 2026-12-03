@@ -9,14 +9,20 @@
   "app": {
     "windows": [],
     "security": {
-      "csp": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:"
-    }
+      "csp": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:"
+    },
+    "macOSPrivateApi": false
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg"],
+    "targets": [
+      "app",
+      "dmg"
+    ],
     "category": "DeveloperTool",
-    "externalBin": ["binaries/khinetic"],
+    "externalBin": [
+      "binaries/khinetic"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
