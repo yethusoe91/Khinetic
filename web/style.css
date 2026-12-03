@@ -1308,3 +1308,7 @@ a.home-row:hover { background: var(--sunk); color: var(--ink); }
 .set-head { margin-bottom: -6px; }
 .set-sub { align-items: flex-end; }
 .set-sub .sub { margin-top: 0; }
+:root[data-scheme="dark"] .proj-tile { background: color-mix(in srgb, var(--tint) 45%, var(--panel)); }
+:root[data-scheme="dark"] .proj-counts span { background: color-mix(in srgb, var(--panel) 70%, transparent); }
+.home-card > .home-empty:last-child:nth-child(2) { margin: auto; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 10px 0 18px; }
+.home-card > .home-empty:last-child:nth-child(2)::before { content: "✓"; width: 44px; height: 44px; border-radius: 15px; display: grid; place-items: center; font-weight: 800; font-size: 20px; background: var(--qa-soft); color: var(--qa-ink); }
