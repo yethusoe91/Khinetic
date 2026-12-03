@@ -366,9 +366,10 @@ await uc("15 QA + PM: default agent, pin a chat, chat-only layout", async () => 
   await go(`#/p/${ctx.pid}/chat/${sid}`);
   await ev("document.querySelector('.sessions').dispatchEvent(new MouseEvent('mouseleave'))");
   check(!(await ev("document.querySelector('.sess-tip')")), "hover card stays after leaving");
-  await ev("document.querySelector('#themeBtn').click()");
-  await waitFor("document.querySelector('#themeMenu [data-layout=simple]')", "layout switch");
-  await ev("document.querySelector('#themeMenu [data-layout=simple]').click(); document.querySelector('#themeBtn').click()");
+  await go("#/settings");
+  await waitFor("document.querySelector('#genGrid [data-layout=simple]')", "layout switch");
+  await ev("document.querySelector('#genGrid [data-layout=simple]').click()");
+  await go(`#/p/${ctx.pid}/chat/${sid}`);
   try {
   check(await ev("getComputedStyle(document.querySelector('[data-nav=floor]')).display === 'none' && getComputedStyle(document.querySelector('.tabs a[href$=\"/board\"]')).display === 'none'"), "floor or board still shown");
   await go("#/floor");

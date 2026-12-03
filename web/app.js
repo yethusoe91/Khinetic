@@ -297,7 +297,7 @@ async function route() {
     if ((m = h.match(/^#\/p\/(\d+)\/(\w+)(?:\/([^/]+))?/))) return await projectView(+m[1], m[2], m[2] === "skills" ? decodeURIComponent(m[3] || "") : m[3] ? +m[3] : null);
     if (h.startsWith("#/summary")) return await summaryView(h.split("/")[2] || "");
     if (h.startsWith("#/metrics")) return await metricsView();
-    if (h.startsWith("#/settings")) { location.replace("#/skills"); return; }
+    if (h.startsWith("#/settings")) return generalView();
     if (h.startsWith("#/templates")) return await templatesView(+(h.split("/")[2] || 0));
     if (h.startsWith("#/agents")) return await agentsView(h.split("/")[2] || "", +(h.split("/")[3] || 0));
     if (h.startsWith("#/skills")) return await skillsView(decodeURIComponent(h.split("/")[2] || ""));
@@ -732,57 +732,48 @@ function setupBreaks() {
   window.drawBreaks = () => BREAKS.forEach(b => reset(b.key));
 }
 
-function setupThemeButton() {
-  const btn = $("#themeBtn");
-  const close = () => { $("#themeMenu")?.remove(); btn.setAttribute("aria-expanded", "false"); document.removeEventListener("mousedown", outside); removeEventListener("resize", close); };
-  const outside = e => { const m = $("#themeMenu"); if (m && !m.contains(e.target) && !btn.contains(e.target)) close(); };
-  const draw = menu => {
-    const cur = document.documentElement.dataset.theme, mode = document.documentElement.dataset.mode;
-    menu.innerHTML = `<div class="menu-label">Theme</div>
-      ${THEMES.map(t => `<button type="button" role="menuitemradio" aria-checked="${t.key === cur}" data-theme="${t.key}" class="${t.key === cur ? "on" : ""}">
+function appearanceHTML() {
+  const cur = document.documentElement.dataset.theme, mode = document.documentElement.dataset.mode;
+  const seg = (label, items, on, attr) => `<div class="mode-seg ${items.length === 2 ? "two" : ""}" role="radiogroup" aria-label="${label}">${items.map(([k, l]) => `<button type="button" role="radio" aria-checked="${k === on}" ${attr}="${k}" class="${k === on ? "on" : ""}">${l}</button>`).join("")}</div>`;
+  return `<section class="gen-card"><h3>Theme</h3>
+      <div class="theme-grid" role="radiogroup" aria-label="Theme">${THEMES.map(t => `<button type="button" role="radio" aria-checked="${t.key === cur}" data-theme="${t.key}" class="theme-pick ${t.key === cur ? "on" : ""}">
         <span class="swatch">${t.dots.map(c => `<i style="background:${c}"></i>`).join("")}</span>
-        <span class="tname"><b>${t.name}</b><small>${t.note}</small></span>${t.key === cur ? svg(ICON.check, 15) : ""}</button>`).join("")}
-      <div class="menu-label">Mode</div>
-      <div class="mode-seg" role="radiogroup" aria-label="Mode">${["system", "light", "dark"].map(m => `<button type="button" role="radio" aria-checked="${m === mode}" data-mode="${m}" class="${m === mode ? "on" : ""}">${m[0].toUpperCase() + m.slice(1)}</button>`).join("")}</div>
-      <div class="menu-label">Layout</div>
-      <div class="mode-seg two" role="radiogroup" aria-label="Layout">${[["simple", "Chat only"], ["full", "Everything"]].map(([k, l]) => { const on = (simpleMode() ? "simple" : "full") === k; return `<button type="button" role="radio" aria-checked="${on}" data-layout="${k}" class="${on ? "on" : ""}" title="${k === "simple" ? "Hide Floor, Summary, Metrics, Skills and the Board, and open your last chat" : "Show every page"}">${l}</button>`; }).join("")}</div>
-      <div class="menu-label">Break reminders</div>
-      <div class="mode-seg two" role="radiogroup" aria-label="Break reminders">${["on", "off"].map(m => { const cur = localStorage.getItem("breaks") === "off" ? "off" : "on"; return `<button type="button" role="radio" aria-checked="${m === cur}" data-breaks="${m}" class="${m === cur ? "on" : ""}">${m === "on" ? "On" : "Off"}</button>`; }).join("")}</div>
-      <div class="menu-foot"><span>Khinetic ${esc(state.meta.version || "")}</span>${state.update?.can_check ? `<button type="button" id="checkUpdate">Check for updates</button>` : ""}</div>`;
-    const save = (k, v) => { try { localStorage.setItem(k, v); } catch {} window.applyTheme(); draw(menu); };
-    $$("[data-theme]", menu).forEach(b => b.onclick = () => save("theme", b.dataset.theme));
-    $$("[data-mode]", menu).forEach(b => b.onclick = () => save("mode", b.dataset.mode));
-    $$("[data-layout]", menu).forEach(b => b.onclick = () => { try { localStorage.setItem("layout", b.dataset.layout); } catch {} applyLayout(); draw(menu); if (simpleMode() && location.hash.startsWith("#/floor")) route(); });
-    $$("[data-breaks]", menu).forEach(b => b.onclick = () => { try { localStorage.setItem("breaks", b.dataset.breaks); } catch {} window.drawBreaks(); draw(menu); });
-    const check = $("#checkUpdate", menu);
-    if (check) check.onclick = async () => {
-      check.disabled = true;
-      check.textContent = "Checking…";
-      const u = await api("POST", "/api/update/check").catch(err => { toast(err.message, "err"); return null; });
-      if (u) {
-        loadUpdate(u);
-        toast(u.available ? `Khinetic ${u.latest} is available` : `You're on the latest version (${u.current})`, "ok");
-      }
-      draw(menu);
-    };
+        <span class="tname"><b>${t.name}</b><small>${t.note}</small></span>${t.key === cur ? svg(ICON.check, 15) : ""}</button>`).join("")}</div>
+      <h4>Mode</h4>${seg("Mode", [["system", "System"], ["light", "Light"], ["dark", "Dark"]], mode, "data-mode")}
+    </section>
+    <section class="gen-card"><h3>Layout</h3><p class="muted">Chat only hides Floor, Summary, Metrics, Skills and the Board, and opens your last chat.</p>
+      ${seg("Layout", [["simple", "Chat only"], ["full", "Everything"]], simpleMode() ? "simple" : "full", "data-layout")}
+      <h4>Break reminders</h4><p class="muted">A nudge to drink water every 30 minutes and to take a break every 2 hours.</p>
+      ${seg("Break reminders", [["on", "On"], ["off", "Off"]], localStorage.getItem("breaks") === "off" ? "off" : "on", "data-breaks")}
+    </section>
+    <section class="gen-card"><h3>About</h3><p>Khinetic ${esc(state.meta?.version || "")}</p>
+      ${state.update?.can_check ? `<button type="button" id="checkUpdate">Check for updates</button>` : ""}</section>`;
+}
+
+function bindAppearance(el, redraw) {
+  const save = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+  $$("[data-theme]", el).forEach(b => b.onclick = () => { save("theme", b.dataset.theme); window.applyTheme(); redraw(); });
+  $$("[data-mode]", el).forEach(b => b.onclick = () => { save("mode", b.dataset.mode); window.applyTheme(); redraw(); });
+  $$("[data-layout]", el).forEach(b => b.onclick = () => { save("layout", b.dataset.layout); applyLayout(); redraw(); });
+  $$("[data-breaks]", el).forEach(b => b.onclick = () => { save("breaks", b.dataset.breaks); window.drawBreaks(); redraw(); });
+  const check = $("#checkUpdate", el);
+  if (check) check.onclick = async () => {
+    check.disabled = true;
+    check.textContent = "Checking…";
+    const u = await api("POST", "/api/update/check").catch(err => { toast(err.message, "err"); return null; });
+    if (u) {
+      loadUpdate(u);
+      toast(u.available ? `Khinetic ${u.latest} is available` : `You're on the latest version (${u.current})`, "ok");
+    }
+    redraw();
   };
-  btn.onclick = () => {
-    if ($("#themeMenu")) { close(); return; }
-    const menu = document.createElement("div");
-    menu.id = "themeMenu";
-    menu.className = "menu theme-menu";
-    menu.setAttribute("role", "menu");
-    draw(menu);
-    document.body.appendChild(menu);
-    const r = btn.closest(".side-bottom").getBoundingClientRect();
-    menu.style.left = Math.max(8, r.left) + "px";
-    menu.style.bottom = (innerHeight - r.top + 8) + "px";
-    btn.setAttribute("aria-expanded", "true");
-    menu.onkeydown = e => { if (e.key === "Escape") { close(); btn.focus(); } };
-    document.addEventListener("mousedown", outside);
-    addEventListener("resize", close);
-    $("button.on", menu)?.focus();
-  };
+}
+
+function generalView() {
+  $("#main").innerHTML = `${settingsHead("settings")}<div class="gen-grid" id="genGrid"></div>`;
+  const grid = $("#genGrid");
+  const draw = () => { grid.innerHTML = appearanceHTML(); bindAppearance(grid, draw); };
+  draw();
 }
 
 const TINTS = ["var(--accent-soft)", "var(--lead-soft)", "var(--qa-soft)", "var(--pm-soft)", "var(--helper-soft)", "var(--qapm-soft)"];
@@ -2770,7 +2761,7 @@ function importSkillsModal(scope) {
 
 const skillTitle = n => n.replace(/[-_]+/g, " ").replace(/^./, c => c.toUpperCase());
 
-const SETTINGS_TABS = [["skills", "Skills"], ["agents", "Agents"], ["templates", "Templates"]];
+const SETTINGS_TABS = [["settings", "General"], ["skills", "Skills"], ["agents", "Agents"], ["templates", "Templates"]];
 const settingsHead = cur => `<header class="page-head row set-head"><h1>Settings</h1><nav class="tabs" aria-label="Settings">${SETTINGS_TABS.map(([k, l]) => `<a href="#/${k}" class="${k === cur ? "on" : ""}" ${k === cur ? 'aria-current="page"' : ""}>${l}</a>`).join("")}</nav></header>`;
 
 function skillLinks(scope, skills, name) {
@@ -3072,7 +3063,6 @@ function listen() {
   $(".skip").onclick = e => { e.preventDefault(); $("#main").focus(); };
   setupNotifyButton();
   applyLayout();
-  setupThemeButton();
   setupBreaks();
   loadUpdate();
   await loadProjects();
