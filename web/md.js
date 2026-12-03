@@ -35,7 +35,8 @@
         i++;
         while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
         i++;
-        out += "<pre><code>" + esc(buf.join("\n")) + "</code></pre>";
+        const code = "<pre><code>" + esc(buf.join("\n")) + "</code></pre>";
+        out += fence[1] === "mermaid" ? '<div class="mmd">' + code + "</div>" : code;
         continue;
       }
       if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {

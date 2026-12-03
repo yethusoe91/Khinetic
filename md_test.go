@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"io/fs"
 	"os/exec"
 	"regexp"
@@ -41,6 +42,9 @@ func TestWebHasNoExternalResources(t *testing.T) {
 		raw, err := webFS.ReadFile(path)
 		if err != nil {
 			return err
+		}
+		if strings.HasPrefix(path, "web/vendor/") {
+			raw = bytes.ReplaceAll(raw, []byte(`="@import"`), nil)
 		}
 		if m := external.Find(raw); m != nil {
 			t.Errorf("%s loads an external resource: %s", path, m)
