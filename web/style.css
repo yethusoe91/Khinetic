@@ -1295,10 +1295,10 @@ a.home-row:hover { background: var(--sunk); color: var(--ink); }
 .skill-list .sk-txt { display: flex; -webkit-line-clamp: unset; color: inherit; font-size: inherit; }
 .skill-list .sk-txt > span { font-size: 12px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .danger-ghost { height: 34px; padding: 0 14px; border: 0; background: none; box-shadow: none; font-weight: 600; }
-.msg.user .body.long { max-height: 260px; overflow: hidden; position: relative; cursor: pointer; }
-.msg.user .body.long::after { content: "Show all"; position: absolute; inset: auto 0 0 0; padding: 40px 16px 10px; text-align: center; font-weight: 700; font-size: 13px; color: var(--accent-ink); background: linear-gradient(transparent, var(--accent-soft) 60%); }
-.msg.user .body.long.open { max-height: none; cursor: auto; }
-.msg.user .body.long.open::after { display: none; }
+.msg.user .body.long { max-height: 260px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.msg.user .body.long.open { max-height: none; -webkit-mask-image: none; mask-image: none; }
+.fold-btn { align-self: flex-end; height: 28px; padding: 0 12px; margin-top: 4px; font-size: 12.5px; font-weight: 700; border-radius: 10px; color: var(--accent-ink); background: var(--accent-soft); border: 0; box-shadow: none; }
+@media (max-width: 900px) { body.focus #main { padding-top: 66px; } body.focus .pane-chat { height: calc(100vh - 84px); } }
 .sess:hover .txt, .sess:focus-within .txt { padding-right: 66px; }
 .pane-chat .sess:hover .txt, .pane-chat .sess:focus-within .txt { padding-right: 56px; }
 .sess .pin, .sess .del { border: 0; box-shadow: none; background: transparent; }

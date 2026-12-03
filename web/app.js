@@ -568,7 +568,11 @@ async function agentsView(key, pid) {
   if (pid && !state.projects.some(x => x.id === pid)) { location.replace(`#/agents/${key}`); return; }
   const list = await api("GET", `/api/agents${pid ? `?project=${pid}` : ""}`);
   const a = list.find(x => x.key === key);
-  if (!a) { location.replace(`#/agents/${list[0].key}${pid ? `/${pid}` : ""}`); return; }
+  if (!a) {
+    if (list.length) location.replace(`#/agents/${list[0].key}${pid ? `/${pid}` : ""}`);
+    else $("#main").innerHTML = `<div class="empty"><h3>No agents</h3><p>Khinetic has no agents to show.</p></div>`;
+    return;
+  }
   const proj = state.projects.find(x => x.id === pid);
   const mine = pid ? a.project : a.global;
   $("#main").innerHTML = `${settingsHead("agents")}<header class="page-head row set-sub"><div><p class="sub">Each agent has a built-in role that improves with Khinetic updates. Add your own standing instructions on top. They are never overwritten, and agents can suggest new ones for you to approve in chat.</p></div></header>
@@ -872,7 +876,7 @@ async function homeView() {
   }, () => {});
   const draw = async () => {
     let rooms;
-    try { rooms = await api("GET", "/api/floor"); } catch (err) { if (!lastNow) { errorState($("#homeNow") || main, err, route); lastNow = "error"; } return; }
+    try { rooms = await api("GET", "/api/floor"); } catch (err) { if (!lastNow && $("#homeNow")) { errorState($("#homeNow"), err, route); lastNow = "error"; } return; }
     const now = $("#homeNow");
     if (!now) return;
     state.floor = rooms;
@@ -893,6 +897,8 @@ async function homeView() {
   };
   drawNeeds();
   await draw();
+  if (!$("#homeNow")) return;
+  clearInterval(state.floorTimer);
   state.floorTimer = setInterval(draw, 2000);
 }
 
@@ -948,6 +954,8 @@ async function floorView(filter = "") {
     el.innerHTML = shown.map(r => roomHTML(r, filter === "working")).join("") || `<div class="empty small floor-empty"><p>${FLOOR_FILTERS.working.empty}</p></div>`;
   };
   await draw();
+  if (!$("#floor")) return;
+  clearInterval(state.floorTimer);
   state.floorTimer = setInterval(draw, 2000);
 }
 
@@ -1807,6 +1815,16 @@ function btwHTML(b) {
   return `<div class="btw"><div class="btw-q"><span class="btw-tag">Side question</span>${esc(b.q)}</div><div class="btw-a">${b.a ? md(b.a) : `<span class="muted">Thinking…</span>`}</div>${b.a ? `<div class="btw-foot">Answered without interrupting · not added to the agent's work${b.cost_usd ? ` · ${usd(b.cost_usd)}` : ""}</div>` : ""}</div>`;
 }
 
+const openLong = new Set();
+
+function userBody(m) {
+  const html = esc(m.content).replace(/\n/g, "<br>");
+  const long = m.content.length > 700 || m.content.split("\n").length > 14;
+  if (!long) return `<div class="body">${html}</div>`;
+  const open = openLong.has(m.id);
+  return `<div class="body long ${open ? "open" : ""}">${html}</div><button type="button" class="fold-btn" data-fold="${m.id}" aria-expanded="${open}">${open ? "Show less" : "Show all"}</button>`;
+}
+
 function msgHTML(m) {
   if (m.role === "tool") return `<div class="tools">${chipHTML(m.content)}</div>`;
   if (m.role === "note") return `<div class="note">${md(m.content)}</div>`;
@@ -1815,7 +1833,7 @@ function msgHTML(m) {
   if (m.role === "btw") { try { return btwHTML(JSON.parse(m.content)); } catch { return ""; } }
   if (m.role === "error") return `<div class="msg error" role="alert">${esc(m.content)}${timeHTML(m)}</div>`;
   if (m.role === "system") return `<div class="msg system">${esc(m.content)}</div>`;
-  if (m.role === "user") return `<div class="msg user">${m.content ? `<div class="body ${m.content.length > 700 || m.content.split("\n").length > 14 ? "long" : ""}">${esc(m.content).replace(/\n/g, "<br>")}</div>` : ""}${attachmentsHTML(m.attachments)}${timeHTML(m)}</div>`;
+  if (m.role === "user") return `<div class="msg user">${m.content ? userBody(m) : ""}${attachmentsHTML(m.attachments)}${timeHTML(m)}</div>`;
   const hasTable = window.mdTables(m.content).length > 0;
   return `<div class="msg assistant"><div class="body">${md(m.content)}</div><div class="msg-actions"><button type="button" class="icon copy" title="Copy" aria-label="Copy message" data-copy="${esc(m.content)}">${svg(ICON.copy, 15)}</button>${hasTable ? `<button type="button" class="copy-as" data-copy-as="tsv" data-src="${esc(m.content)}">Copy for Sheets</button>` : ""}<button type="button" class="copy-as" data-copy-as="jira" data-src="${esc(m.content)}">Copy for Jira</button></div>${timeHTML(m)}</div>`;
 }
@@ -3089,8 +3107,15 @@ function listen() {
     if (document.body.classList.contains("focus") && !typing) $(".focus-btn")?.click();
   });
   document.addEventListener("click", e => {
-  const lb = e.target.closest(".msg.user .body.long");
-  if (lb && !lb.classList.contains("open") && !getSelection().toString()) lb.classList.add("open");
+  const fold = e.target.closest("[data-fold]");
+  if (fold) {
+    const body = fold.previousElementSibling, open = !body.classList.contains("open");
+    body.classList.toggle("open", open);
+    fold.setAttribute("aria-expanded", open);
+    fold.textContent = open ? "Show less" : "Show all";
+    if (open) openLong.add(+fold.dataset.fold); else openLong.delete(+fold.dataset.fold);
+    return;
+  }
     const full = e.target.closest("[data-full]");
     if (full) { openFull(full.closest(".blk, .mmd")); return; }
     const as = e.target.closest("[data-copy-as]");

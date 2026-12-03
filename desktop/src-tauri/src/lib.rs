@@ -335,11 +335,11 @@ const INIT: &str = r##"
   window.Notification = NativeNotification;
   window.addEventListener("DOMContentLoaded", () => {
     const css = document.createElement("style");
-    css.textContent = "#side { padding-top: 46px !important; } #notifyBtn { display: none !important; }";
+    css.textContent = "#side { padding-top: 46px !important; } #notifyBtn { display: none !important; } @media (max-width: 900px) { #menuBtn { left: 84px !important; } }";
     document.head.append(css);
     const d = document.createElement("div");
     d.setAttribute("data-tauri-drag-region", "");
-    d.style.cssText = "position:fixed;top:0;left:0;right:0;height:24px;z-index:40";
+    d.style.cssText = "position:fixed;top:0;left:0;right:0;height:24px;z-index:34";
     document.body.append(d);
   });
 })();
