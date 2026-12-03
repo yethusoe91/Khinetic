@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -580,24 +581,29 @@ func (a *App) floor(w http.ResponseWriter, r *http.Request) {
 	cutoff := time.Now().Add(-72 * time.Hour).UTC().Format(time.RFC3339)
 	for _, p := range ps {
 		rm := room{Project: p, Agents: []floorAgent{}, Counts: map[string]int{}}
-		ss, _ := a.store.Sessions(p.ID)
-		for i, s := range ss {
-			st, running := active[s.ID]
-			if !running && (i >= 6 || s.UpdatedAt < cutoff) {
+		ss, _ := a.store.RecentSessions(p.ID, cutoff, 6)
+		seen := map[int64]bool{}
+		for _, s := range ss {
+			seen[s.ID] = true
+		}
+		for id := range active {
+			if seen[id] {
 				continue
 			}
+			if s, err := a.store.Session(id); err == nil && s.ProjectID == p.ID {
+				ss = append(ss, s)
+			}
+		}
+		sort.SliceStable(ss, func(i, j int) bool { return ss[i].UpdatedAt > ss[j].UpdatedAt })
+		for _, s := range ss {
 			fa := floorAgent{SessionID: s.ID, ProjectID: p.ID, Title: s.Title, Agent: s.Agent, State: "idle", UpdatedAt: s.UpdatedAt}
-			if running {
+			if st, running := active[s.ID]; running {
 				fa.State, fa.Activity, fa.Seconds = "working", st.Activity, int(time.Since(st.StartedAt).Seconds())
 			}
 			rm.Agents = append(rm.Agents, fa)
 		}
-		cs, _ := a.store.Cards(p.ID)
-		for _, c := range cs {
-			rm.Counts[c.Column]++
-			if c.Kind == "bug" && c.Column != "done" {
-				rm.Counts["bugs"]++
-			}
+		if counts, err := a.store.CardCounts(p.ID); err == nil {
+			rm.Counts = counts
 		}
 		out = append(out, rm)
 	}

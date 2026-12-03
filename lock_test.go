@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -50,5 +51,20 @@ func TestWatchParentKeepsRunningWithParent(t *testing.T) {
 	watchParent(ctx, os.Getppid(), 10*time.Millisecond, func() { gone = true })
 	if gone {
 		t.Fatal("watchParent stopped while the parent was alive")
+	}
+}
+
+func TestTrimLog(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "khinetic.log")
+	if err := os.WriteFile(path, make([]byte, 100), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	trimLog(path, 200)
+	if st, _ := os.Stat(path); st.Size() != 100 {
+		t.Fatalf("small log trimmed: %d", st.Size())
+	}
+	trimLog(path, 50)
+	if st, _ := os.Stat(path); st.Size() != 0 {
+		t.Fatalf("big log kept: %d", st.Size())
 	}
 }

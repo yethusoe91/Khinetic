@@ -146,6 +146,7 @@ func run(ctx context.Context, cfg config) error {
 		return err
 	}
 	defer lock.release()
+	trimLog(filepath.Join(cfg.dataDir, "khinetic.log"), maxLogSize)
 	app, err := newApp(cfg)
 	if err != nil {
 		return err
@@ -325,4 +326,12 @@ Commands:
 With no command, Khinetic runs in this terminal with these flags:
 `)
 	flag.PrintDefaults()
+}
+
+const maxLogSize = 8 << 20
+
+func trimLog(path string, limit int64) {
+	if st, err := os.Stat(path); err == nil && st.Size() > limit {
+		_ = os.Truncate(path, 0)
+	}
 }

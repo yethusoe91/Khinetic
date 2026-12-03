@@ -224,14 +224,20 @@ function liveCount(pid) {
   return r ? r.agents.filter(a => a.state === "working").length : 0;
 }
 
+function setHTML(el, html) {
+  if (el._html === html) return;
+  el._html = html;
+  el.innerHTML = html;
+}
+
 function drawProjectList() {
   const cur = location.hash.match(/^#\/p\/(\d+)/)?.[1];
-  $("#projectList").innerHTML = state.projects.map(p => {
+  setHTML($("#projectList"), state.projects.map(p => {
     const n = liveCount(p.id);
     const u = state.unseen.filter(r => r.project_id === p.id).length;
     const tip = [p.name, n ? `${n} live` : "", u ? `${u} update${u > 1 ? "s" : ""} to check` : ""].filter(Boolean).join(" · ");
     return `<a href="#/p/${p.id}/chat" class="${cur == p.id ? "on" : ""}" title="${esc(tip)}"><span class="dot ${n ? "live" : ""}" aria-hidden="true"></span><span class="mini-initial" aria-hidden="true">${esc([...p.name.trim()][0] || "?").toUpperCase()}</span><span class="name">${esc(p.name)}</span>${n ? `<span class="live-n">${n} live</span>` : ""}${u ? `<span class="unseen-n" aria-label="${u} unseen">${u}</span>` : ""}</a>`;
-  }).join("");
+  }).join(""));
   drawRecent();
   markUnseenChats();
 }
@@ -257,7 +263,7 @@ function drawRecent() {
   const cur = location.hash.match(/^#\/p\/\d+\/chat\/(\d+)/)?.[1];
   const draw = (box, head, list) => {
     $(head).hidden = box.hidden = !list.length;
-    box.innerHTML = list.map(s => recentRow(s, live, cur)).join("");
+    setHTML(box, list.map(s => recentRow(s, live, cur)).join(""));
   };
   draw($("#pinnedList"), "#pinnedHead", state.pinned || []);
   draw($("#recentList"), "#recentHead", state.recent || []);
@@ -283,7 +289,7 @@ function setNav() {
 }
 
 async function route() {
-  clearInterval(state.floorTimer);
+  stopFloor();
   document.body.classList.remove("focus");
   closeModal();
   setSide(false);
@@ -887,10 +893,23 @@ async function homeView() {
   };
   drawNeeds();
   await draw();
-  if (!$("#homeNow")) return;
-  clearInterval(state.floorTimer);
-  state.floorTimer = setInterval(draw, 2000);
+  pollFloor(draw, () => $("#homeNow"));
 }
+
+function pollFloor(draw, mounted) {
+  clearInterval(state.floorTimer);
+  state.floorDraw = null;
+  if (!mounted()) return;
+  state.floorDraw = () => mounted() ? draw() : stopFloor();
+  state.floorTimer = setInterval(() => { if (!document.hidden) state.floorDraw?.(); }, 3000);
+}
+
+function stopFloor() {
+  clearInterval(state.floorTimer);
+  state.floorDraw = null;
+}
+
+document.addEventListener("visibilitychange", () => { if (!document.hidden) state.floorDraw?.(); });
 
 async function floorView(filter = "") {
   if (!FLOOR_FILTERS[filter]) filter = "";
@@ -944,9 +963,7 @@ async function floorView(filter = "") {
     el.innerHTML = shown.map(r => roomHTML(r, filter === "working")).join("") || `<div class="empty small floor-empty"><p>${FLOOR_FILTERS.working.empty}</p></div>`;
   };
   await draw();
-  if (!$("#floor")) return;
-  clearInterval(state.floorTimer);
-  state.floorTimer = setInterval(draw, 2000);
+  pollFloor(draw, () => $("#floor"));
 }
 
 async function projectView(pid, tab, sid) {
@@ -1025,8 +1042,9 @@ function miniTips(box, { row, text, title, sub }) {
   box.addEventListener("focusout", hide);
   box.addEventListener("click", hide);
   box.addEventListener("scroll", hide, { capture: true, passive: true });
-  addEventListener("hashchange", hide);
 }
+
+addEventListener("hashchange", () => hideTip?.());
 
 const chatTipSub = a => [agentName(a.dataset.agent), $(".meta, .rc-p", a)?.textContent || "", a.closest(".sess-group")?.getAttribute("aria-label") === "Pinned" || a.closest("#pinnedList") ? "pinned" : ""].filter(Boolean).join(" · ");
 
@@ -1450,6 +1468,7 @@ async function renderChat(p, session) {
     clearInterval(chat._watch);
     const t = chat._watch = setInterval(async () => {
       if ($("#chat") !== chat || streaming || !location.hash.endsWith(`/chat/${session.id}`)) return clearInterval(t);
+      if (document.hidden) return;
       const d = await refreshPending();
       if (!d) return;
       if (d.messages.length !== shown) {
@@ -1525,12 +1544,30 @@ async function renderChat(p, session) {
     setBusy(true);
     streaming = true;
     clearInterval(chat._watch);
-    let acc = "";
+    let acc = "", raf = 0, paintTo = null;
+    const flush = () => {
+      if (!raf) return;
+      cancelAnimationFrame(raf);
+      raf = 0;
+      paintTo.innerHTML = md(acc);
+    };
     try {
       await stream(`/api/sessions/${session.id}/messages`, { text, attachments: files.map(f => f.id) }, (ev, d) => {
         const stick = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
         const body = $(".body", bubble);
-        if (ev === "chunk") { acc += d.text; bubble.classList.remove("typing"); bubble.classList.add("streaming"); body.innerHTML = md(acc); }
+        if (ev !== "chunk") flush();
+        if (ev === "chunk") {
+          acc += d.text;
+          bubble.classList.remove("typing");
+          bubble.classList.add("streaming");
+          paintTo = body;
+          if (!raf) raf = requestAnimationFrame(() => {
+            raf = 0;
+            const keep = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
+            paintTo.innerHTML = md(acc);
+            if (keep) msgs.scrollTop = msgs.scrollHeight;
+          });
+        }
         else if (ev === "note") { liveSteps(msgs, bubble).insertAdjacentHTML("beforeend", `<div class="note">${md(d.text)}</div>`); acc = ""; body.innerHTML = ""; bubble.classList.add("typing"); bubble.classList.remove("streaming"); }
         else if (ev === "tool") { addTool(liveSteps(msgs, bubble), d.text); const u = pageURL(d.text); if (u) $("#pageSlot", chat).innerHTML = pageLinkHTML(u); }
         else if (ev === "user") { msgs.insertBefore(htmlEl(msgHTML({ role: "user", content: d.text, attachments: d.attachments })), bubble); refreshPending(); }
@@ -1539,6 +1576,7 @@ async function renderChat(p, session) {
         else if (ev === "error") msgs.insertAdjacentHTML("beforeend", d.message === "stopped" ? msgHTML({ role: "system", content: "Stopped." }) : msgHTML({ role: "error", content: d.message }));
         if (stick) msgs.scrollTop = msgs.scrollHeight;
       });
+      flush();
     } catch (err) {
       msgs.insertAdjacentHTML("beforeend", msgHTML({ role: "error", content: err.message }));
     }
@@ -2395,7 +2433,8 @@ async function copyDiagram(box) {
   }
 }
 
-new MutationObserver(() => {
+new MutationObserver(muts => {
+  if (!muts.some(m => [...m.addedNodes].some(n => n.nodeType === 1 && !n.closest("#side")))) return;
   clearTimeout(mmdTimer);
   mmdTimer = setTimeout(() => { drawDiagrams(); decorateBlocks(); }, 150);
 }).observe(document.documentElement, { childList: true, subtree: true });

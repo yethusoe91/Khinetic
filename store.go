@@ -178,7 +178,7 @@ CREATE INDEX IF NOT EXISTS idx_memories_project ON memories(project_id);
 `
 
 func OpenStore(path string) (*Store, error) {
-	db, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)")
 	if err != nil {
 		return nil, err
 	}
@@ -320,6 +320,45 @@ func (s *Store) Sessions(projectID int64) ([]Session, error) {
 			return nil, err
 		}
 		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) RecentSessions(projectID int64, since string, limit int) ([]Session, error) {
+	rows, err := s.db.Query(`SELECT id,project_id,title,agent,claude_id,card_id,pinned,created_at,updated_at FROM sessions WHERE project_id=? AND updated_at>=? ORDER BY updated_at DESC LIMIT ?`, projectID, since, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Session{}
+	for rows.Next() {
+		var x Session
+		if err := rows.Scan(&x.ID, &x.ProjectID, &x.Title, &x.Agent, &x.ClaudeID, &x.CardID, &x.Pinned, &x.CreatedAt, &x.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) CardCounts(projectID int64) (map[string]int, error) {
+	rows, err := s.db.Query(`SELECT col, kind='bug' AND col<>'done', COUNT(*) FROM cards WHERE project_id=? GROUP BY col, kind='bug' AND col<>'done'`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var col string
+		var bug bool
+		var n int
+		if err := rows.Scan(&col, &bug, &n); err != nil {
+			return nil, err
+		}
+		out[col] += n
+		if bug {
+			out["bugs"] += n
+		}
 	}
 	return out, rows.Err()
 }

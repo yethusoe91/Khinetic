@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -287,5 +288,38 @@ func TestSSEEndsOnHubClose(t *testing.T) {
 		t.Fatal("nil channel")
 	} else if _, ok := <-ch; ok {
 		t.Fatal("subscribe after close must return a closed channel")
+	}
+}
+
+func TestFloorCountsAndRecentChats(t *testing.T) {
+	a := newTestApp(t)
+	p := mustProject(t, a.store, "Counts")
+	for _, c := range []Card{
+		{ProjectID: p.ID, Title: "a", Column: "todo", Kind: "bug"},
+		{ProjectID: p.ID, Title: "b", Column: "done", Kind: "bug"},
+		{ProjectID: p.ID, Title: "c", Column: "todo", Kind: "task"},
+	} {
+		if _, err := a.store.SaveCard(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 8; i++ {
+		if _, err := a.store.CreateSession(p.ID, fmt.Sprintf("chat %d", i), "qa", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := do(t, a.routes(), "GET", "/api/floor", nil)
+	var rooms []struct {
+		Counts map[string]int `json:"counts"`
+		Agents []floorAgent   `json:"agents"`
+	}
+	if err := json.Unmarshal(r.Body, &rooms); err != nil || len(rooms) != 1 {
+		t.Fatalf("floor: %v %s", err, r.Body)
+	}
+	if c := rooms[0].Counts; c["todo"] != 2 || c["done"] != 1 || c["bugs"] != 1 {
+		t.Fatalf("counts: %v", c)
+	}
+	if len(rooms[0].Agents) != 6 {
+		t.Fatalf("want 6 recent chats, got %d", len(rooms[0].Agents))
 	}
 }
