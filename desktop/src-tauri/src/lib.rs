@@ -191,10 +191,14 @@ fn start_server(dir: &Path) -> Result<Start, String> {
     let bin = sidecar().ok_or("The Khinetic server is missing from the app bundle.")?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let port = free_port();
+    let log_path = dir.join("desktop.log");
+    if std::fs::metadata(&log_path).is_ok_and(|m| m.len() > 8 << 20) {
+        let _ = std::fs::remove_file(&log_path);
+    }
     let log = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(dir.join("desktop.log"))
+        .open(&log_path)
         .map_err(|e| e.to_string())?;
     let mut cmd = Command::new(bin);
     cmd.args(["-addr", &format!("127.0.0.1:{port}"), "-data"])
