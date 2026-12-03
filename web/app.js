@@ -99,6 +99,8 @@ function usageTitle(u) {
 const persona = key => state.meta.personas.find(p => p.key === key) || state.meta.personas[state.meta.personas.length - 1];
 const pc = key => "p-" + persona(key).key;
 const FACE = '<svg viewBox="0 0 28 28" aria-hidden="true"><ellipse cx="7.6" cy="16.6" rx="2.1" ry="1.3" fill="#FF8FB0" opacity=".5"/><ellipse cx="20.4" cy="16.6" rx="2.1" ry="1.3" fill="#FF8FB0" opacity=".5"/><circle cx="10.5" cy="13" r="1.7" fill="currentColor"/><circle cx="17.5" cy="13" r="1.7" fill="currentColor"/><path d="M11 17.2c1.6 1.4 4.4 1.4 6 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+const FLOWERS = ["🌷", "🌻", "🌸", "🌼", "🌹", "🪷", "🌺", "🪻", "💐", "🏵️"];
+const chatIcon = (id, agent, cls = "") => `<span class="initials flower ${cls} ${pc(agent)}" aria-hidden="true"><i>${FLOWERS[Math.abs(+id || 0) % FLOWERS.length]}</i></span>`;
 const initials = (key, cls = "") => `<span class="initials ${cls} ${pc(key)}" aria-hidden="true" data-agent="${INITIALS[persona(key).key] || "AI"}">${FACE}</span>`;
 
 function sideMiniPref() {
@@ -270,7 +272,7 @@ function drawRecent() {
 }
 
 function recentRow(s, live, cur) {
-  return `<a href="#/p/${s.project_id}/chat/${s.id}" class="rc ${s.id == cur ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" data-agent="${esc(s.agent)}" title="${esc(s.title)} · ${esc(s.pname)}">${initials(s.agent, "xs")}<span class="rc-txt"><span class="rc-t">${esc(s.title)}</span><span class="rc-p">${live.has(s.id) ? `<i class="live-dot"></i>working · ` : ""}${esc(s.pname)}</span></span></a>`;
+  return `<a href="#/p/${s.project_id}/chat/${s.id}" class="rc ${s.id == cur ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" data-agent="${esc(s.agent)}" title="${esc(s.title)} · ${esc(s.pname)}">${chatIcon(s.id, s.agent, "xs")}<span class="rc-txt"><span class="rc-t">${esc(s.title)}</span><span class="rc-p">${live.has(s.id) ? `<i class="live-dot"></i>working · ` : ""}${esc(s.pname)}</span></span></a>`;
 }
 
 async function loadProjects() {
@@ -792,7 +794,7 @@ function homeNowHTML(rooms) {
   const live = rooms.flatMap(r => r.agents.filter(a => a.state === "working").map(a => ({ r, a })));
   const recent = rooms.flatMap(r => r.agents.map(a => ({ r, a }))).sort((x, y) => (y.a.updated_at || "").localeCompare(x.a.updated_at || "")).slice(0, 3);
   const row = ({ r, a }, working) => `<a class="home-row ${pc(a.agent)}" href="#/p/${r.id}/chat/${a.session_id}" data-sid="${a.session_id}">
-      <span class="initials lg ${working ? "live" : ""}" aria-hidden="true">${FACE}</span>
+      ${chatIcon(a.session_id, a.agent, "lg" + (working ? " live" : ""))}
       <span class="home-txt"><b>${esc(a.title)}</b><span>${esc(persona(a.agent).name)} in ${esc(r.name)} · ${working ? esc(a.activity || "thinking") : "idle " + ago(a.updated_at)}</span></span>
       ${working ? `<span class="home-time">${dur(a.seconds)}</span>` : `<span class="home-go">${svg(ICON.chat, 15)}</span>`}
     </a>`;
@@ -982,20 +984,10 @@ async function projectView(pid, tab, sid) {
   sessionStorage.setItem("lastProject", pid);
   const tabs = [["chat", "Chat", ICON.chat], ["board", "Board", ICON.board], ["artifacts", "Artifacts", ICON.doc], ["skills", "Skills", ICON.helper], ["memory", "Memory", ICON.brain], ["settings", "Settings", ICON.gear]];
   const main = $("#main");
-  const open = localStorage.getItem("railPref") === "open";
   main.innerHTML = `<header class="page-head row">
       <h1>${esc(p.name)}</h1>
     </header><div class="proj-body"><div id="pane" class="pane pane-${tab}"></div>
-    <nav class="rail ${open ? "open" : ""}" aria-label="Project views">${tabs.map(([k, l, icon]) => `<a href="#/p/${pid}/${k}" data-tab="${k}" class="${tab === k ? "on" : ""}" ${tab === k ? 'aria-current="page"' : ""} title="${l}" aria-label="${l}">${svg(icon, 18, 1.8)}<span>${l}</span></a>`).join("")}
-      <button type="button" class="icon rail-toggle" aria-expanded="${open}" aria-label="${open ? "Collapse" : "Expand"} project menu" title="${open ? "Collapse" : "Expand"} menu">${svg(ICON.panel, 15)}</button></nav></div>`;
-  $(".rail-toggle", main).onclick = e => {
-    const rail = $(".rail", main), on = !rail.classList.contains("open");
-    rail.classList.toggle("open", on);
-    localStorage.setItem("railPref", on ? "open" : "mini");
-    e.currentTarget.setAttribute("aria-expanded", on);
-    e.currentTarget.setAttribute("aria-label", `${on ? "Collapse" : "Expand"} project menu`);
-    e.currentTarget.title = `${on ? "Collapse" : "Expand"} menu`;
-  };
+    <nav class="rail" aria-label="Project views">${tabs.map(([k, l, icon]) => `<a href="#/p/${pid}/${k}" data-tab="${k}" class="${tab === k ? "on" : ""}" ${tab === k ? 'aria-current="page"' : ""} aria-label="${l}">${svg(icon, 18, 1.8)}<span class="rail-tip" aria-hidden="true">${l}</span></a>`).join("")}</nav></div>`;
   const pane = $("#pane");
   if (tab === "chat") return chatView(p, pane, sid);
   if (tab === "board") return boardView(p, pane, sid);
@@ -1219,7 +1211,7 @@ async function chatView(p, pane, sid) {
   const list = $("#sessionList");
   sessions.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   const row = s => `<a href="#/p/${p.id}/chat/${s.id}" class="sess ${s.id === sid ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" data-sid="${s.id}" data-agent="${esc(s.agent)}" data-title="${esc(s.title.toLowerCase())}" title="${esc(s.title)}">
-      ${initials(s.agent)}<span class="txt"><span class="t">${esc(s.title)}</span>${sessMeta(s)}<span class="snip" hidden></span></span>
+      ${chatIcon(s.id, s.agent)}<span class="txt"><span class="t">${esc(s.title)}</span>${sessMeta(s)}<span class="snip" hidden></span></span>
       <button type="button" class="icon pin" data-pin="${s.id}" data-on="${s.pinned ? 1 : ""}" title="${s.pinned ? "Unpin chat" : "Pin chat"}" aria-label="${s.pinned ? "Unpin" : "Pin"} chat ${esc(s.title)}">${svg(ICON.pin, 14)}</button>
       <button type="button" class="icon del" data-del="${s.id}" title="Delete chat" aria-label="Delete chat ${esc(s.title)}">${svg(ICON.x, 14)}</button></a>`;
   const pinned = sessions.filter(s => s.pinned);
@@ -1292,7 +1284,7 @@ async function renderChat(p, session) {
   if (!draft) try { draft = localStorage.getItem(draftKey) || ""; } catch {}
   chat.className = "chat " + pc(session.agent);
   try { localStorage.setItem("lastChat", `#/p/${p.id}/chat/${session.id}`); localStorage.setItem(`lastChat:${p.id}`, session.id); } catch {}
-  chat.innerHTML = `<div class="chat-head">${initials(session.agent, "lg")}
+  chat.innerHTML = `<div class="chat-head">${chatIcon(session.id, session.agent, "lg")}
       <div class="who"><b class="title">${esc(session.title)}</b><span class="sub">${esc(per.name)} agent${p.chrome ? " · Chrome on" : ""}<span id="chatCost"></span></span></div>
       <div class="right">${session.card_id ? `<button type="button" class="card-chip" data-act="card" title="Open card #${session.card_id}">#${session.card_id}<span id="cardTitle"></span></button>` : ""}<span id="pageSlot"></span><button type="button" data-act="artifacts" title="Artifacts" aria-label="Artifacts">${svg(ICON.doc, 15)}Artifacts</button><span class="pill live" id="livePill" hidden><span class="live-dot"></span>Working</span><button type="button" class="icon focus-btn" data-focus></button>
         <div class="split dd chat-more"><details><summary title="Chat options" aria-label="Chat options">${svg(ICON.dots, 18)}</summary>
@@ -3100,6 +3092,7 @@ function listen() {
   miniTips($("#side"), { row: "#projectList a", text: ".name", title: ".name", sub: a => (a.dataset.tip || a.title).split(" · ").slice(1).join(" · ") || "Project" });
   $(".skip").onclick = e => { e.preventDefault(); $("#main").focus(); };
   localStorage.removeItem("layout");
+  localStorage.removeItem("railPref");
   setupBreaks();
   loadUpdate();
   await loadProjects();
