@@ -743,11 +743,19 @@ function appearanceHTML() {
     </section>
     <section class="gen-card"><h3>Layout</h3><p class="muted">Chat only hides Floor, Summary, Metrics, Skills and the Board, and opens your last chat.</p>
       ${seg("Layout", [["simple", "Chat only"], ["full", "Everything"]], simpleMode() ? "simple" : "full", "data-layout")}
+      ${notifyRowHTML()}
       <h4>Break reminders</h4><p class="muted">A nudge to drink water every 30 minutes and to take a break every 2 hours.</p>
       ${seg("Break reminders", [["on", "On"], ["off", "Off"]], localStorage.getItem("breaks") === "off" ? "off" : "on", "data-breaks")}
     </section>
     <section class="gen-card"><h3>About</h3><p>Khinetic ${esc(state.meta?.version || "")}</p>
       ${state.update?.can_check ? `<button type="button" id="checkUpdate">Check for updates</button>` : ""}</section>`;
+}
+
+function notifyRowHTML() {
+  if (!("Notification" in window) || document.documentElement.classList.contains("native-mac")) return "";
+  const p = Notification.permission;
+  const text = p === "granted" ? "On. You'll get a notification when an agent finishes or replies." : p === "denied" ? "Blocked. Turn them on in the browser's site settings." : "Get a notification when an agent finishes or replies.";
+  return `<h4>Notifications</h4><p class="muted">${text}</p>${p === "default" ? `<button type="button" id="notifyOn">Turn on notifications</button>` : ""}`;
 }
 
 function bindAppearance(el, redraw) {
@@ -756,6 +764,12 @@ function bindAppearance(el, redraw) {
   $$("[data-mode]", el).forEach(b => b.onclick = () => { save("mode", b.dataset.mode); window.applyTheme(); redraw(); });
   $$("[data-layout]", el).forEach(b => b.onclick = () => { save("layout", b.dataset.layout); applyLayout(); redraw(); });
   $$("[data-breaks]", el).forEach(b => b.onclick = () => { save("breaks", b.dataset.breaks); window.drawBreaks(); redraw(); });
+  const notify = $("#notifyOn", el);
+  if (notify) notify.onclick = async () => {
+    const p = await Notification.requestPermission();
+    toast(p === "granted" ? "You'll get a notification when an agent finishes or replies" : "Notifications are off. You can turn them on in the browser's site settings.", p === "granted" ? "ok" : "err");
+    redraw();
+  };
   const check = $("#checkUpdate", el);
   if (check) check.onclick = async () => {
     check.disabled = true;
@@ -2932,17 +2946,6 @@ function onRunFinished(r) {
   toast(`${n.title}${r.cost_usd ? " · " + usd(r.cost_usd) : ""}`, r.status === "ok" ? "ok" : "err", n.href);
 }
 
-function setupNotifyButton() {
-  const btn = $("#notifyBtn");
-  const show = () => { btn.hidden = !("Notification" in window) || Notification.permission !== "default"; };
-  show();
-  btn.onclick = async () => {
-    const p = await Notification.requestPermission();
-    toast(p === "granted" ? "You'll get a notification when an agent finishes or replies" : "Notifications are off. You can turn them on in the browser's site settings.", p === "granted" ? "ok" : "err");
-    show();
-  };
-}
-
 const SEARCH_KINDS = [["cards", "Cards"], ["chats", "Chats"], ["artifacts", "Artifacts"], ["memories", "Memory"]];
 
 function markTerms(text, q) {
@@ -3061,7 +3064,6 @@ function listen() {
   miniTips($("#side"), { row: "#side nav[aria-label=Main] a, #side nav[aria-label=Insights] a", text: ".label", title: ".label", sub: () => "" });
   miniTips($("#side"), { row: "#projectList a", text: ".name", title: ".name", sub: a => (a.dataset.tip || a.title).split(" · ").slice(1).join(" · ") || "Project" });
   $(".skip").onclick = e => { e.preventDefault(); $("#main").focus(); };
-  setupNotifyButton();
   applyLayout();
   setupBreaks();
   loadUpdate();

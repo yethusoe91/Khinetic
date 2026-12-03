@@ -29,7 +29,7 @@ await uc("1 Open app at khinetic.localhost", async () => {
   const h = await ev("location.host"); const proj = await ev("document.querySelector('#projectList').textContent");
   check(h.startsWith("khinetic.localhost:"), "host " + h); check(proj.includes("My first project"), "starter project missing");
   await shot("01-floor");
-  return `host ${h}, starter project shown, notify button ${await ev("!document.querySelector('#notifyBtn').hidden") ? "shown" : "hidden"}`;
+  return `host ${h}, starter project shown`;
 });
 
 await uc("2 Create project 'Shop' from the sidebar", async () => {
