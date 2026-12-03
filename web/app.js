@@ -6,6 +6,8 @@ const state = { meta: null, projects: [], floor: [], floorTimer: null, boardFilt
 
 const svg = (d, size = 18, w = 2, fill = "none") => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="${fill === "none" ? "currentColor" : "none"}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICON = {
+  expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+  shrink: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
   pin: '<path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2v.8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
   wait: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   clip: '<path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/>',
@@ -94,7 +96,50 @@ function usageTitle(u) {
 
 const persona = key => state.meta.personas.find(p => p.key === key) || state.meta.personas[state.meta.personas.length - 1];
 const pc = key => "p-" + persona(key).key;
-const initials = (key, cls = "") => `<span class="initials ${cls} ${pc(key)}" aria-hidden="true">${INITIALS[persona(key).key] || "AI"}</span>`;
+const FACE = '<svg viewBox="0 0 28 28" aria-hidden="true"><ellipse cx="7.6" cy="16.6" rx="2.1" ry="1.3" fill="#FF8FB0" opacity=".5"/><ellipse cx="20.4" cy="16.6" rx="2.1" ry="1.3" fill="#FF8FB0" opacity=".5"/><circle cx="10.5" cy="13" r="1.7" fill="currentColor"/><circle cx="17.5" cy="13" r="1.7" fill="currentColor"/><path d="M11 17.2c1.6 1.4 4.4 1.4 6 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+const initials = (key, cls = "") => `<span class="initials ${cls} ${pc(key)}" aria-hidden="true" data-agent="${INITIALS[persona(key).key] || "AI"}">${FACE}</span>`;
+
+function sideMiniPref() {
+  const pref = localStorage.getItem("sidePref");
+  return pref ? pref === "mini" : /^#\/p\//.test(location.hash);
+}
+
+function setFocus(sid, on) {
+  document.body.classList.toggle("focus", on);
+  document.body.classList.toggle("side-mini", on || sideMiniPref());
+  const b = $(".focus-btn");
+  if (b) {
+    b.classList.toggle("on", on);
+    b.innerHTML = svg(on ? ICON.shrink : ICON.expand, 16);
+    b.title = on ? "Exit focus (⌘.)" : "Focus (⌘.)";
+    b.setAttribute("aria-label", on ? "Exit focus mode" : "Focus on this chat");
+    b.setAttribute("aria-pressed", String(on));
+  }
+  try { on ? localStorage.setItem(`focus:${sid}`, "1") : localStorage.removeItem(`focus:${sid}`); } catch {}
+}
+
+function decorateBlocks() {
+  $$(".msg.assistant:not(.streaming) .body .tbl").forEach(t => {
+    if (t.parentElement.classList.contains("blk")) return;
+    const box = document.createElement("div");
+    box.className = "blk";
+    t.before(box);
+    box.appendChild(t);
+    box.insertAdjacentHTML("beforeend", `<div class="blk-tools"><button type="button" class="icon" data-full title="Open full size" aria-label="Open table full size">${svg(ICON.expand, 14)}</button></div>`);
+  });
+}
+
+function openFull(box) {
+  const diagram = box.classList.contains("mmd");
+  const src = diagram ? $(".mmd-svg", box) : $(".tbl", box);
+  if (!src) return;
+  modal(`<div class="full-head"><h3>${diagram ? "Diagram" : "Table"}</h3>${diagram ? `<button type="button" id="fullCopy">${svg(ICON.copy, 14)}Copy image</button>` : ""}<button type="button" class="icon" data-close aria-label="Close">${svg(ICON.x, 16)}</button></div><div class="full-body body"></div>`, el => {
+    $(".full-body", el).appendChild(src.cloneNode(true));
+    const c = $("#fullCopy", el);
+    if (c) c.onclick = () => copyDiagram(box);
+    $("[data-close]", el).focus();
+  }, { cls: "full" });
+}
 
 function closeModal(result) {
   const m = $("#modal");
@@ -236,6 +281,7 @@ function setNav() {
 
 async function route() {
   clearInterval(state.floorTimer);
+  document.body.classList.remove("focus");
   closeModal();
   setSide(false);
   setNav();
@@ -296,7 +342,7 @@ function deskHTML(r, a) {
   const working = a.state === "working";
   return `<a class="desk ${a.state} ${pc(a.agent)}" data-sid="${a.session_id}" href="#/p/${r.id}/chat/${a.session_id}" title="${esc(a.title)}">
     ${working ? `<span class="bubble"><span>${esc(a.activity || "thinking")}</span><span class="dots"><i></i><i></i><i></i></span></span>` : ""}
-    <span class="av-ring">${svg(ICON[p.key] || ICON.helper, 22)}</span>
+    <span class="av-ring">${FACE}</span>
     <b>${esc(p.name)}</b>
     <span class="what">${esc(a.title)}</span>
     <span class="when">${working ? dur(a.seconds) : "idle · " + ago(a.updated_at)}</span>
@@ -649,7 +695,7 @@ async function promptTemplateMenu(projectId, input, anchor) {
 }
 
 const THEMES = [
-  { key: "rose", name: "Rose", note: "Warm charcoal, rose pink", dots: ["#1D191C", "#E0607F", "#F7F4F1"] },
+  { key: "rose", name: "Rose", note: "Cream, peach and raspberry", dots: ["#1E1921", "#C23A6E", "#FFF5F1"] },
   { key: "dusk", name: "Dusk", note: "Midnight blue, soft lavender", dots: ["#0F1220", "#8B7CF6", "#F4F3FA"] },
   { key: "sage", name: "Sage", note: "Charcoal, sage green, serif", dots: ["#151714", "#8FB08A", "#F3F2EC"] },
   { key: "mist", name: "Mist", note: "Cool black, soft teal", dots: ["#0D1114", "#4CC9C4", "#F0F5F6"] },
@@ -733,8 +779,124 @@ function setupThemeButton() {
   };
 }
 
+const TINTS = ["var(--accent-soft)", "var(--lead-soft)", "var(--qa-soft)", "var(--pm-soft)", "var(--helper-soft)", "var(--qapm-soft)"];
+
+function greeting(d = new Date()) {
+  const h = d.getHours();
+  return h < 5 ? "Working late" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+}
+
+function homeNowHTML(rooms) {
+  const live = rooms.flatMap(r => r.agents.filter(a => a.state === "working").map(a => ({ r, a })));
+  const recent = rooms.flatMap(r => r.agents.map(a => ({ r, a }))).sort((x, y) => (y.a.updated_at || "").localeCompare(x.a.updated_at || "")).slice(0, 3);
+  const row = ({ r, a }, working) => `<a class="home-row ${pc(a.agent)}" href="#/p/${r.id}/chat/${a.session_id}" data-sid="${a.session_id}">
+      <span class="initials lg ${working ? "live" : ""}" aria-hidden="true">${FACE}</span>
+      <span class="home-txt"><b>${esc(a.title)}</b><span>${esc(persona(a.agent).name)} in ${esc(r.name)} · ${working ? esc(a.activity || "thinking") : "idle " + ago(a.updated_at)}</span></span>
+      ${working ? `<span class="home-time">${dur(a.seconds)}</span>` : `<span class="home-go">${svg(ICON.chat, 15)}</span>`}
+    </a>`;
+  if (live.length) return `<h2>Busy right now <span class="count live">${live.length}</span></h2>${live.map(x => row(x, true)).join("")}`;
+  return `<h2>Busy right now <span class="count">0</span></h2><p class="home-empty">Everyone is resting.${recent.length ? " Pick up where you left off:" : ""}</p>${recent.map(x => row(x, false)).join("")}`;
+}
+
+function homeNeedsHTML(items) {
+  if (!items) return `<h2>Waiting for you</h2><p class="home-empty">Checking the boards…</p>`;
+  const row = ({ r, c }) => {
+    const bug = c.kind === "bug" && c.column !== "qa";
+    return `<div class="home-row need">
+      <span class="need-ic ${bug ? "bug" : "review"}" aria-hidden="true">${svg(bug ? ICON.warn : ICON.check, 16)}</span>
+      <span class="home-txt"><b>${esc(c.title)}</b><span>${esc(r.name)} · ${bug ? "open bug" : "ready for review"}</span></span>
+      <button type="button" class="${bug ? "" : "primary"}" data-pid="${r.id}" data-cid="${c.id}">${bug ? "Look" : "Review"}</button>
+    </div>`;
+  };
+  const head = `<h2>Waiting for you <span class="count ${items.length ? "need" : ""}">${items.length}</span></h2>`;
+  if (!items.length) return head + `<p class="home-empty">All clear. Nothing needs you right now.</p>`;
+  const more = items.length > 5 ? `<a class="home-more" href="#/floor/qa">See all ${items.length}</a>` : "";
+  return head + items.slice(0, 5).map(row).join("") + more;
+}
+
+function homeProjectHTML(r, i) {
+  const c = r.counts, n = r.agents.filter(a => a.state === "working").length;
+  return `<a class="proj-tile" href="#/p/${r.id}/chat" style="--tint:${TINTS[i % TINTS.length]}">
+    <span class="proj-top"><span class="proj-emoji" aria-hidden="true">${esc(r.emoji || "🌱")}</span><b>${esc(r.name)}</b><span class="pill ${n ? "live" : ""}">${n ? `${n} busy` : "resting"}</span></span>
+    <span class="proj-counts"><span><b>${c.todo || 0}</b>to do</span><span><b>${c.doing || 0}</b>doing</span><span><b>${c.qa || 0}</b>review</span><span><b>${c.done || 0}</b>done</span></span>
+    ${c.bugs ? `<span class="proj-bugs">${svg(ICON.warn, 13)}${c.bugs} open bug${c.bugs > 1 ? "s" : ""}</span>` : ""}
+  </a>`;
+}
+
+async function homeView() {
+  const main = $("#main");
+  const today = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+  main.innerHTML = `<header class="page-head hero home-head">
+      <div><p class="kicker">${esc(today)}</p><h1>${greeting()}</h1><p class="sub" id="homeLine">&nbsp;</p></div>
+      <div class="acts"><button type="button" id="askLead">Ask the Lead</button><button type="button" class="primary" id="newTask">${svg(ICON.plus, 15)}New task</button></div>
+    </header>
+    <div class="home-grid"><section class="home-card" id="homeNow" aria-live="polite"></section><section class="home-card" id="homeNeeds"></section></div>
+    <section class="home-sec" aria-labelledby="projHead"><h2 id="projHead">Projects</h2><div class="proj-grid" id="homeProjects"></div></section>
+    <section class="home-sec" aria-labelledby="weekHead"><h2 id="weekHead">This week</h2><div class="week" id="homeWeek"></div></section>`;
+  const target = () => state.projects.find(p => p.id === +(sessionStorage.getItem("lastProject") || 0)) || state.projects[0];
+  $("#askLead").onclick = () => { const p = target(); if (p) newChat(p.id, "lead"); else newProject(); };
+  $("#newTask").onclick = () => { const p = target(); if (p) cardModal(p, { column: "todo", kind: "task", priority: "normal" }); else newProject(); };
+  let needs = null, cardSig = "", lastNow = "", lastProj = "", week = null;
+  const line = () => {
+    const el = $("#homeLine");
+    if (!el || !week) return;
+    const n = needs ? needs.length : 0;
+    el.textContent = `${week.done ? `Your team finished ${week.done} card${week.done > 1 ? "s" : ""} this week.` : `${week.runs} agent run${week.runs === 1 ? "" : "s"} this week.`} ${n ? `${n} thing${n > 1 ? "s" : ""} need${n > 1 ? "" : "s"} you.` : "Nothing needs you."}`;
+  };
+  const drawNeeds = () => {
+    const el = $("#homeNeeds");
+    if (!el) return;
+    el.innerHTML = homeNeedsHTML(needs);
+    $$("[data-cid]", el).forEach(b => b.onclick = () => {
+      const it = needs.find(x => x.c.id === +b.dataset.cid);
+      const p = state.projects.find(x => x.id === +b.dataset.pid);
+      if (p && it) cardModal(p, it.c);
+    });
+    line();
+  };
+  const loadNeeds = async rooms => {
+    const sets = await Promise.all(rooms.map(r => api("GET", `/api/projects/${r.id}/cards`).then(cs => cs.map(c => ({ r, c })), () => [])));
+    needs = sets.flat().filter(({ c }) => c.column === "qa" || (c.kind === "bug" && c.column !== "done"))
+      .sort((x, y) => (x.c.column === "qa" ? 0 : 1) - (y.c.column === "qa" ? 0 : 1) || y.c.id - x.c.id);
+    drawNeeds();
+  };
+  api("GET", "/api/metrics?days=7").then(m => {
+    week = m;
+    const el = $("#homeWeek");
+    if (!el) return;
+    el.innerHTML = [["Cards done", m.done], ["Agent runs", m.runs], ["Spend", "$" + (m.cost_usd || 0).toFixed(2)]]
+      .map(([k, v]) => `<a class="week-cell" href="#/metrics"><span>${k}</span><b>${v}</b></a>`).join("");
+    line();
+  }, () => {});
+  const draw = async () => {
+    let rooms;
+    try { rooms = await api("GET", "/api/floor"); } catch (err) { if (!lastNow) { errorState($("#homeNow") || main, err, route); lastNow = "error"; } return; }
+    const now = $("#homeNow");
+    if (!now) return;
+    state.floor = rooms;
+    if (rooms.map(r => r.id).join() !== state.projects.map(p => p.id).join()) state.projects = rooms.map(({ agents, counts, ...p }) => p);
+    drawProjectList();
+    if (!rooms.length) {
+      main.querySelector(".home-grid").innerHTML = `<div class="empty"><div class="empty-icon">${svg(ICON.sprout, 26)}</div><h3>Nothing here yet</h3><p>Create a project and its agents will show up here.</p><button type="button" class="primary" id="firstProject">New project</button></div>`;
+      $("#firstProject").onclick = newProject;
+      return;
+    }
+    const nowSig = JSON.stringify(rooms.map(r => r.agents.map(a => [a.session_id, a.state, a.activity, a.title])));
+    if (nowSig !== lastNow) { lastNow = nowSig; now.innerHTML = homeNowHTML(rooms); }
+    else rooms.forEach(r => r.agents.forEach(a => { const t = now.querySelector(`[data-sid="${a.session_id}"] .home-time`); if (t) t.textContent = dur(a.seconds); }));
+    const projSig = JSON.stringify(rooms.map(r => [r.id, r.name, r.emoji, r.counts, r.agents.filter(a => a.state === "working").length]));
+    if (projSig !== lastProj) { lastProj = projSig; $("#homeProjects").innerHTML = rooms.map(homeProjectHTML).join(""); }
+    const cs = JSON.stringify(rooms.map(r => r.counts));
+    if (cs !== cardSig) { cardSig = cs; loadNeeds(rooms); }
+  };
+  drawNeeds();
+  await draw();
+  state.floorTimer = setInterval(draw, 2000);
+}
+
 async function floorView(filter = "") {
   if (!FLOOR_FILTERS[filter]) filter = "";
+  if (!filter) return homeView();
   const main = $("#main");
   const today = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
   main.innerHTML = `<header class="page-head hero">
@@ -837,7 +999,7 @@ function miniTips(box, { row, text, title, sub }) {
     tip = document.createElement("div");
     tip.className = "sess-tip" + (a.dataset.agent ? " " + pc(a.dataset.agent) : "");
     tip.setAttribute("role", "tooltip");
-    tip.innerHTML = `<span class="rc-txt"><span class="rc-t">${esc($(title, a).textContent)}</span><span class="rc-p">${esc(sub(a))}</span></span>`;
+    tip.innerHTML = `<span class="rc-txt"><span class="rc-t">${esc($(title, a).textContent)}</span>${sub(a) ? `<span class="rc-p">${esc(sub(a))}</span>` : ""}</span>`;
     if (icon) { icon.classList.remove("lg", "sm"); icon.classList.add("xs"); tip.prepend(icon); }
     document.body.appendChild(tip);
     const r = a.getBoundingClientRect(), h = tip.offsetHeight;
@@ -1073,7 +1235,7 @@ async function chatView(p, pane, sid) {
     const title = b.closest(".sess").querySelector(".t").textContent;
     if (!(await askConfirm({ title: "Delete this chat?", body: `“${title}” and its messages will be removed.`, ok: "Delete", danger: true }))) return;
     if (!(await attempt(() => api("DELETE", `/api/sessions/${b.dataset.del}`)))) return;
-    try { localStorage.removeItem(`draft:${b.dataset.del}`); localStorage.removeItem(`att:${b.dataset.del}`); } catch {}
+    try { localStorage.removeItem(`draft:${b.dataset.del}`); localStorage.removeItem(`att:${b.dataset.del}`); localStorage.removeItem(`focus:${b.dataset.del}`); } catch {}
     toast("Chat deleted", "ok");
     const target = `#/p/${p.id}/chat`;
     if (location.hash === target) route(); else location.hash = target;
@@ -1104,7 +1266,7 @@ async function renderChat(p, session) {
   try { localStorage.setItem("lastChat", `#/p/${p.id}/chat/${session.id}`); localStorage.setItem(`lastChat:${p.id}`, session.id); } catch {}
   chat.innerHTML = `<div class="chat-head">${initials(session.agent, "lg")}
       <div class="who"><b class="title">${esc(session.title)}</b><span class="sub">${esc(per.name)} agent${p.chrome ? " · Chrome on" : ""}<span id="chatCost"></span></span></div>
-      <div class="right">${session.card_id ? `<button type="button" class="card-chip" data-act="card" title="Open card #${session.card_id}">#${session.card_id}<span id="cardTitle"></span></button>` : ""}<span id="pageSlot"></span><button type="button" data-act="artifacts" title="Artifacts" aria-label="Artifacts">${svg(ICON.doc, 15)}Artifacts</button><span class="pill live" id="livePill" hidden><span class="live-dot"></span>Working</span>
+      <div class="right">${session.card_id ? `<button type="button" class="card-chip" data-act="card" title="Open card #${session.card_id}">#${session.card_id}<span id="cardTitle"></span></button>` : ""}<span id="pageSlot"></span><button type="button" data-act="artifacts" title="Artifacts" aria-label="Artifacts">${svg(ICON.doc, 15)}Artifacts</button><span class="pill live" id="livePill" hidden><span class="live-dot"></span>Working</span><button type="button" class="icon focus-btn" data-focus></button>
         <div class="split dd chat-more"><details><summary title="Chat options" aria-label="Chat options">${svg(ICON.dots, 18)}</summary>
           <div class="menu" role="menu">
             <button type="button" role="menuitem" data-act="rename">${svg(ICON.edit, 15)}Rename</button>
@@ -1155,12 +1317,16 @@ async function renderChat(p, session) {
       const title = $(".chat-head .title", chat).textContent;
       if (!(await askConfirm({ title: "Delete this chat?", body: `“${title}” and its messages will be removed.`, ok: "Delete", danger: true }))) return;
       if (!(await attempt(() => api("DELETE", `/api/sessions/${session.id}`)))) return;
-      try { localStorage.removeItem(draftKey); localStorage.removeItem(`att:${session.id}`); } catch {}
+      try { localStorage.removeItem(draftKey); localStorage.removeItem(`att:${session.id}`); localStorage.removeItem(`focus:${session.id}`); } catch {}
       toast("Chat deleted", "ok");
       location.hash = `#/p/${p.id}/chat`;
     }
   };
   $$("[data-act]", chat).forEach(b => b.onclick = () => act(b.dataset.act));
+  let focusOn = false;
+  try { focusOn = localStorage.getItem(`focus:${session.id}`) === "1"; } catch {}
+  setFocus(session.id, focusOn);
+  $(".focus-btn", chat).onclick = () => setFocus(session.id, !document.body.classList.contains("focus"));
   if (session.card_id) loadCards().then(cs => { const c = cs.find(x => x.id === session.card_id), el = $("#cardTitle", chat); if (c && el) el.textContent = c.title; });
   const msgs = $("#msgs");
   const jump = $("#jumpBtn", chat);
@@ -1647,7 +1813,7 @@ function msgHTML(m) {
   if (m.role === "btw") { try { return btwHTML(JSON.parse(m.content)); } catch { return ""; } }
   if (m.role === "error") return `<div class="msg error" role="alert">${esc(m.content)}${timeHTML(m)}</div>`;
   if (m.role === "system") return `<div class="msg system">${esc(m.content)}</div>`;
-  if (m.role === "user") return `<div class="msg user">${m.content ? `<div class="body">${esc(m.content).replace(/\n/g, "<br>")}</div>` : ""}${attachmentsHTML(m.attachments)}${timeHTML(m)}</div>`;
+  if (m.role === "user") return `<div class="msg user">${m.content ? `<div class="body ${m.content.length > 700 || m.content.split("\n").length > 14 ? "long" : ""}">${esc(m.content).replace(/\n/g, "<br>")}</div>` : ""}${attachmentsHTML(m.attachments)}${timeHTML(m)}</div>`;
   const hasTable = window.mdTables(m.content).length > 0;
   return `<div class="msg assistant"><div class="body">${md(m.content)}</div><div class="msg-actions"><button type="button" class="icon copy" title="Copy" aria-label="Copy message" data-copy="${esc(m.content)}">${svg(ICON.copy, 15)}</button>${hasTable ? `<button type="button" class="copy-as" data-copy-as="tsv" data-src="${esc(m.content)}">Copy for Sheets</button>` : ""}<button type="button" class="copy-as" data-copy-as="jira" data-src="${esc(m.content)}">Copy for Jira</button></div>${timeHTML(m)}</div>`;
 }
@@ -2070,6 +2236,150 @@ function dressDoc(scroll) {
   mark();
 }
 
+let mermaidLoad = null, mmdSeq = 0, mmdTimer = 0;
+function loadMermaid() {
+  return mermaidLoad ||= new Promise((ok, no) => {
+    const tag = document.createElement("script");
+    tag.src = "vendor/mermaid.min.js";
+    tag.onload = () => ok(window.mermaid);
+    tag.onerror = () => { mermaidLoad = null; tag.remove(); no(new Error("diagram viewer failed to load")); };
+    document.head.appendChild(tag);
+  });
+}
+
+let mmdQueue = Promise.resolve();
+const mmdTurn = fn => (mmdQueue = mmdQueue.then(fn, fn));
+const IMAGE_FONT = "Helvetica, Arial, sans-serif";
+
+function mermaidConfig(font, html) {
+  return {
+    startOnLoad: false, securityLevel: "strict", theme: "base", fontFamily: font, htmlLabels: html,
+    flowchart: { curve: "basis", padding: 14, nodeSpacing: 36, rankSpacing: 48, diagramPadding: 8, htmlLabels: html },
+    themeVariables: {
+      fontFamily: font, fontSize: "14px", background: "#ffffff",
+      primaryColor: "#f5f6f8", primaryBorderColor: "#c9ced6", primaryTextColor: "#1f2430",
+      secondaryColor: "#eef2f7", tertiaryColor: "#fafbfc", lineColor: "#8a93a3", textColor: "#1f2430",
+      clusterBkg: "#fafbfc", clusterBorder: "#e1e5ea", titleColor: "#4a5262", edgeLabelBackground: "#ffffff",
+      nodeTextColor: "#1f2430", noteBkgColor: "#fff8e1", noteBorderColor: "#ead9a4",
+    },
+  };
+}
+
+function drawDiagrams() {
+  return mmdTurn(async () => {
+    const boxes = $$(".mmd:not(.drawn)").filter(b => !b.closest(".streaming, .typing"));
+    if (!boxes.length) return;
+    let m;
+    try { m = await loadMermaid(); } catch { return; }
+    m.initialize(mermaidConfig(getComputedStyle(document.body).fontFamily, true));
+    for (const box of boxes) {
+      if (!box.isConnected || box.classList.contains("drawn")) continue;
+      box.classList.add("drawn");
+      const id = `mmd${++mmdSeq}`;
+      try {
+        const { svg: out } = await m.render(id, $("code", box).textContent);
+        box.insertAdjacentHTML("afterbegin", `<div class="mmd-svg">${out}</div><div class="mmd-tools"><button type="button" data-mmd="copy">${svg(ICON.copy, 13)}Copy image</button><button type="button" data-mmd="code">Code</button><button type="button" class="icon" data-full title="Open full size" aria-label="Open diagram full size">${svg(ICON.expand, 13)}</button></div>`);
+        box.classList.add("ok");
+        $("[data-mmd=code]", box).onclick = e => { e.currentTarget.textContent = box.classList.toggle("show-code") ? "Diagram" : "Code"; };
+        $("[data-mmd=copy]", box).onclick = () => copyDiagram(box);
+      } catch (err) {
+        document.getElementById(`d${id}`)?.remove();
+        box.insertAdjacentHTML("afterbegin", `<p class="mmd-err">Couldn't draw this diagram: ${esc(String(err?.message || err).split("\n")[0])}</p>`);
+      }
+    }
+  });
+}
+
+let interCSS = null;
+async function imageFontCSS() {
+  if (interCSS === null) {
+    try {
+      const buf = new Uint8Array(await (await fetch("fonts/inter.woff2")).arrayBuffer());
+      let bin = "";
+      for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+      interCSS = `@font-face { font-family: "Inter"; font-weight: 400 700; src: url(data:font/woff2;base64,${btoa(bin)}) format("woff2"); }`;
+    } catch { interCSS = ""; }
+  }
+  return interCSS;
+}
+
+const IMAGE_CSS = `svg { font-family: Inter, ${IMAGE_FONT}; font-size: 14px; color: #1f2430; }
+foreignObject div, foreignObject span, foreignObject p { margin: 0; line-height: 1.5; overflow-wrap: normal; word-break: normal; font-family: Inter, ${IMAGE_FONT}; color: #1f2430; }
+.node rect { rx: 8px; } .cluster rect { rx: 10px; }
+.cluster-label, .cluster-label p, .edgeLabel, .edgeLabel p { color: #4a5262; }
+.edgeLabel rect, .labelBkg { fill: #ffffff; background: #ffffff; }`;
+
+async function svgToPNG(text, w, h) {
+  const img = new Image();
+  await new Promise((ok, no) => { img.onload = ok; img.onerror = () => no(new Error("Couldn't turn the diagram into an image")); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(text); });
+  const pad = 24, k = 2, c = document.createElement("canvas");
+  c.width = (w + pad * 2) * k;
+  c.height = (h + pad * 2) * k;
+  const g = c.getContext("2d");
+  g.fillStyle = "#ffffff";
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(img, pad * k, pad * k, w * k, h * k);
+  return new Promise((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error("Couldn't turn the diagram into an image"))), "image/png"));
+}
+
+function sizedSVG(el) {
+  const vb = el.viewBox.baseVal, w = Math.ceil(vb.width), h = Math.ceil(vb.height);
+  el.setAttribute("width", w);
+  el.setAttribute("height", h);
+  el.style.removeProperty("max-width");
+  return { w, h };
+}
+
+async function screenDiagramPNG(box) {
+  const el = $(".mmd-svg svg", box).cloneNode(true);
+  const style = document.createElementNS("http://www.w3.org/2000/svg", "style");
+  style.textContent = (await imageFontCSS()) + IMAGE_CSS;
+  el.prepend(style);
+  const { w, h } = sizedSVG(el);
+  return svgToPNG(new XMLSerializer().serializeToString(el), w, h);
+}
+
+function plainDiagramPNG(src) {
+  return mmdTurn(async () => {
+    const m = await loadMermaid();
+    m.initialize(mermaidConfig(IMAGE_FONT, false));
+    const id = `mmdx${++mmdSeq}`;
+    let out;
+    try { ({ svg: out } = await m.render(id, src)); } finally { document.getElementById(`d${id}`)?.remove(); }
+    const el = new DOMParser().parseFromString(out, "image/svg+xml").documentElement;
+    const { w, h } = sizedSVG(el);
+    return svgToPNG(new XMLSerializer().serializeToString(el), w, h);
+  });
+}
+
+async function diagramPNG(box) {
+  try { return await screenDiagramPNG(box); } catch { return plainDiagramPNG($("code", box).textContent); }
+}
+
+async function copyDiagram(box) {
+  const png = diagramPNG(box);
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+    toast("Diagram copied as image", "ok");
+  } catch {
+    try {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await png);
+      a.download = "diagram.png";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      toast("Couldn't copy, so the image was downloaded", "ok");
+    } catch (err) {
+      toast(err.message || "Couldn't copy the diagram");
+    }
+  }
+}
+
+new MutationObserver(() => {
+  clearTimeout(mmdTimer);
+  mmdTimer = setTimeout(() => { drawDiagrams(); decorateBlocks(); }, 150);
+}).observe(document.documentElement, { childList: true, subtree: true });
+
 function kb(n) {
   if (n >= 1 << 20) return (n / (1 << 20)).toFixed(1) + " MB";
   return n < 1024 ? n + " B" : (n / 1024).toFixed(n < 10240 ? 1 : 0) + " KB";
@@ -2438,8 +2748,10 @@ function importSkillsModal(scope) {
   }, { cls: "wide" });
 }
 
+const skillTitle = n => n.replace(/[-_]+/g, " ").replace(/^./, c => c.toUpperCase());
+
 function skillLinks(scope, skills, name) {
-  return skills.map(s => `<a href="${scope.hash}/${encodeURIComponent(s.name)}" class="${s.name === name ? "on" : ""}"><b>${esc(s.name)}</b><span>${esc(s.description)}</span></a>`).join("");
+  return skills.map(s => `<a href="${scope.hash}/${encodeURIComponent(s.name)}" class="sk-link ${s.name === name ? "on" : ""}"><span class="sk-ic sm" aria-hidden="true">${svg(ICON.puzzle, 15)}</span><span class="sk-txt"><b>${esc(skillTitle(s.name))}</b><span>${esc(s.description)}</span></span></a>`).join("");
 }
 
 async function skillsView(name, scope = GLOBAL_SKILLS, pane = null) {
@@ -2449,14 +2761,14 @@ async function skillsView(name, scope = GLOBAL_SKILLS, pane = null) {
   if (scope.project) shared = (await api("GET", "/api/skills")).skills;
   const list = scope.project
     ? `<div class="list-head">This project</div>${skillLinks(scope, skills, name) || `<p class="muted small list-empty">No project skills yet. Import one or make a new one.</p>`}
-       <div class="list-head">Shared by all projects</div>${shared.map(s => `<a href="#/skills/${encodeURIComponent(s.name)}" class="shared"><b>${esc(s.name)}</b><span>${esc(s.description)}</span></a>`).join("") || `<p class="muted small list-empty">None.</p>`}`
+       <div class="list-head">Shared by all projects</div>${skillLinks({ hash: "#/skills" }, shared, "").replaceAll('class="sk-link ', 'class="sk-link shared ') || `<p class="muted small list-empty">None.</p>`}`
     : skillLinks(scope, skills, name) || `<div class="empty small"><p>No skills yet.</p></div>`;
   const body = `<div class="skills"><div class="skill-list">${list}</div>
     <div class="skill-edit" id="skillEdit"><div class="empty"><div class="empty-icon">${svg(ICON.puzzle, 26)}</div><h3>Pick a skill</h3><p>${scope.project ? "Skills here are only for this project's agents. Shared skills are edited on the main Skills page." : "Choose one on the left to edit it, or make a new one. Every agent can use them."}</p></div></div></div>`;
   if (pane) {
     pane.innerHTML = `<div class="page-head row sub-head"><p class="sub">Only agents in <b>${esc(scope.project.name)}</b> use these, along with the shared skills. Kept in <code>${esc(tilde(dir))}</code>.</p>${acts}</div>${body}`;
   } else {
-    $("#main").innerHTML = `<header class="page-head row"><div><h1>Skills</h1><p class="sub">Shared by every Khinetic agent in every project. Kept in Khinetic's own folder <code>${esc(tilde(dir))}</code>. Skills for one project live in that project's Skills tab.</p></div>${acts}</header>${body}`;
+    $("#main").innerHTML = `<header class="page-head row"><div><h1>Skills</h1><p class="sub">Know-how every agent can use, in every project. Skills for one project live in that project's Skills tab.</p><p class="sub small" title="${esc(dir)}">Kept in <code>${esc(tilde(dir))}</code></p></div>${acts}</header>${body}`;
   }
   state.skillDirty = false;
   $("#importSkill").onclick = async () => { if (await confirmDiscard()) importSkillsModal(scope); };
@@ -2465,22 +2777,44 @@ async function skillsView(name, scope = GLOBAL_SKILLS, pane = null) {
     skillEditor({ name: "", description: "", body: "# Title\n\nSteps the agent should follow…" }, true, scope);
   };
   if (name) {
+    if (scope.project && !skills.some(s => s.name === name) && shared.some(s => s.name === name)) { location.replace(`#/skills/${encodeURIComponent(name)}`); return; }
     try { skillEditor(await api("GET", `${scope.api}/${encodeURIComponent(name)}`), false, scope); } catch (e) { toast(e.message); }
   }
 }
 
 function skillEditor(s, isNew, scope = GLOBAL_SKILLS) {
   const el = $("#skillEdit");
-  el.innerHTML = `<form class="form" id="skForm">
-    ${scope.project ? `<p class="scope-note">${svg(ICON.lock, 14)}Only for ${esc(scope.project.name)}</p>` : ""}
-    <label>Name <span class="muted">lowercase-with-dashes</span><input name="name" required pattern="[a-z0-9][a-z0-9-]*" value="${esc(s.name)}" ${isNew ? "" : "readonly"}></label>
-    <label>When to use <span class="muted">Agents read this to decide.</span><textarea name="description" rows="2" required>${esc(s.description)}</textarea></label>
-    <label>Instructions <span class="muted">markdown</span><textarea name="body" rows="16" class="mono">${esc(s.body)}</textarea></label>
-    <div class="actions">${isNew ? "" : `<button type="button" class="danger" id="delSkill">Delete</button>`}<span class="grow"></span><button class="primary">Save skill</button></div>
+  el.innerHTML = `<form class="form sk-form" id="skForm">
+    <div class="sk-hero">
+      <span class="sk-ic" aria-hidden="true">${svg(ICON.puzzle, 22)}</span>
+      <div class="sk-id">
+        ${isNew
+          ? `<label class="sk-name">Name<input name="name" required pattern="[a-z0-9][a-z0-9-]*" placeholder="e.g. release-notes" value="${esc(s.name)}"><span class="muted">Lowercase letters, numbers and dashes.</span></label>`
+          : `<h2>${esc(skillTitle(s.name))}</h2><p><code>${esc(s.name)}</code>${scope.project ? ` · <span class="scope-note">${svg(ICON.lock, 13)}Only for ${esc(scope.project.name)}</span>` : " · Every project"}</p><input type="hidden" name="name" value="${esc(s.name)}">`}
+      </div>
+      ${isNew ? "" : `<button type="button" class="ghost danger-ghost" id="delSkill">Delete</button>`}
+    </div>
+    <label class="sk-sec">When to use <span class="muted">Agents read this to decide when to pick the skill.</span><textarea name="description" rows="2" required>${esc(s.description)}</textarea></label>
+    <div class="sk-sec sk-body">
+      <div class="sk-sec-head"><span>Instructions</span><span class="sk-tabs" role="group" aria-label="Show instructions as"><button type="button" data-skv="read" aria-pressed="${!isNew}">Preview</button><button type="button" data-skv="edit" aria-pressed="${isNew}">Edit</button></span></div>
+      <div class="sk-read body" ${isNew ? "hidden" : ""}></div>
+      <textarea name="body" rows="16" class="mono" aria-label="Instructions in markdown" ${isNew ? "" : "hidden"}>${esc(s.body)}</textarea>
+    </div>
+    <div class="actions sk-actions"><span class="muted small" id="skState">${isNew ? "New skill" : "Saved"}</span><span class="grow"></span><button class="primary">Save skill</button></div>
   </form>`;
+  const ta = $("[name=body]", el), read = $(".sk-read", el);
+  const show = v => {
+    $$("[data-skv]", el).forEach(b => b.setAttribute("aria-pressed", b.dataset.skv === v));
+    if (v === "read") read.innerHTML = md(ta.value || "_Nothing written yet._");
+    read.hidden = v !== "read"; ta.hidden = v === "read";
+    if (v === "edit") ta.focus();
+  };
+  $$("[data-skv]", el).forEach(b => b.onclick = () => show(b.dataset.skv));
+  if (!isNew) show("read");
+  $("#skForm").addEventListener("input", () => { $("#skState").textContent = "Unsaved changes"; });
   state.skillDirty = false;
   $("#skForm").oninput = () => { state.skillDirty = true; };
-  $(isNew ? "[name=name]" : "[name=description]", el).focus();
+  if (isNew) $("[name=name]", el).focus();
   $("#skForm").onsubmit = async e => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
@@ -2701,10 +3035,7 @@ function listen() {
     btn.setAttribute("aria-expanded", String(!on));
   };
   localStorage.removeItem("sideMini");
-  const autoCollapse = () => {
-    const pref = localStorage.getItem("sidePref");
-    setCollapsed(pref ? pref === "mini" : /^#\/p\//.test(location.hash));
-  };
+  const autoCollapse = () => setCollapsed(sideMiniPref());
   autoCollapse();
   addEventListener("hashchange", autoCollapse);
   $("#collapseBtn").onclick = () => {
@@ -2713,6 +3044,7 @@ function listen() {
     setCollapsed(on);
   };
   miniTips($("#side"), { row: "#pinnedList a.rc, #recentList a.rc", text: ".rc-txt", title: ".rc-t", sub: chatTipSub });
+  miniTips($("#side"), { row: "#side nav[aria-label=Main] a, #side nav[aria-label=Insights] a", text: ".label", title: ".label", sub: () => "" });
   miniTips($("#side"), { row: "#projectList a", text: ".name", title: ".name", sub: a => (a.dataset.tip || a.title).split(" · ").slice(1).join(" · ") || "Project" });
   $(".skip").onclick = e => { e.preventDefault(); $("#main").focus(); };
   setupNotifyButton();
@@ -2741,15 +3073,21 @@ function listen() {
     trapFocus(e);
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
     if ((e.key === "k" && (e.metaKey || e.ctrlKey)) || (e.key === "/" && !typing && $("#modal").hidden)) { e.preventDefault(); openSearch(); return; }
+    if (e.key === "." && (e.metaKey || e.ctrlKey) && $(".focus-btn")) { e.preventDefault(); $(".focus-btn").click(); return; }
     if (e.key !== "Escape") return;
     if (!$("#modal").hidden) { closeModal(); return; }
     const menu = $(".split details[open]");
     if (menu) { menu.open = false; $("summary", menu).focus(); return; }
     const drawer = $(".art-drawer");
     if (drawer) { drawer.remove(); return; }
-    if (document.body.classList.contains("side-open")) { setSide(false); $("#menuBtn").focus(); }
+    if (document.body.classList.contains("side-open")) { setSide(false); $("#menuBtn").focus(); return; }
+    if (document.body.classList.contains("focus") && !typing) $(".focus-btn")?.click();
   });
   document.addEventListener("click", e => {
+  const lb = e.target.closest(".msg.user .body.long");
+  if (lb && !lb.classList.contains("open") && !getSelection().toString()) lb.classList.add("open");
+    const full = e.target.closest("[data-full]");
+    if (full) { openFull(full.closest(".blk, .mmd")); return; }
     const as = e.target.closest("[data-copy-as]");
     if (as) {
       const jira = as.dataset.copyAs === "jira";
