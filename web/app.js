@@ -1043,11 +1043,17 @@ async function chatView(p, pane, sid) {
     const title = b.closest(".sess").querySelector(".t").textContent;
     if (!(await askConfirm({ title: "Delete this chat?", body: `“${title}” and its messages will be removed.`, ok: "Delete", danger: true }))) return;
     if (!(await attempt(() => api("DELETE", `/api/sessions/${b.dataset.del}`)))) return;
+    try { localStorage.removeItem(`draft:${b.dataset.del}`); localStorage.removeItem(`att:${b.dataset.del}`); } catch {}
     toast("Chat deleted", "ok");
     const target = `#/p/${p.id}/chat`;
     if (location.hash === target) route(); else location.hash = target;
   });
-  if (!sid && sessions.length) { location.replace(`#/p/${p.id}/chat/${sessions[0].id}`); return; }
+  if (!sid && sessions.length) {
+    let keep = 0;
+    try { keep = +localStorage.getItem(`lastChat:${p.id}`); } catch {}
+    location.replace(`#/p/${p.id}/chat/${(sessions.find(s => s.id === keep) || sessions[0]).id}`);
+    return;
+  }
   if (!sid) {
     $("#chat").innerHTML = `<div class="empty"><div class="empty-icon">${svg(ICON.flower, 26)}</div><h3>Start a chat</h3><p>Ask the <b>Lead</b> to plan and hand out work, <b>PM</b> for stories and updates, <b>QA</b> for test cases and bugs, or <b>Helper</b> for anything else.</p></div>`;
     return;
@@ -1060,10 +1066,12 @@ async function chatView(p, pane, sid) {
 async function renderChat(p, session) {
   const per = persona(session.agent);
   const chat = $("#chat");
+  const draftKey = `draft:${session.id}`;
   const old = $("#input");
-  const draft = old && old.dataset.sid == session.id ? old.value : "";
+  let draft = old && old.dataset.sid == session.id ? old.value : "";
+  if (!draft) try { draft = localStorage.getItem(draftKey) || ""; } catch {}
   chat.className = "chat " + pc(session.agent);
-  try { localStorage.setItem("lastChat", `#/p/${p.id}/chat/${session.id}`); } catch {}
+  try { localStorage.setItem("lastChat", `#/p/${p.id}/chat/${session.id}`); localStorage.setItem(`lastChat:${p.id}`, session.id); } catch {}
   chat.innerHTML = `<div class="chat-head">${initials(session.agent, "lg")}
       <div class="who"><b class="title">${esc(session.title)}</b><span class="sub">${esc(per.name)} agent${p.chrome ? " · Chrome on" : ""}<span id="chatCost"></span></span></div>
       <div class="right">${session.card_id ? `<button type="button" class="card-chip" data-act="card" title="Open card #${session.card_id}">#${session.card_id}<span id="cardTitle"></span></button>` : ""}<span id="pageSlot"></span><button type="button" data-act="artifacts" title="Artifacts" aria-label="Artifacts">${svg(ICON.doc, 15)}Artifacts</button><span class="pill live" id="livePill" hidden><span class="live-dot"></span>Working</span>
@@ -1105,7 +1113,7 @@ async function renderChat(p, session) {
       const t = await askText({ title: "Rename chat", label: "Title", value: $(".chat-head .title", chat).textContent });
       if (t && (await attempt(() => api("PATCH", `/api/sessions/${session.id}`, { title: t })))) route();
     } else if (a === "artifacts") {
-      artDrawer(p, chat);
+      artDrawer(p, chat, { session: session.id });
     } else if (a === "pin") {
       if (await setPinned(session.id, !session.pinned)) route();
     } else if (a === "copy") {
@@ -1117,6 +1125,7 @@ async function renderChat(p, session) {
       const title = $(".chat-head .title", chat).textContent;
       if (!(await askConfirm({ title: "Delete this chat?", body: `“${title}” and its messages will be removed.`, ok: "Delete", danger: true }))) return;
       if (!(await attempt(() => api("DELETE", `/api/sessions/${session.id}`)))) return;
+      try { localStorage.removeItem(draftKey); localStorage.removeItem(`att:${session.id}`); } catch {}
       toast("Chat deleted", "ok");
       location.hash = `#/p/${p.id}/chat`;
     }
@@ -1142,6 +1151,12 @@ async function renderChat(p, session) {
   bindProposals(msgs, p, session);
   loadCards().then(cs => linkCards(msgs, cs));
   msgs.addEventListener("click", async e => {
+    const chip = e.target.closest(".chip.art");
+    if (chip && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      e.preventDefault();
+      artDrawer(p, chat, { title: chip.dataset.text.replace(/^artifact save · /, ""), session: session.id });
+      return;
+    }
     const ref = e.target.closest(".card-ref");
     if (!ref) return;
     const c = (await loadCards()).find(x => x.id === +ref.dataset.card);
@@ -1149,9 +1164,11 @@ async function renderChat(p, session) {
   });
 
   const input = $("#input"), send = $("#send"), stopBtn = $("#stopBtn");
+  const saveDraft = () => { try { input.value.trim() ? localStorage.setItem(draftKey, input.value) : localStorage.removeItem(draftKey); } catch {} };
+  const grow = () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 240) + "px"; saveDraft(); };
   input.value = draft;
-  const grow = () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 240) + "px"; };
   input.oninput = grow;
+  if (draft) requestAnimationFrame(grow);
   const fillInput = text => { input.value = text; grow(); input.focus(); input.setSelectionRange(text.length, text.length); };
   const editLast = () => fillInput(lastUser.content);
   const suggest = cardSuggest(input, loadCards, $("#composer", chat));
@@ -1505,8 +1522,15 @@ const MAX_UPLOAD = 10 << 20;
 
 function attachTray(chat, session) {
   const tray = $("#tray", chat), fileInput = $("#fileInput", chat);
+  const key = `att:${session.id}`;
   let items = [];
+  try { items = JSON.parse(localStorage.getItem(key) || "[]").map(x => ({ ...x, state: "ok", preview: /^image\/(png|jpeg|gif|webp)$/.test(x.mime) ? `/api/attachments/${x.id}` : "" })); } catch {}
+  const save = () => {
+    const ok = items.filter(x => x.state === "ok").map(({ id, name, mime, size }) => ({ id, name, mime, size }));
+    try { ok.length ? localStorage.setItem(key, JSON.stringify(ok)) : localStorage.removeItem(key); } catch {}
+  };
   const draw = () => {
+    save();
     tray.hidden = !items.length;
     tray.innerHTML = items.map((x, i) => `<span class="att-chip ${x.state}" title="${esc(x.err || x.name)}">
         ${x.preview ? `<img src="${x.preview}" alt="">` : svg(ICON.doc, 16)}
@@ -1528,6 +1552,7 @@ function attachTray(chat, session) {
     }
     draw();
   };
+  draw();
   $("#attachBtn", chat).onclick = () => fileInput.click();
   $("#tplBtn", chat).onclick = e => promptTemplateMenu(session.project_id, $("#input", chat), e.currentTarget);
   fileInput.onchange = () => { add([...fileInput.files]); fileInput.value = ""; };
@@ -1998,7 +2023,7 @@ function kb(n) {
 function artViewHTML(x) {
   const raw = `/api/artifacts/${x.id}/raw`;
   return `<div class="art-head">
-      <div class="who"><b class="title">${esc(x.title)}</b><span class="sub"><i class="tag kind-${x.kind}">${x.kind}</i> updated ${ago(x.updated_at)} · ${kb(x.size)}</span></div>
+      <div class="who"><b class="title">${esc(x.title)}</b><span class="sub"><i class="tag kind-${x.kind}">${x.kind}</i> updated ${ago(x.updated_at)} · ${kb(x.size)}${artFrom(x)}</span></div>
       <div class="right">
         ${x.kind === "markdown" ? `<button type="button" id="artCopy">${svg(ICON.copy, 15)}Copy</button>` : `<a class="btn" href="${raw}" target="_blank" rel="noopener">${svg(ICON.open, 15)}Open</a>`}
         <a class="btn" href="${raw}?download" download>${svg(ICON.download, 15)}Download</a>
@@ -2008,32 +2033,71 @@ function artViewHTML(x) {
     ${x.kind === "markdown" ? `<div class="art-scroll"><article class="art-doc body">${md(x.content)}</article><nav class="art-toc" aria-label="On this page" hidden></nav></div>` : `<iframe class="art-frame" title="${esc(x.title)}" sandbox="allow-scripts allow-popups allow-modals allow-forms allow-downloads" referrerpolicy="no-referrer" src="${raw}"></iframe>`}`;
 }
 
-async function artDrawer(p, chat) {
+function artFrom(x, here) {
+  return x.session_id && x.session_id !== here ? ` · from <a href="#/p/${x.project_id}/chat/${x.session_id}">${esc(x.session_title || "a chat")}</a>` : "";
+}
+
+function findArtifact(list, title, session) {
+  const cut = title.endsWith("…") ? title.slice(0, -1) : "";
+  const hits = list.filter(x => (cut ? x.title.startsWith(cut) : x.title === title));
+  return hits.find(x => x.session_id === session) || hits[0];
+}
+
+async function artDrawer(p, chat, opts = {}) {
   $(".art-drawer", chat)?.remove();
   const d = document.createElement("aside");
   d.className = "art-drawer";
+  d.dataset.pid = p.id;
   d.setAttribute("aria-label", "Artifacts");
   chat.appendChild(d);
   const close = () => { d.remove(); };
-  const showList = async () => {
-    let list;
-    try { list = await api("GET", `/api/projects/${p.id}/artifacts`); } catch (err) { d.innerHTML = `<div class="art-drawer-head"><b>Artifacts</b><button type="button" class="icon" data-drawer="close" aria-label="Close artifacts">${svg(ICON.x, 15)}</button></div><div class="empty small"><p>${esc(err.message)}</p></div>`; $("[data-drawer=close]", d).onclick = close; return; }
-    d.innerHTML = `<div class="art-drawer-head"><b>Artifacts</b><button type="button" class="icon" data-drawer="close" aria-label="Close artifacts">${svg(ICON.x, 15)}</button></div>
-      <div class="art-drawer-list">${list.map(x => `<button type="button" class="art-row" data-art="${x.id}"><b>${esc(x.title)}</b><span><i class="tag kind-${x.kind}">${x.kind}</i> ${ago(x.updated_at)} · ${kb(x.size)}</span></button>`).join("") || `<div class="empty small"><p>Nothing saved yet.</p></div>`}</div>`;
+  const closeBtn = `<button type="button" class="icon" data-drawer="close" aria-label="Close artifacts">${svg(ICON.x, 15)}</button>`;
+  let sig = "", open = null;
+  const fetchList = async () => {
+    const list = await api("GET", `/api/projects/${p.id}/artifacts`);
+    sig = JSON.stringify(list.map(x => [x.id, x.title, x.updated_at]));
+    return list;
+  };
+  const drawList = list => {
+    open = null;
+    d.innerHTML = `<div class="art-drawer-head"><b>Artifacts</b>${closeBtn}</div>
+      <div class="art-drawer-list">${list.map(x => `<button type="button" class="art-row ${x.session_id === opts.session ? "here" : ""}" data-art="${x.id}"><b>${esc(x.title)}</b><span><i class="tag kind-${x.kind}">${x.kind}</i> ${ago(x.updated_at)} · ${kb(x.size)}${x.session_id === opts.session ? " · this chat" : ""}</span></button>`).join("") || `<div class="empty small"><p>Nothing saved yet.</p></div>`}</div>`;
     $("[data-drawer=close]", d).onclick = close;
     $$("[data-art]", d).forEach(b => b.onclick = () => showOne(+b.dataset.art));
+  };
+  const showList = async () => {
+    try { drawList(await fetchList()); } catch (err) { d.innerHTML = `<div class="art-drawer-head"><b>Artifacts</b>${closeBtn}</div><div class="empty small"><p>${esc(err.message)}</p></div>`; $("[data-drawer=close]", d).onclick = close; }
   };
   const showOne = async id => {
     let x;
     try { x = await api("GET", `/api/artifacts/${id}`); } catch (err) { toast(err.message, "err"); return; }
-    d.innerHTML = `<div class="art-drawer-head"><button type="button" data-drawer="back">← Back</button><a class="btn" href="#/p/${p.id}/artifacts/${x.id}">Open full page</a><button type="button" class="icon" data-drawer="close" aria-label="Close artifacts">${svg(ICON.x, 15)}</button></div>
-      <div class="art-drawer-view">${x.kind === "markdown" ? `<div class="art-head"><div class="who"><b class="title">${esc(x.title)}</b></div><div class="right"><button type="button" id="drawerCopy">${svg(ICON.copy, 15)}Copy</button></div></div><div class="art-scroll"><article class="art-doc body">${md(x.content)}</article></div>` : `<div class="art-head"><div class="who"><b class="title">${esc(x.title)}</b></div></div><iframe class="art-frame" title="${esc(x.title)}" sandbox="allow-scripts allow-popups allow-modals allow-forms allow-downloads" referrerpolicy="no-referrer" src="/api/artifacts/${x.id}/raw"></iframe>`}</div>`;
+    if (!d.isConnected) return;
+    const top = $(".art-scroll", d)?.scrollTop || 0;
+    open = x;
+    d.innerHTML = `<div class="art-drawer-head"><button type="button" data-drawer="back">← Back</button><a class="btn" href="#/p/${p.id}/artifacts/${x.id}" target="_blank" rel="noopener" title="Open in a new tab">${svg(ICON.open, 15)}Full page</a>${closeBtn}</div>
+      <div class="art-drawer-view"><div class="art-head"><div class="who"><b class="title">${esc(x.title)}</b><span class="sub">updated ${ago(x.updated_at)}${artFrom(x, opts.session)}</span></div>${x.kind === "markdown" ? `<div class="right"><button type="button" id="drawerCopy">${svg(ICON.copy, 15)}Copy</button></div>` : ""}</div>${x.kind === "markdown" ? `<div class="art-scroll"><article class="art-doc body">${md(x.content)}</article></div>` : `<iframe class="art-frame" title="${esc(x.title)}" sandbox="allow-scripts allow-popups allow-modals allow-forms allow-downloads" referrerpolicy="no-referrer" src="/api/artifacts/${x.id}/raw"></iframe>`}</div>`;
+    const scroll = $(".art-scroll", d);
+    if (scroll) scroll.scrollTop = top;
     $("[data-drawer=close]", d).onclick = close;
     $("[data-drawer=back]", d).onclick = showList;
     const copy = $("#drawerCopy", d);
     if (copy) copy.onclick = () => navigator.clipboard.writeText(x.content).then(() => toast("Copied", "ok"), () => toast("Copy failed"));
   };
-  await showList();
+  d._refresh = async () => {
+    const was = sig;
+    const list = await fetchList().catch(() => null);
+    if (!list || sig === was || !d.isConnected) return;
+    if (!open) return drawList(list);
+    const now = list.find(x => x.id === open.id);
+    if (!now) return drawList(list);
+    if (now.updated_at !== open.updated_at || now.title !== open.title) showOne(open.id);
+  };
+  let list;
+  try { list = await fetchList(); } catch { return showList(); }
+  const hit = opts.title && findArtifact(list, opts.title, opts.session);
+  if (hit) return showOne(hit.id);
+  if (opts.title) toast("That artifact no longer exists.", "err");
+  drawList(list);
 }
 
 async function artifactsView(p, pane, aid) {
@@ -2556,6 +2620,8 @@ function listen() {
   es.addEventListener("open", () => loadUnseen());
   es.addEventListener("changed", e => {
     const { project } = JSON.parse(e.data);
+    const drawer = $(".art-drawer");
+    if (drawer && +drawer.dataset.pid === project) drawer._refresh();
     const m = location.hash.match(/^#\/p\/(\d+)\/(board|memory|artifacts)/);
     if (!m || +m[1] !== project || !$("#modal").hidden || $(".split details[open]")) return;
     if (m[2] !== "artifacts") return route();

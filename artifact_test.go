@@ -100,3 +100,31 @@ func TestArtifactMCPAndAPI(t *testing.T) {
 		t.Fatalf("after delete: %d", r.Code)
 	}
 }
+
+func TestArtifactKeepsChat(t *testing.T) {
+	s := newTestStore(t)
+	p := mustProject(t, s, "P")
+	first, _ := s.CreateSession(p.ID, "Plan chat", "qa", nil)
+	second, _ := s.CreateSession(p.ID, "Other", "qa", nil)
+	x, err := s.SaveArtifact(Artifact{ProjectID: p.ID, Title: "Plan", SessionID: &first.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.SessionID = &second.ID
+	if _, err := s.SaveArtifact(x); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Artifact(x.ID)
+	if got.SessionID == nil || *got.SessionID != first.ID || got.SessionTitle != "Plan chat" {
+		t.Fatalf("chat link: %+v", got)
+	}
+	if list, _ := s.Artifacts(p.ID); list[0].SessionID == nil || *list[0].SessionID != first.ID {
+		t.Fatalf("list chat link: %+v", list)
+	}
+	if err := s.DeleteSession(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = s.Artifact(x.ID); err != nil || got.SessionID != nil || got.SessionTitle != "" {
+		t.Fatalf("after chat delete: %+v %v", got, err)
+	}
+}

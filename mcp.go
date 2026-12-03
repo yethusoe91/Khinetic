@@ -345,7 +345,11 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 		}
 		return fmt.Sprintf("Started %s on card #%d in chat %d.", persona(agent).Name, c.ID, sess.ID), nil
 	case "artifact_save":
-		x, err := a.store.SaveArtifact(Artifact{ID: argInt(args, "id"), ProjectID: pid, Title: argStr(args, "title"), Kind: argStr(args, "kind"), Content: argStr(args, "content")})
+		x := Artifact{ID: argInt(args, "id"), ProjectID: pid, Title: argStr(args, "title"), Kind: argStr(args, "kind"), Content: argStr(args, "content")}
+		if sid != 0 {
+			x.SessionID = &sid
+		}
+		x, err := a.store.SaveArtifact(x)
 		if err != nil {
 			return "", err
 		}

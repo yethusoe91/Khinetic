@@ -83,14 +83,16 @@ type Memory struct {
 }
 
 type Artifact struct {
-	ID        int64  `json:"id"`
-	ProjectID int64  `json:"project_id"`
-	Title     string `json:"title"`
-	Kind      string `json:"kind"`
-	Content   string `json:"content,omitempty"`
-	Size      int    `json:"size"`
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
+	ID           int64  `json:"id"`
+	ProjectID    int64  `json:"project_id"`
+	Title        string `json:"title"`
+	Kind         string `json:"kind"`
+	Content      string `json:"content,omitempty"`
+	Size         int    `json:"size"`
+	CreatedAt    string `json:"created_at"`
+	UpdatedAt    string `json:"updated_at"`
+	SessionID    *int64 `json:"session_id,omitempty"`
+	SessionTitle string `json:"session_title,omitempty"`
 }
 
 var ArtifactKinds = []string{"html", "markdown", "svg"}
@@ -214,6 +216,7 @@ BEGIN UPDATE cards SET done_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=NEW
 BEGIN UPDATE cards SET done_at=CASE WHEN NEW.col='done' THEN strftime('%Y-%m-%dT%H:%M:%SZ','now') ELSE '' END WHERE id=NEW.id; END`,
 		`UPDATE runs SET seen=1 WHERE seen=0 AND card_id IS NULL AND NOT EXISTS (SELECT 1 FROM counters WHERE name='chat_unseen')`,
 		`INSERT OR IGNORE INTO counters(name, value) VALUES ('chat_unseen', 1)`,
+		`ALTER TABLE artifacts ADD COLUMN session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL`,
 	} {
 		if _, err := db.Exec(m); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return nil, err
@@ -686,7 +689,7 @@ func (s *Store) LastAssistant(sessionID int64) string {
 }
 
 func (s *Store) Artifacts(projectID int64) ([]Artifact, error) {
-	rows, err := s.db.Query(`SELECT id,project_id,title,kind,length(content),created_at,updated_at FROM artifacts WHERE project_id=? ORDER BY updated_at DESC, id DESC`, projectID)
+	rows, err := s.db.Query(`SELECT id,project_id,title,kind,length(content),created_at,updated_at,session_id FROM artifacts WHERE project_id=? ORDER BY updated_at DESC, id DESC`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -694,7 +697,7 @@ func (s *Store) Artifacts(projectID int64) ([]Artifact, error) {
 	out := []Artifact{}
 	for rows.Next() {
 		var x Artifact
-		if err := rows.Scan(&x.ID, &x.ProjectID, &x.Title, &x.Kind, &x.Size, &x.CreatedAt, &x.UpdatedAt); err != nil {
+		if err := rows.Scan(&x.ID, &x.ProjectID, &x.Title, &x.Kind, &x.Size, &x.CreatedAt, &x.UpdatedAt, &x.SessionID); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -704,8 +707,8 @@ func (s *Store) Artifacts(projectID int64) ([]Artifact, error) {
 
 func (s *Store) Artifact(id int64) (Artifact, error) {
 	var x Artifact
-	err := s.db.QueryRow(`SELECT id,project_id,title,kind,content,created_at,updated_at FROM artifacts WHERE id=?`, id).
-		Scan(&x.ID, &x.ProjectID, &x.Title, &x.Kind, &x.Content, &x.CreatedAt, &x.UpdatedAt)
+	err := s.db.QueryRow(`SELECT a.id,a.project_id,a.title,a.kind,a.content,a.created_at,a.updated_at,a.session_id,COALESCE(s.title,'') FROM artifacts a LEFT JOIN sessions s ON s.id=a.session_id WHERE a.id=?`, id).
+		Scan(&x.ID, &x.ProjectID, &x.Title, &x.Kind, &x.Content, &x.CreatedAt, &x.UpdatedAt, &x.SessionID, &x.SessionTitle)
 	if errors.Is(err, sql.ErrNoRows) {
 		return x, ErrNotFound
 	}
@@ -731,14 +734,14 @@ func (s *Store) SaveArtifact(x Artifact) (Artifact, error) {
 	x.UpdatedAt = now()
 	if x.ID == 0 {
 		x.CreatedAt = x.UpdatedAt
-		res, err := s.db.Exec(`INSERT INTO artifacts(project_id,title,kind,content,created_at,updated_at) VALUES(?,?,?,?,?,?)`, x.ProjectID, x.Title, x.Kind, x.Content, x.CreatedAt, x.UpdatedAt)
+		res, err := s.db.Exec(`INSERT INTO artifacts(project_id,title,kind,content,created_at,updated_at,session_id) VALUES(?,?,?,?,?,?,?)`, x.ProjectID, x.Title, x.Kind, x.Content, x.CreatedAt, x.UpdatedAt, x.SessionID)
 		if err != nil {
 			return x, err
 		}
 		x.ID, _ = res.LastInsertId()
 		return x, nil
 	}
-	res, err := s.db.Exec(`UPDATE artifacts SET title=?,kind=?,content=?,updated_at=? WHERE id=? AND project_id=?`, x.Title, x.Kind, x.Content, x.UpdatedAt, x.ID, x.ProjectID)
+	res, err := s.db.Exec(`UPDATE artifacts SET title=?,kind=?,content=?,updated_at=?,session_id=COALESCE(session_id,?) WHERE id=? AND project_id=?`, x.Title, x.Kind, x.Content, x.UpdatedAt, x.SessionID, x.ID, x.ProjectID)
 	if err != nil {
 		return x, err
 	}
