@@ -289,10 +289,6 @@ async function route() {
   setSide(false);
   setNav();
   if (state.projects) loadRecent();
-  if (simpleMode() && state.projects && ["", "#", "#/", "#/floor"].includes(location.hash)) {
-    const home = homeChat();
-    if (home) { location.replace(home); return; }
-  }
   const h = location.hash || "#/floor";
   let m;
   try {
@@ -315,19 +311,6 @@ function setSide(open) {
   if (!b) return;
   b.setAttribute("aria-expanded", open);
   b.setAttribute("aria-label", open ? "Close menu" : "Open menu");
-}
-
-const simpleMode = () => localStorage.getItem("layout") === "simple";
-
-function applyLayout() {
-  document.body.classList.toggle("simple", simpleMode());
-}
-
-function homeChat() {
-  const last = localStorage.getItem("lastChat") || "";
-  const pid = +(last.match(/^#\/p\/(\d+)\/chat/)?.[1] || 0);
-  if (pid && state.projects.some(p => p.id === pid)) return last;
-  return state.projects.length ? `#/p/${state.projects[0].id}/chat` : "";
 }
 
 async function setPinned(id, on) {
@@ -736,36 +719,36 @@ function setupBreaks() {
 
 function appearanceHTML() {
   const cur = document.documentElement.dataset.theme, mode = document.documentElement.dataset.mode;
-  const seg = (label, items, on, attr) => `<div class="mode-seg ${items.length === 2 ? "two" : ""}" role="radiogroup" aria-label="${label}">${items.map(([k, l]) => `<button type="button" role="radio" aria-checked="${k === on}" ${attr}="${k}" class="${k === on ? "on" : ""}">${l}</button>`).join("")}</div>`;
-  return `<section class="gen-card"><h3>Theme</h3>
+  const breaksOn = localStorage.getItem("breaks") !== "off";
+  const row = (title, sub, control) => `<div class="set-row"><span><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</span>${control}</div>`;
+  return `<section class="set-sec"><h3>Appearance</h3>
       <div class="theme-grid" role="radiogroup" aria-label="Theme">${THEMES.map(t => `<button type="button" role="radio" aria-checked="${t.key === cur}" data-theme="${t.key}" class="theme-pick ${t.key === cur ? "on" : ""}">
-        <span class="swatch">${t.dots.map(c => `<i style="background:${c}"></i>`).join("")}</span>
-        <span class="tname"><b>${t.name}</b><small>${t.note}</small></span>${t.key === cur ? svg(ICON.check, 15) : ""}</button>`).join("")}</div>
-      <h4>Mode</h4>${seg("Mode", [["system", "System"], ["light", "Light"], ["dark", "Dark"]], mode, "data-mode")}
+        <span class="theme-prev" style="background:${t.dots[2]}"><i style="background:${t.dots[0]}"></i><i style="background:${t.dots[1]}"></i></span>
+        <span class="tname"><b>${t.name}</b><small>${t.note}</small></span></button>`).join("")}</div>
+      <div class="set-list">${row("Mode", "Follow your Mac, or always light or dark.", `<div class="mode-seg" role="radiogroup" aria-label="Mode">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([k, l]) => `<button type="button" role="radio" aria-checked="${k === mode}" data-mode="${k}" class="${k === mode ? "on" : ""}">${l}</button>`).join("")}</div>`)}</div>
     </section>
-    <section class="gen-card"><h3>Layout</h3><p class="muted">Chat only hides Floor, Summary, Metrics, Skills and the Board, and opens your last chat.</p>
-      ${seg("Layout", [["simple", "Chat only"], ["full", "Everything"]], simpleMode() ? "simple" : "full", "data-layout")}
-      ${notifyRowHTML()}
-      <h4>Break reminders</h4><p class="muted">A nudge to drink water every 30 minutes and to take a break every 2 hours.</p>
-      ${seg("Break reminders", [["on", "On"], ["off", "Off"]], localStorage.getItem("breaks") === "off" ? "off" : "on", "data-breaks")}
-    </section>
-    <section class="gen-card"><h3>About</h3><p>Khinetic ${esc(state.meta?.version || "")}</p>
-      ${state.update?.can_check ? `<button type="button" id="checkUpdate">Check for updates</button>` : ""}</section>`;
+    <section class="set-sec"><h3>Reminders</h3><div class="set-list">
+      ${notifyRowHTML(row)}
+      ${row("Break reminders", "Drink water every 30 minutes, take a break every 2 hours.", `<span class="switch"><input type="checkbox" role="switch" id="breaksOn" aria-label="Break reminders" ${breaksOn ? "checked" : ""}><span class="slider"></span></span>`)}
+    </div></section>
+    <section class="set-sec"><h3>About</h3><div class="set-list">
+      ${row(`Khinetic ${esc(state.meta?.version || "")}`, state.update?.available ? `Version ${esc(state.update.latest)} is available.` : "", state.update?.can_check ? `<button type="button" id="checkUpdate">Check for updates</button>` : "")}
+    </div></section>`;
 }
 
-function notifyRowHTML() {
+function notifyRowHTML(row) {
   if (!("Notification" in window) || document.documentElement.classList.contains("native-mac")) return "";
   const p = Notification.permission;
-  const text = p === "granted" ? "On. You'll get a notification when an agent finishes or replies." : p === "denied" ? "Blocked. Turn them on in the browser's site settings." : "Get a notification when an agent finishes or replies.";
-  return `<h4>Notifications</h4><p class="muted">${text}</p>${p === "default" ? `<button type="button" id="notifyOn">Turn on notifications</button>` : ""}`;
+  const text = p === "granted" ? "On. You'll hear when an agent finishes or replies." : p === "denied" ? "Blocked. Turn them on in the browser's site settings." : "Hear when an agent finishes or replies.";
+  return row("Notifications", text, p === "default" ? `<button type="button" id="notifyOn">Turn on</button>` : "");
 }
 
 function bindAppearance(el, redraw) {
   const save = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
   $$("[data-theme]", el).forEach(b => b.onclick = () => { save("theme", b.dataset.theme); window.applyTheme(); redraw(); });
   $$("[data-mode]", el).forEach(b => b.onclick = () => { save("mode", b.dataset.mode); window.applyTheme(); redraw(); });
-  $$("[data-layout]", el).forEach(b => b.onclick = () => { save("layout", b.dataset.layout); applyLayout(); redraw(); });
-  $$("[data-breaks]", el).forEach(b => b.onclick = () => { save("breaks", b.dataset.breaks); window.drawBreaks(); redraw(); });
+  const breaks = $("#breaksOn", el);
+  if (breaks) breaks.onchange = () => { save("breaks", breaks.checked ? "on" : "off"); window.drawBreaks(); };
   const notify = $("#notifyOn", el);
   if (notify) notify.onclick = async () => {
     const p = await Notification.requestPermission();
@@ -786,7 +769,7 @@ function bindAppearance(el, redraw) {
 }
 
 function generalView() {
-  $("#main").innerHTML = `${settingsHead("settings")}<div class="gen-grid" id="genGrid"></div>`;
+  $("#main").innerHTML = `${settingsHead("settings")}<div class="set-page" id="genGrid"></div>`;
   const grid = $("#genGrid");
   const draw = () => { grid.innerHTML = appearanceHTML(); bindAppearance(grid, draw); };
   draw();
@@ -3076,7 +3059,7 @@ function listen() {
   miniTips($("#side"), { row: "#side nav[aria-label=Main] a, #side nav[aria-label=Insights] a", text: ".label", title: ".label", sub: () => "" });
   miniTips($("#side"), { row: "#projectList a", text: ".name", title: ".name", sub: a => (a.dataset.tip || a.title).split(" · ").slice(1).join(" · ") || "Project" });
   $(".skip").onclick = e => { e.preventDefault(); $("#main").focus(); };
-  applyLayout();
+  localStorage.removeItem("layout");
   setupBreaks();
   loadUpdate();
   await loadProjects();

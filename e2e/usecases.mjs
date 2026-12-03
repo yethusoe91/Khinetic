@@ -367,18 +367,9 @@ await uc("15 QA + PM: default agent, pin a chat, chat-only layout", async () => 
   await ev("document.querySelector('.sessions').dispatchEvent(new MouseEvent('mouseleave'))");
   check(!(await ev("document.querySelector('.sess-tip')")), "hover card stays after leaving");
   await go("#/settings");
-  await waitFor("document.querySelector('#genGrid [data-layout=simple]')", "layout switch");
-  await ev("document.querySelector('#genGrid [data-layout=simple]').click()");
-  await go(`#/p/${ctx.pid}/chat/${sid}`);
-  try {
-  check(await ev("getComputedStyle(document.querySelector('[data-nav=floor]')).display === 'none' && getComputedStyle(document.querySelector('.rail a[data-tab=board]')).display === 'none'"), "floor or board still shown");
-  await go("#/floor");
-  await waitFor(`location.hash === '#/p/${ctx.pid}/chat/${sid}'`, "home opens last chat");
-  await shot("15-chat-only");
-  } finally {
-    await ev("localStorage.setItem('layout', 'full'); applyLayout()");
-  }
-  return `New starts QA + PM in one click; chat #${sid} pinned in chat list and main sidebar; chat-only layout hides Floor and Board and opens the last chat`;
+  await waitFor("document.querySelector('#genGrid [data-theme]')", "settings general");
+  check(!(await ev("document.querySelector('[data-layout]')")), "layout switch still shown");
+  return `New starts QA + PM in one click; chat #${sid} pinned in chat list and main sidebar`;
 });
 
 await uc("16 Copy a table for Sheets and Jira, open artifacts from the chat", async () => {
