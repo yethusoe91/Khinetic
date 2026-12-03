@@ -184,6 +184,9 @@ input, select, textarea {
   padding: 0 12px; height: 44px; outline: none; transition: border-color .15s, box-shadow .15s;
 }
 textarea { height: auto; padding: 10px 12px; resize: vertical; line-height: 1.5; }
+input[type="checkbox"], input[type="radio"] { width: auto; height: auto; padding: 0; border-radius: 0; box-shadow: none; accent-color: var(--accent); }
+li:has(> input[type="checkbox"]:first-child) { list-style: none; }
+li > input[type="checkbox"]:first-child { width: 15px; height: 15px; margin: 0 8px 0 -22px; vertical-align: -2px; }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
 input::placeholder, textarea::placeholder { color: var(--faint); }
 :focus { outline: none; }
