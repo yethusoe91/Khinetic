@@ -872,7 +872,7 @@ async function promptTemplateMenu(projectId, input, anchor) {
   anchor.parentElement.appendChild(menu);
   const off = e => { if (!menu.contains(e.target) && e.target !== anchor && !anchor.contains(e.target)) { menu.remove(); document.removeEventListener("mousedown", off); } };
   document.addEventListener("mousedown", off);
-  menu.onkeydown = e => { if (e.key === "Escape") { menu.remove(); anchor.focus(); } };
+  menu.onkeydown = e => { if (e.key === "Escape") { e.preventDefault(); menu.remove(); anchor.focus(); } };
   $$("[data-tpl]", menu).forEach(b => b.onclick = async () => {
     menu.remove();
     document.removeEventListener("mousedown", off);
@@ -3596,13 +3596,13 @@ function listen() {
     if ((e.key === "k" && (e.metaKey || e.ctrlKey)) || (e.key === "/" && !typing && $("#modal").hidden)) { e.preventDefault(); openSearch(); return; }
     if (e.key === "." && (e.metaKey || e.ctrlKey) && $(".focus-btn")) { e.preventDefault(); $(".focus-btn").click(); return; }
     if (e.key !== "Escape") return;
-    if (!$("#modal").hidden) { closeModal(); return; }
+    if (!$("#modal").hidden) { e.preventDefault(); closeModal(); return; }
     const menu = $(".split details[open]");
-    if (menu) { menu.open = false; $("summary", menu).focus(); return; }
+    if (menu) { e.preventDefault(); menu.open = false; $("summary", menu).focus(); return; }
     const drawer = $(".art-drawer");
-    if (drawer) { drawer.remove(); return; }
-    if (document.body.classList.contains("side-open")) { setSide(false); $("#menuBtn").focus(); return; }
-    if (document.body.classList.contains("focus") && !typing) $(".focus-btn")?.click();
+    if (drawer) { e.preventDefault(); drawer.remove(); return; }
+    if (document.body.classList.contains("side-open")) { e.preventDefault(); setSide(false); $("#menuBtn").focus(); return; }
+    if (document.body.classList.contains("focus") && !typing) { e.preventDefault(); $(".focus-btn")?.click(); }
   });
   document.addEventListener("click", e => {
   const fold = e.target.closest("[data-fold]");
