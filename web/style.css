@@ -1419,3 +1419,6 @@ body.focus .rail { display: none; }
 .remind-custom button.primary { height: 34px; padding: 0 14px; justify-content: center; background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
 .remind-custom button.primary:hover { background: var(--accent); filter: brightness(1.05); }
 .msgs .mmd:not(.show-code) .mmd-svg { cursor: zoom-in; }
+.ctx-menu .notif-off { height: auto; padding: 8px 10px; align-items: flex-start; gap: 10px; color: var(--danger); background: var(--danger-soft, rgba(214, 69, 69, .08)); }
+.ctx-menu .notif-off span { display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 1.3; }
+.ctx-menu .notif-off b { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }

@@ -1,7 +1,7 @@
 fn main() {
     tauri_build::try_build(
         tauri_build::Attributes::new()
-            .app_manifest(tauri_build::AppManifest::new().commands(&["notify"])),
+            .app_manifest(tauri_build::AppManifest::new().commands(&["notify", "notify_status", "notify_settings"])),
     )
     .expect("tauri build");
 }

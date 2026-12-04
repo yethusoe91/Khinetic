@@ -461,6 +461,27 @@ fn notify(webview: tauri::Webview, title: String, body: String, target: Option<S
     );
 }
 
+#[tauri::command]
+async fn notify_status(webview: tauri::Webview) -> Option<bool> {
+    let app = webview.app_handle();
+    let ok = matches!((origin(app), webview.url()), (Some(o), Ok(u)) if same_origin(&o, &u));
+    if !ok {
+        return None;
+    }
+    tauri::async_runtime::spawn_blocking(notice::allowed)
+        .await
+        .ok()
+        .flatten()
+}
+
+#[tauri::command]
+fn notify_settings(webview: tauri::Webview) {
+    let app = webview.app_handle();
+    if matches!((origin(app), webview.url()), (Some(o), Ok(u)) if same_origin(&o, &u)) {
+        notice::open_settings();
+    }
+}
+
 #[derive(Default)]
 struct Notifier {
     last: Mutex<Option<Instant>>,
@@ -667,7 +688,11 @@ pub fn run() {
         .manage(notes::Notes::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![notify])
+        .invoke_handler(tauri::generate_handler![
+            notify,
+            notify_status,
+            notify_settings
+        ])
         .menu(menu)
         .on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()))
         .setup(|app| {

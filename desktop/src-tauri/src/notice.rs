@@ -93,11 +93,55 @@ pub fn setup(_app: &AppHandle, on_click: impl Fn(String) + Send + Sync + 'static
     let delegate = Delegate::new(Box::new(on_click));
     center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     std::mem::forget(delegate);
-    let done = RcBlock::new(|_granted: Bool, _err: *mut NSError| {});
+    let done = RcBlock::new(|granted: Bool, err: *mut NSError| {
+        log(&format!(
+            "notifications allowed: {}{}",
+            granted.as_bool(),
+            describe(err)
+        ));
+    });
     center.requestAuthorizationWithOptions_completionHandler(
         UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
         &done,
     );
+}
+
+fn describe(err: *mut NSError) -> String {
+    match unsafe { err.as_ref() } {
+        Some(e) => format!(" ({})", e.localizedDescription()),
+        None => String::new(),
+    }
+}
+
+fn log(msg: &str) {
+    use std::io::Write;
+    if let Some(path) = crate::data_dir().map(|d| d.join("desktop.log"))
+        && let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(path)
+    {
+        let _ = writeln!(f, "desktop: {msg}");
+    }
+}
+
+pub fn allowed() -> Option<bool> {
+    if !available() {
+        return None;
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let done = RcBlock::new(move |granted: Bool, _err: *mut NSError| {
+        let _ = tx.send(granted.as_bool());
+    });
+    UNUserNotificationCenter::currentNotificationCenter()
+        .requestAuthorizationWithOptions_completionHandler(
+            UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
+            &done,
+        );
+    rx.recv_timeout(std::time::Duration::from_secs(3)).ok()
+}
+
+pub fn open_settings() {
+    let mut cmd = std::process::Command::new("open");
+    cmd.arg("x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=dev.khinetic.desktop");
+    crate::reap(cmd);
 }
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -116,8 +160,13 @@ pub fn show(title: &str, body: &str, target: &str) {
         &content,
         None,
     );
+    let done = RcBlock::new(|err: *mut NSError| {
+        if !err.is_null() {
+            log(&format!("notification not shown{}", describe(err)));
+        }
+    });
     UNUserNotificationCenter::currentNotificationCenter()
-        .addNotificationRequest_withCompletionHandler(&request, None);
+        .addNotificationRequest_withCompletionHandler(&request, Some(&done));
 }
 
 #[cfg(test)]

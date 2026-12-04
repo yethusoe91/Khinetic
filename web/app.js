@@ -1191,6 +1191,13 @@ function remindMenu(current, x, y, pick) {
     <form class="remind-custom"><input type="datetime-local" aria-label="Pick a date and time" value="${localInput(current ? new Date(current) : new Date(Date.now() + 3600e3))}"><button type="submit" class="primary">Set</button></form>
     ${current ? `<div class="menu-sep"></div><button type="button" role="menuitem" class="danger-item" data-clear="1">${svg(ICON.x, 15)}Remove reminder</button>` : ""}`;
   placeMenu(m, x, y);
+  const ipc = window.__TAURI_INTERNALS__;
+  ipc?.invoke("notify_status").then(ok => {
+    if (ok !== false || !m.isConnected) return;
+    const warn = htmlEl(`<button type="button" class="notif-off">${svg(ICON.warn, 15)}<span>Mac notifications are off for Khinetic<b>Turn on</b></span></button>`);
+    warn.onclick = () => { closeCtx(); ipc.invoke("notify_settings"); };
+    $(".menu-label", m).after(warn);
+  }, () => {});
   const done = at => { closeCtx(); pick(at); };
   m.addEventListener("click", e => {
     const b = e.target.closest("button[data-i], button[data-clear]");

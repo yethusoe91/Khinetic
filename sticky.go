@@ -121,7 +121,7 @@ func remindTime(raw string) (string, bool) {
 }
 
 func (a *App) notesChanged() {
-	a.events.Send("notes", "")
+	a.events.Send("notes", "{}")
 }
 
 func (a *App) remindLoop(ctx context.Context) {
