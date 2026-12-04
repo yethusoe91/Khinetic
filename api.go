@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -130,12 +132,24 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, _ := pathID(r, "id")
 		var in struct {
-			Title  string `json:"title"`
-			Pinned *bool  `json:"pinned"`
+			Title  string  `json:"title"`
+			Pinned *bool   `json:"pinned"`
+			Icon   *string `json:"icon"`
 		}
-		if err := decode(r, &in); err != nil || (strings.TrimSpace(in.Title) == "" && in.Pinned == nil) {
-			badBody(w, err, "title or pinned required")
+		if err := decode(r, &in); err != nil || (strings.TrimSpace(in.Title) == "" && in.Pinned == nil && in.Icon == nil) {
+			badBody(w, err, "title, pinned or icon required")
 			return
+		}
+		if in.Icon != nil {
+			icon, ok := chatIconValue(*in.Icon)
+			if !ok {
+				bad(w, "icon must be one emoji")
+				return
+			}
+			if err := a.store.SetSessionIcon(id, icon); err != nil {
+				fail(w, err)
+				return
+			}
 		}
 		if in.Pinned != nil {
 			if err := a.store.PinSession(id, *in.Pinned); err != nil {
@@ -557,6 +571,7 @@ type floorAgent struct {
 	ProjectID int64  `json:"project_id"`
 	Title     string `json:"title"`
 	Agent     string `json:"agent"`
+	Icon      string `json:"icon"`
 	State     string `json:"state"`
 	Activity  string `json:"activity"`
 	Seconds   int    `json:"seconds"`
@@ -597,7 +612,7 @@ func (a *App) floor(w http.ResponseWriter, r *http.Request) {
 		}
 		sort.SliceStable(ss, func(i, j int) bool { return ss[i].UpdatedAt > ss[j].UpdatedAt })
 		for _, s := range ss {
-			fa := floorAgent{SessionID: s.ID, ProjectID: p.ID, Title: s.Title, Agent: s.Agent, State: "idle", UpdatedAt: s.UpdatedAt}
+			fa := floorAgent{SessionID: s.ID, ProjectID: p.ID, Title: s.Title, Agent: s.Agent, Icon: s.Icon, State: "idle", UpdatedAt: s.UpdatedAt}
 			if st, running := active[s.ID]; running {
 				fa.State, fa.Activity, fa.Seconds = "working", st.Activity, int(time.Since(st.StartedAt).Seconds())
 			}
@@ -797,4 +812,20 @@ func (a *App) trashProjectFiles(id int64) {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err == nil {
 		_ = os.Rename(src, dst)
 	}
+}
+
+func chatIconValue(raw string) (string, bool) {
+	icon := strings.TrimSpace(raw)
+	if icon == "" {
+		return "", true
+	}
+	if len(icon) > 32 || utf8.RuneCountInString(icon) > 8 {
+		return "", false
+	}
+	for _, r := range icon {
+		if r < 0x80 || unicode.IsSpace(r) || unicode.IsControl(r) {
+			return "", false
+		}
+	}
+	return icon, true
 }

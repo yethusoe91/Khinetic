@@ -100,7 +100,9 @@ const persona = key => state.meta.personas.find(p => p.key === key) || state.met
 const pc = key => "p-" + persona(key).key;
 const FACE = '<svg viewBox="0 0 28 28" aria-hidden="true"><ellipse cx="7.6" cy="16.6" rx="2.1" ry="1.3" fill="#FF8FB0" opacity=".5"/><ellipse cx="20.4" cy="16.6" rx="2.1" ry="1.3" fill="#FF8FB0" opacity=".5"/><circle cx="10.5" cy="13" r="1.7" fill="currentColor"/><circle cx="17.5" cy="13" r="1.7" fill="currentColor"/><path d="M11 17.2c1.6 1.4 4.4 1.4 6 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
 const FLOWERS = ["🌷", "🌻", "🌸", "🌼", "🌹", "🪷", "🌺", "🪻", "💐", "🏵️"];
-const chatIcon = (id, agent, cls = "") => `<span class="initials flower ${cls} ${pc(agent)}" aria-hidden="true"><i>${FLOWERS[Math.abs(+id || 0) % FLOWERS.length]}</i></span>`;
+const ICON_CHOICES = [...FLOWERS, "🌵", "🍀", "🍄", "🌙", "⭐", "🔥", "💡", "🐞", "🧪", "📌", "📝", "🚀", "🎯", "🧩", "🛠️", "📊"];
+const flowerFor = id => FLOWERS[Math.abs(+id || 0) % FLOWERS.length];
+const chatIcon = (id, agent, cls = "", icon = "") => `<span class="initials flower ${cls} ${pc(agent)}" aria-hidden="true"><i>${esc(icon || flowerFor(id))}</i></span>`;
 const initials = (key, cls = "") => `<span class="initials ${cls} ${pc(key)}" aria-hidden="true" data-agent="${INITIALS[persona(key).key] || "AI"}">${FACE}</span>`;
 
 function sideMiniPref() {
@@ -272,7 +274,7 @@ function drawRecent() {
 }
 
 function recentRow(s, live, cur) {
-  return `<a href="#/p/${s.project_id}/chat/${s.id}" class="rc ${s.id == cur ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" data-agent="${esc(s.agent)}" title="${esc(s.title)} · ${esc(s.pname)}">${chatIcon(s.id, s.agent, "xs")}<span class="rc-txt"><span class="rc-t">${esc(s.title)}</span><span class="rc-p">${live.has(s.id) ? `<i class="live-dot"></i>working · ` : ""}${esc(s.pname)}</span></span></a>`;
+  return `<a href="#/p/${s.project_id}/chat/${s.id}" class="rc ${s.id == cur ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" data-agent="${esc(s.agent)}" ${chatData(s)} title="${esc(s.title)} · ${esc(s.pname)}">${chatIcon(s.id, s.agent, "xs", s.icon)}<span class="rc-txt"><span class="rc-t">${esc(s.title)}</span><span class="rc-p">${live.has(s.id) ? `<i class="live-dot"></i>working · ` : ""}${esc(s.pname)}</span></span></a>`;
 }
 
 async function loadProjects() {
@@ -320,6 +322,84 @@ function setSide(open) {
   b.setAttribute("aria-expanded", open);
   b.setAttribute("aria-label", open ? "Close menu" : "Open menu");
 }
+
+const chatData = s => `data-sid="${s.id}" data-pid="${s.project_id}" data-pinned="${s.pinned ? 1 : ""}" data-icon="${esc(s.icon || "")}"`;
+
+async function deleteChat(sid, title) {
+  if (!(await askConfirm({ title: "Delete this chat?", body: `“${title}” and its messages will be removed.`, ok: "Delete", danger: true }))) return false;
+  if (!(await attempt(() => api("DELETE", `/api/sessions/${sid}`)))) return false;
+  try { localStorage.removeItem(`draft:${sid}`); localStorage.removeItem(`att:${sid}`); localStorage.removeItem(`focus:${sid}`); } catch {}
+  toast("Chat deleted", "ok");
+  return true;
+}
+
+function closeCtx() {
+  $(".ctx-menu")?.remove();
+}
+
+function chatMenu(row, x, y) {
+  closeCtx();
+  const sid = +row.dataset.sid, pid = +row.dataset.pid, pinned = !!row.dataset.pinned, cur = row.dataset.icon || "";
+  const title = row.querySelector(".t, .rc-t, .title")?.textContent || "this chat";
+  const m = document.createElement("div");
+  m.className = "menu ctx-menu";
+  m.setAttribute("role", "menu");
+  m.setAttribute("aria-label", `Options for ${title}`);
+  m.innerHTML = `<div class="menu-label">Icon</div>
+    <div class="icon-grid">${ICON_CHOICES.map(i => `<button type="button" role="menuitemradio" aria-checked="${(cur || flowerFor(sid)) === i}" data-icon="${i}" aria-label="Use ${i}">${i}</button>`).join("")}</div>
+    ${cur ? `<button type="button" role="menuitem" data-do="reset">${svg(ICON.sprout, 15)}Use the default flower</button>` : ""}
+    <div class="menu-sep"></div>
+    <button type="button" role="menuitem" data-do="rename">${svg(ICON.edit, 15)}Rename…</button>
+    <button type="button" role="menuitem" data-do="pin">${svg(ICON.pin, 15)}${pinned ? "Unpin" : "Pin to top"}</button>
+    <button type="button" role="menuitem" class="danger-item" data-do="delete">${svg(ICON.x, 15)}Delete chat</button>`;
+  document.body.append(m);
+  const w = m.offsetWidth, h = m.offsetHeight;
+  m.style.left = Math.max(8, Math.min(x, innerWidth - w - 8)) + "px";
+  m.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + "px";
+  const refresh = () => { loadRecent(); route(); };
+  const setIcon = async icon => {
+    closeCtx();
+    if (await attempt(() => api("PATCH", `/api/sessions/${sid}`, { icon }))) refresh();
+  };
+  m.addEventListener("click", async e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.icon) return setIcon(b.dataset.icon === flowerFor(sid) ? "" : b.dataset.icon);
+    const what = b.dataset.do;
+    closeCtx();
+    if (what === "reset") setIcon("");
+    else if (what === "rename") {
+      const t = await askText({ title: "Rename chat", label: "Title", value: title });
+      if (t && (await attempt(() => api("PATCH", `/api/sessions/${sid}`, { title: t })))) refresh();
+    } else if (what === "pin") {
+      if (await setPinned(sid, !pinned)) refresh();
+    } else if (what === "delete") {
+      if (!(await deleteChat(sid, title))) return;
+      const here = location.hash.endsWith(`/chat/${sid}`);
+      loadRecent();
+      if (here) location.hash = `#/p/${pid}/chat`; else route();
+    }
+  });
+  m.addEventListener("keydown", e => {
+    const items = $$("button", m), i = items.indexOf(document.activeElement);
+    if (e.key === "Escape") { e.preventDefault(); closeCtx(); row.focus?.(); }
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus(); }
+  });
+  m.querySelector('[aria-checked="true"]')?.focus() || m.querySelector("button").focus();
+}
+
+document.addEventListener("contextmenu", e => {
+  const editable = e.target.closest("input, textarea, [contenteditable]:not([contenteditable=false])");
+  if (editable || String(getSelection()).trim()) return;
+  e.preventDefault();
+  const row = e.target.closest(".sess[data-sid], .rc[data-sid], .chat-head[data-sid]");
+  if (row) chatMenu(row, e.clientX, e.clientY);
+  else closeCtx();
+});
+document.addEventListener("pointerdown", e => { if (!e.target.closest(".ctx-menu")) closeCtx(); }, true);
+addEventListener("hashchange", closeCtx);
+addEventListener("blur", closeCtx);
+addEventListener("resize", closeCtx);
 
 async function setPinned(id, on) {
   const ok = await attempt(() => api("PATCH", `/api/sessions/${id}`, { pinned: on }));
@@ -794,7 +874,7 @@ function homeNowHTML(rooms) {
   const live = rooms.flatMap(r => r.agents.filter(a => a.state === "working").map(a => ({ r, a })));
   const recent = rooms.flatMap(r => r.agents.map(a => ({ r, a }))).sort((x, y) => (y.a.updated_at || "").localeCompare(x.a.updated_at || "")).slice(0, 3);
   const row = ({ r, a }, working) => `<a class="home-row ${pc(a.agent)}" href="#/p/${r.id}/chat/${a.session_id}" data-sid="${a.session_id}">
-      ${chatIcon(a.session_id, a.agent, "lg" + (working ? " live" : ""))}
+      ${chatIcon(a.session_id, a.agent, "lg" + (working ? " live" : ""), a.icon)}
       <span class="home-txt"><b>${esc(a.title)}</b><span>${esc(persona(a.agent).name)} in ${esc(r.name)} · ${working ? esc(a.activity || "thinking") : "idle " + ago(a.updated_at)}</span></span>
       ${working ? `<span class="home-time">${dur(a.seconds)}</span>` : `<span class="home-go">${svg(ICON.chat, 15)}</span>`}
     </a>`;
@@ -1283,8 +1363,8 @@ async function chatView(p, pane, sid) {
   sessions.forEach(s => { s.running = live.has(s.id); });
   const list = $("#sessionList");
   sessions.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  const row = s => `<a href="#/p/${p.id}/chat/${s.id}" class="sess ${s.id === sid ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" data-sid="${s.id}" data-agent="${esc(s.agent)}" data-title="${esc(s.title.toLowerCase())}" title="${esc(s.title)}">
-      ${chatIcon(s.id, s.agent)}<span class="txt"><span class="t">${esc(s.title)}</span>${sessMeta(s)}<span class="snip" hidden></span></span>
+  const row = s => `<a href="#/p/${p.id}/chat/${s.id}" class="sess ${s.id === sid ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" data-agent="${esc(s.agent)}" ${chatData(s)} data-title="${esc(s.title.toLowerCase())}" title="${esc(s.title)}">
+      ${chatIcon(s.id, s.agent, "", s.icon)}<span class="txt"><span class="t">${esc(s.title)}</span>${sessMeta(s)}<span class="snip" hidden></span></span>
       <button type="button" class="icon pin" data-pin="${s.id}" data-on="${s.pinned ? 1 : ""}" title="${s.pinned ? "Unpin chat" : "Pin chat"}" aria-label="${s.pinned ? "Unpin" : "Pin"} chat ${esc(s.title)}">${svg(ICON.pin, 14)}</button>
       <button type="button" class="icon del" data-del="${s.id}" title="Delete chat" aria-label="Delete chat ${esc(s.title)}">${svg(ICON.x, 14)}</button></a>`;
   const pinned = sessions.filter(s => s.pinned);
@@ -1325,11 +1405,7 @@ async function chatView(p, pane, sid) {
   $$("[data-del]", list).forEach(b => b.onclick = async e => {
     e.preventDefault();
     e.stopPropagation();
-    const title = b.closest(".sess").querySelector(".t").textContent;
-    if (!(await askConfirm({ title: "Delete this chat?", body: `“${title}” and its messages will be removed.`, ok: "Delete", danger: true }))) return;
-    if (!(await attempt(() => api("DELETE", `/api/sessions/${b.dataset.del}`)))) return;
-    try { localStorage.removeItem(`draft:${b.dataset.del}`); localStorage.removeItem(`att:${b.dataset.del}`); localStorage.removeItem(`focus:${b.dataset.del}`); } catch {}
-    toast("Chat deleted", "ok");
+    if (!(await deleteChat(+b.dataset.del, b.closest(".sess").querySelector(".t").textContent))) return;
     const target = `#/p/${p.id}/chat`;
     if (location.hash === target) route(); else location.hash = target;
   });
@@ -1357,12 +1433,13 @@ async function renderChat(p, session) {
   if (!draft) try { draft = localStorage.getItem(draftKey) || ""; } catch {}
   chat.className = "chat " + pc(session.agent);
   try { localStorage.setItem("lastChat", `#/p/${p.id}/chat/${session.id}`); localStorage.setItem(`lastChat:${p.id}`, session.id); } catch {}
-  chat.innerHTML = `<div class="chat-head">${chatIcon(session.id, session.agent, "lg")}
+  chat.innerHTML = `<div class="chat-head" ${chatData(session)}><button type="button" class="head-icon" data-act="icon" title="Change icon" aria-label="Change chat icon">${chatIcon(session.id, session.agent, "lg", session.icon)}</button>
       <div class="who"><b class="title">${esc(session.title)}</b><span class="sub">${esc(per.name)} agent${p.chrome ? " · Chrome on" : ""}<span id="chatCost"></span></span></div>
       <div class="right">${session.card_id ? `<button type="button" class="card-chip" data-act="card" title="Open card #${session.card_id}">#${session.card_id}<span id="cardTitle"></span></button>` : ""}<span id="pageSlot"></span><button type="button" data-act="artifacts" title="Artifacts" aria-label="Artifacts">${svg(ICON.doc, 15)}Artifacts</button><span class="pill live" id="livePill" hidden><span class="live-dot"></span>Working</span><button type="button" class="icon focus-btn" data-focus></button>
         <div class="split dd chat-more"><details><summary title="Chat options" aria-label="Chat options">${svg(ICON.dots, 18)}</summary>
           <div class="menu" role="menu">
             <button type="button" role="menuitem" data-act="rename">${svg(ICON.edit, 15)}Rename</button>
+            <button type="button" role="menuitem" data-act="icon">${svg(ICON.sprout, 15)}Change icon</button>
             <button type="button" role="menuitem" data-act="pin">${svg(ICON.pin, 15)}${session.pinned ? "Unpin" : "Pin to top"}</button>
             <button type="button" role="menuitem" data-act="copy">${svg(ICON.copy, 15)}Copy as Markdown</button>
             ${session.card_id ? `<button type="button" role="menuitem" data-act="card">${svg(ICON.plusbox, 15)}Open card #${session.card_id}</button>` : ""}
@@ -1397,6 +1474,9 @@ async function renderChat(p, session) {
     if (a === "rename") {
       const t = await askText({ title: "Rename chat", label: "Title", value: $(".chat-head .title", chat).textContent });
       if (t && (await attempt(() => api("PATCH", `/api/sessions/${session.id}`, { title: t })))) route();
+    } else if (a === "icon") {
+      const r = $(".head-icon", chat).getBoundingClientRect();
+      chatMenu($(".chat-head", chat), r.left, r.bottom + 6);
     } else if (a === "artifacts") {
       artDrawer(p, chat, { session: session.id });
     } else if (a === "pin") {
@@ -1407,11 +1487,7 @@ async function renderChat(p, session) {
       const c = (await loadCards()).find(x => x.id === session.card_id);
       if (c) cardModal(p, c); else toast("This card no longer exists.", "err");
     } else if (a === "delete") {
-      const title = $(".chat-head .title", chat).textContent;
-      if (!(await askConfirm({ title: "Delete this chat?", body: `“${title}” and its messages will be removed.`, ok: "Delete", danger: true }))) return;
-      if (!(await attempt(() => api("DELETE", `/api/sessions/${session.id}`)))) return;
-      try { localStorage.removeItem(draftKey); localStorage.removeItem(`att:${session.id}`); localStorage.removeItem(`focus:${session.id}`); } catch {}
-      toast("Chat deleted", "ok");
+      if (!(await deleteChat(session.id, $(".chat-head .title", chat).textContent))) return;
       location.hash = `#/p/${p.id}/chat`;
     }
   };

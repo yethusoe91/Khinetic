@@ -40,6 +40,7 @@ type Session struct {
 	ClaudeID  string `json:"claude_id"`
 	CardID    *int64 `json:"card_id"`
 	Pinned    bool   `json:"pinned"`
+	Icon      string `json:"icon"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
 }
@@ -217,6 +218,7 @@ BEGIN UPDATE cards SET done_at=CASE WHEN NEW.col='done' THEN strftime('%Y-%m-%dT
 		`UPDATE runs SET seen=1 WHERE seen=0 AND card_id IS NULL AND NOT EXISTS (SELECT 1 FROM counters WHERE name='chat_unseen')`,
 		`INSERT OR IGNORE INTO counters(name, value) VALUES ('chat_unseen', 1)`,
 		`ALTER TABLE artifacts ADD COLUMN session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL`,
+		`ALTER TABLE sessions ADD COLUMN icon TEXT NOT NULL DEFAULT ''`,
 		`CREATE TABLE IF NOT EXISTS sticky (
   id INTEGER PRIMARY KEY,
   text TEXT NOT NULL,
@@ -314,7 +316,7 @@ func (s *Store) DeleteProject(id int64) error {
 }
 
 func (s *Store) Sessions(projectID int64) ([]Session, error) {
-	rows, err := s.db.Query(`SELECT id,project_id,title,agent,claude_id,card_id,pinned,created_at,updated_at FROM sessions WHERE project_id=? ORDER BY updated_at DESC`, projectID)
+	rows, err := s.db.Query(`SELECT id,project_id,title,agent,claude_id,card_id,pinned,icon,created_at,updated_at FROM sessions WHERE project_id=? ORDER BY updated_at DESC`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -322,7 +324,7 @@ func (s *Store) Sessions(projectID int64) ([]Session, error) {
 	out := []Session{}
 	for rows.Next() {
 		var x Session
-		if err := rows.Scan(&x.ID, &x.ProjectID, &x.Title, &x.Agent, &x.ClaudeID, &x.CardID, &x.Pinned, &x.CreatedAt, &x.UpdatedAt); err != nil {
+		if err := rows.Scan(&x.ID, &x.ProjectID, &x.Title, &x.Agent, &x.ClaudeID, &x.CardID, &x.Pinned, &x.Icon, &x.CreatedAt, &x.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -331,7 +333,7 @@ func (s *Store) Sessions(projectID int64) ([]Session, error) {
 }
 
 func (s *Store) RecentSessions(projectID int64, since string, limit int) ([]Session, error) {
-	rows, err := s.db.Query(`SELECT id,project_id,title,agent,claude_id,card_id,pinned,created_at,updated_at FROM sessions WHERE project_id=? AND updated_at>=? ORDER BY updated_at DESC LIMIT ?`, projectID, since, limit)
+	rows, err := s.db.Query(`SELECT id,project_id,title,agent,claude_id,card_id,pinned,icon,created_at,updated_at FROM sessions WHERE project_id=? AND updated_at>=? ORDER BY updated_at DESC LIMIT ?`, projectID, since, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -339,7 +341,7 @@ func (s *Store) RecentSessions(projectID int64, since string, limit int) ([]Sess
 	out := []Session{}
 	for rows.Next() {
 		var x Session
-		if err := rows.Scan(&x.ID, &x.ProjectID, &x.Title, &x.Agent, &x.ClaudeID, &x.CardID, &x.Pinned, &x.CreatedAt, &x.UpdatedAt); err != nil {
+		if err := rows.Scan(&x.ID, &x.ProjectID, &x.Title, &x.Agent, &x.ClaudeID, &x.CardID, &x.Pinned, &x.Icon, &x.CreatedAt, &x.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -371,8 +373,8 @@ func (s *Store) CardCounts(projectID int64) (map[string]int, error) {
 
 func (s *Store) Session(id int64) (Session, error) {
 	var x Session
-	err := s.db.QueryRow(`SELECT id,project_id,title,agent,claude_id,card_id,pinned,created_at,updated_at FROM sessions WHERE id=?`, id).
-		Scan(&x.ID, &x.ProjectID, &x.Title, &x.Agent, &x.ClaudeID, &x.CardID, &x.Pinned, &x.CreatedAt, &x.UpdatedAt)
+	err := s.db.QueryRow(`SELECT id,project_id,title,agent,claude_id,card_id,pinned,icon,created_at,updated_at FROM sessions WHERE id=?`, id).
+		Scan(&x.ID, &x.ProjectID, &x.Title, &x.Agent, &x.ClaudeID, &x.CardID, &x.Pinned, &x.Icon, &x.CreatedAt, &x.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return x, ErrNotFound
 	}
@@ -387,6 +389,17 @@ func (s *Store) CreateSession(projectID int64, title, agent string, cardID *int6
 	}
 	id, _ := res.LastInsertId()
 	return s.Session(id)
+}
+
+func (s *Store) SetSessionIcon(id int64, icon string) error {
+	res, err := s.db.Exec(`UPDATE sessions SET icon=? WHERE id=?`, icon, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *Store) PinSession(id int64, pinned bool) error {
