@@ -33,6 +33,7 @@ const ICON = {
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
   retry: '<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/>',
   down: '<path d="M12 5v14M5 12l7 7 7-7"/>',
+  chev: '<path d="m6 9 6 6 6-6"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
   warn: '<path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
   doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
@@ -1038,20 +1039,25 @@ function homeProjectHTML(r, i) {
 function stickyPad(el) {
   let items = [];
   const save = (method, path, body) => api(method, path, body).catch(err => { toast(err.message || "Couldn't save the note"); load(); });
+  let showDone = false;
   const itemHTML = x => `<li class="pad-item${x.done ? " done" : ""}" data-id="${x.id}">
-      <button type="button" class="pad-box" role="checkbox" aria-checked="${x.done}" aria-label="${x.done ? "Uncheck" : "Check"} ${esc(x.text)}"></button>
+      <button type="button" class="pad-box" role="checkbox" aria-checked="${x.done}" aria-label="${x.done ? "Uncheck" : "Check"} ${esc(x.text)}">${svg(ICON.check, 12)}</button>
       <span class="pad-body"><span class="pad-text" contenteditable="plaintext-only" spellcheck="false" autocorrect="off" autocapitalize="off" enterkeyhint="done">${esc(x.text)}</span>${x.remind_at && !x.done ? `<button type="button" class="pad-when${x.reminded ? " due" : ""}" title="Change reminder">${svg(ICON.bell, 12)}${esc(stamp(x.remind_at))}</button>` : ""}</span>
-      <button type="button" class="pad-bell${x.remind_at ? " on" : ""}" aria-label="Remind me about ${esc(x.text)}" title="Remind me">${svg(ICON.bell, 14)}</button>
-      <button type="button" class="pad-del" aria-label="Tear off ${esc(x.text)}">${svg(ICON.x, 14)}</button>
+      <span class="pad-tools"><button type="button" class="pad-bell${x.remind_at ? " on" : ""}" aria-label="Remind me about ${esc(x.text)}" title="Remind me">${svg(ICON.bell, 14)}</button><button type="button" class="pad-del" aria-label="Delete ${esc(x.text)}" title="Delete">${svg(ICON.x, 14)}</button></span>
     </li>`;
   const draw = () => {
-    const done = items.filter(x => x.done).length;
-    el.innerHTML = `<div class="paper">
-      <header class="pad-head"><h2 id="padHead">Notes</h2>${items.length ? `<span class="pad-meta"><span class="pad-count">${done} of ${items.length} done</span><button type="button" class="pad-all" id="padAll">Clear all</button></span>` : ""}</header>
-      <ul class="pad-list">${items.map(itemHTML).join("")}
-        <li class="pad-item pad-new"><span class="pad-box ghost" aria-hidden="true"></span><textarea id="padInput" rows="1" maxlength="500" placeholder="Write something to do…" aria-label="New note. Enter saves, Shift+Enter starts a new line." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea></li>
-      </ul>
-      ${done ? `<button type="button" class="pad-clear" id="padClear">Tear off done</button>` : ""}
+    const open = items.filter(x => !x.done), done = items.filter(x => x.done);
+    const timed = open.filter(x => x.remind_at).sort((a, b) => a.remind_at.localeCompare(b.remind_at)), plain = open.filter(x => !x.remind_at);
+    const list = (title, xs) => xs.length ? `${title ? `<h3 class="pad-sec">${title}</h3>` : ""}<ul class="pad-list">${xs.map(itemHTML).join("")}</ul>` : "";
+    el.innerHTML = `<div class="notes">
+      <header class="pad-head"><h2 id="padHead">Notes</h2>${open.length ? `<span class="count">${open.length}</span>` : ""}</header>
+      <label class="pad-add">${svg(ICON.plus, 15)}<textarea id="padInput" rows="1" maxlength="500" placeholder="Add a note…" aria-label="New note. Enter saves, Shift+Enter starts a new line." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea></label>
+      <div class="pad-scroll">
+        ${list(timed.length ? "Reminders" : "", timed)}${list(timed.length && plain.length ? "To do" : "", plain)}
+        ${open.length ? "" : `<p class="pad-empty">${done.length ? "All done." : "Nothing yet. Jot a to-do, or ask an agent to remind you."}</p>`}
+        ${done.length ? `<button type="button" class="pad-fold" id="padFold" aria-expanded="${showDone}">${svg(ICON.chev, 13)}Done · ${done.length}</button>${showDone ? `<ul class="pad-list">${done.map(itemHTML).join("")}</ul>` : ""}` : ""}
+      </div>
+      ${items.length ? `<footer class="pad-foot">${done.length ? `<button type="button" id="padClear">Clear done</button>` : ""}<button type="button" class="danger-link" id="padAll">Clear all</button></footer>` : ""}
     </div>`;
   };
   const find = node => items.find(x => x.id === +node.closest("[data-id]")?.dataset.id);
@@ -1105,11 +1111,12 @@ function stickyPad(el) {
       save("POST", "/api/sticky/clear");
     } else if (e.target.closest("#padAll")) {
       clearAll();
-    } else if (e.target.closest(".paper") && !e.target.closest(".pad-text, textarea")) {
-      $("#padInput", el)?.focus();
+    } else if (e.target.closest("#padFold")) {
+      showDone = !showDone;
+      draw();
     }
   });
-  const fields = () => [...$$(".pad-text", el), $("#padInput", el)].filter(Boolean);
+  const fields = () => $$("#padInput, .pad-text", el);
   const focusField = (f, atEnd) => {
     if (!f) return;
     f.focus();
