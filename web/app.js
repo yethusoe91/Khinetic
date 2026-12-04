@@ -1260,21 +1260,28 @@ function onReminder(x) {
   window.padReload?.();
 }
 
+function actionProject() {
+  const here = +(location.hash.match(/^#\/p\/(\d+)/) || [])[1];
+  const last = +(sessionStorage.getItem("lastProject") || 0);
+  return state.projects.find(p => p.id === here) || state.projects.find(p => p.id === last) || state.projects[0];
+}
+
+function bindSideActions() {
+  $("#askLead").onclick = () => { const p = actionProject(); if (p) newChat(p.id, "lead"); else newProject(); };
+  $("#newTask").onclick = () => { const p = actionProject(); if (p) cardModal(p, { column: "todo", kind: "task", priority: "normal" }); else newProject(); };
+}
+
 async function homeView() {
   const main = $("#main");
   const today = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
   main.innerHTML = `<header class="page-head hero home-head">
       <div><p class="kicker">${esc(today)}</p><h1>${greeting()}</h1><p class="sub" id="homeLine">&nbsp;</p><div class="home-week" id="homeWeek" aria-label="This week"></div></div>
-      <div class="acts"><button type="button" id="askLead">Ask the Lead</button><button type="button" class="primary" id="newTask">${svg(ICON.plus, 15)}New task</button></div>
     </header>
     <div class="home-split"><div class="home-main">
     <div class="home-grid"><section class="home-needs" id="homeNeeds"></section><section class="home-card" id="homeNow" aria-live="polite"></section></div>
     <section class="home-sec" aria-labelledby="projHead"><h2 id="projHead">Projects <a class="home-sec-link" href="#/floor">Garden</a></h2><div class="proj-grid" id="homeProjects"></div></section>
     </div><aside class="pad" id="pad" aria-labelledby="padHead"></aside></div>`;
   stickyPad($("#pad"));
-  const target = () => state.projects.find(p => p.id === +(sessionStorage.getItem("lastProject") || 0)) || state.projects[0];
-  $("#askLead").onclick = () => { const p = target(); if (p) newChat(p.id, "lead"); else newProject(); };
-  $("#newTask").onclick = () => { const p = target(); if (p) cardModal(p, { column: "todo", kind: "task", priority: "normal" }); else newProject(); };
   let needs = null, cardSig = "", lastNow = "", lastProj = "", week = null;
   const line = () => {
     const el = $("#homeLine");
@@ -1356,14 +1363,10 @@ async function floorView(filter = "") {
   const today = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
   main.innerHTML = `<header class="page-head hero">
       <div><p class="kicker">${esc(today)}</p><h1>Garden</h1></div>
-      <div class="acts"><button type="button" id="askLead">Ask the Lead</button><button type="button" class="primary" id="newTask">New task</button></div>
     </header>
     <section class="stats" aria-label="Filter the floor" id="stats"></section>
     ${filter ? `<div class="filter-bar"><span>Showing <b>${FLOOR_FILTERS[filter].label.toLowerCase()}</b></span><a href="#/floor">Show everything</a></div>` : ""}
     <section class="${filter && filter !== "working" ? "flists" : "rooms"}" aria-label="Projects" id="floor"></section>`;
-  const target = () => state.projects.find(p => p.id === +(sessionStorage.getItem("lastProject") || 0)) || state.projects[0];
-  $("#askLead").onclick = () => { const p = target(); if (p) newChat(p.id, "lead"); else newProject(); };
-  $("#newTask").onclick = () => { const p = target(); if (p) cardModal(p, { column: "todo", kind: "task", priority: "normal" }); else newProject(); };
   let last = "", lastStats = "";
   const draw = async () => {
     let rooms;
@@ -3559,6 +3562,7 @@ function listen() {
   localStorage.removeItem("layout");
   localStorage.removeItem("railPref");
   setupBreaks();
+  bindSideActions();
   loadUpdate();
   await loadProjects();
   loadUnseen();
