@@ -127,7 +127,8 @@ echo '{"type":"result","session_id":"x","result":"ok"}'
 func TestReadyCardWaitsForAFreeAgent(t *testing.T) {
 	gate := filepath.Join(t.TempDir(), "gate")
 	fakeClaude(t, `head -n 1 >/dev/null
-while [ ! -f "`+gate+`" ]; do sleep 0.05; done
+i=0
+while [ ! -f "`+gate+`" ] && [ $i -lt 400 ]; do sleep 0.05; i=$((i+1)); done
 echo '{"type":"result","session_id":"x","result":"ok"}'
 `)
 	a := newTestApp(t)

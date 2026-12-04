@@ -2,12 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func newTestStore(t *testing.T) *Store {
@@ -34,6 +36,12 @@ func newTestApp(t *testing.T) *App {
 	a.runner.onIdle = a.runIdle
 	store.onDone = a.cardDone
 	store.onReady = a.startIfReady
+	t.Cleanup(func() {
+		a.runner.StopAll()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = a.runner.Wait(ctx)
+	})
 	return a
 }
 
