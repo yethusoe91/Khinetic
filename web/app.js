@@ -1281,10 +1281,10 @@ function bindSideActions() {
 async function homeView() {
   const main = $("#main");
   const today = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
-  main.innerHTML = `<header class="page-head hero home-head">
+  main.innerHTML = `<div class="home-split"><div class="home-main">
+    <header class="page-head hero home-head">
       <div><p class="kicker">${esc(today)}</p><h1>${greeting()}</h1><p class="sub" id="homeLine">&nbsp;</p><a class="home-week" id="homeWeek" aria-label="This week" title="See usage"></a></div>
     </header>
-    <div class="home-split"><div class="home-main">
     <div class="home-grid"><section class="home-needs" id="homeNeeds"></section><section class="home-card" id="homeNow" aria-live="polite"></section></div>
     <section class="home-sec" aria-labelledby="projHead"><h2 id="projHead">Projects <a class="home-sec-link" href="#/floor">Garden</a></h2><div class="proj-grid" id="homeProjects"></div></section>
     </div><aside class="pad" id="pad" aria-labelledby="padHead"></aside></div>`;
