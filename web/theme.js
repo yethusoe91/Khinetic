@@ -13,6 +13,9 @@
     root.dataset.theme = theme;
     root.dataset.mode = mode;
     root.dataset.scheme = mode === "system" ? (dark.matches ? "dark" : "light") : mode;
+    let texture = "on";
+    try { texture = localStorage.getItem("texture") === "off" ? "off" : "on"; } catch {}
+    root.dataset.texture = texture;
   };
   apply();
   dark.addEventListener("change", apply);

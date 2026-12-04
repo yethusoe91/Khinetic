@@ -905,7 +905,7 @@ function appearanceHTML() {
       <div class="theme-grid" role="radiogroup" aria-label="Theme">${THEMES.map(t => `<button type="button" role="radio" aria-checked="${t.key === cur}" data-theme="${t.key}" class="theme-pick ${t.key === cur ? "on" : ""}">
         <span class="theme-prev" style="background:${t.dots[2]}"><i style="background:${t.dots[0]}"></i><i style="background:${t.dots[1]}"></i></span>
         <span class="tname"><b>${t.name}</b><small>${t.note}</small></span></button>`).join("")}</div>
-      <div class="set-list">${row("Mode", "Follow your Mac, or always light or dark.", `<div class="mode-seg" role="radiogroup" aria-label="Mode">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([k, l]) => `<button type="button" role="radio" aria-checked="${k === mode}" data-mode="${k}" class="${k === mode ? "on" : ""}">${l}</button>`).join("")}</div>`)}</div>
+      <div class="set-list">${row("Paper texture", "A faint grain behind the page.", `<span class="switch"><input type="checkbox" role="switch" id="textureOn" aria-label="Paper texture" ${document.documentElement.dataset.texture !== "off" ? "checked" : ""}><span class="slider"></span></span>`)}${row("Mode", "Follow your Mac, or always light or dark.", `<div class="mode-seg" role="radiogroup" aria-label="Mode">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([k, l]) => `<button type="button" role="radio" aria-checked="${k === mode}" data-mode="${k}" class="${k === mode ? "on" : ""}">${l}</button>`).join("")}</div>`)}</div>
     </section>
     <section class="set-sec"><h3>Reminders</h3><div class="set-list">
       ${notifyRowHTML(row)}
@@ -927,6 +927,8 @@ function bindAppearance(el, redraw) {
   const save = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
   $$("[data-theme]", el).forEach(b => b.onclick = () => { save("theme", b.dataset.theme); window.applyTheme(); redraw(); });
   $$("[data-mode]", el).forEach(b => b.onclick = () => { save("mode", b.dataset.mode); window.applyTheme(); redraw(); });
+  const texture = $("#textureOn", el);
+  if (texture) texture.onchange = () => { save("texture", texture.checked ? "on" : "off"); window.applyTheme(); };
   const breaks = $("#breaksOn", el);
   if (breaks) breaks.onchange = () => { save("breaks", breaks.checked ? "on" : "off"); window.drawBreaks(); };
   const notify = $("#notifyOn", el);
