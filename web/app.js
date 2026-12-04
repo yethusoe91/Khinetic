@@ -101,9 +101,21 @@ const persona = key => state.meta.personas.find(p => p.key === key) || state.met
 const pc = key => "p-" + persona(key).key;
 const FACE = '<svg viewBox="0 0 28 28" aria-hidden="true"><ellipse cx="7.6" cy="16.6" rx="2.1" ry="1.3" fill="#FF8FB0" opacity=".5"/><ellipse cx="20.4" cy="16.6" rx="2.1" ry="1.3" fill="#FF8FB0" opacity=".5"/><circle cx="10.5" cy="13" r="1.7" fill="currentColor"/><circle cx="17.5" cy="13" r="1.7" fill="currentColor"/><path d="M11 17.2c1.6 1.4 4.4 1.4 6 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
 const FLOWERS = ["🌷", "🌻", "🌸", "🌼", "🌹", "🪷", "🌺", "🪻", "💐", "🏵️"];
-const ICON_CHOICES = [...FLOWERS, "🌵", "🍀", "🍄", "🌙", "⭐", "🔥", "💡", "🐞", "🧪", "📌", "📝", "🚀", "🎯", "🧩", "🛠️", "📊"];
-const flowerFor = id => FLOWERS[Math.abs(+id || 0) % FLOWERS.length];
-const chatIcon = (id, agent, cls = "", icon = "") => `<span class="initials flower ${cls} ${pc(agent)}" aria-hidden="true"><i>${esc(icon || flowerFor(id))}</i></span>`;
+const THEME_ICONS = {
+  rose: FLOWERS,
+  dusk: ["🌙", "⭐", "🪐", "🌌", "☄️", "🌠", "🔭", "🌑", "✨", "🛸"],
+  sage: ["🌿", "🍃", "🌱", "🍀", "🌾", "🪴", "🌵", "🍂", "🌳", "🪵"],
+  mist: ["💧", "🌊", "🌀", "❄️", "🧊", "☔", "🌫️", "💎", "🌧️", "🪨"],
+  calm: ["☁️", "🍃", "💧", "🌙", "⭐", "✨", "🍵", "🪨", "🌊", "❄️"],
+};
+const themeIcons = () => THEME_ICONS[document.documentElement.dataset.theme] || FLOWERS;
+const isCalm = () => document.documentElement.dataset.theme === "calm";
+const iconSkip = i => FLOWERS.includes(i) || themeIcons().includes(i) || (isCalm() && i === "🐞");
+const noFlower = e => FLOWERS.includes(e) ? themeIcons()[FLOWERS.indexOf(e)] : e;
+const ICON_REST = ["🌵", "🍀", "🍄", "🌙", "⭐", "🔥", "💡", "🐞", "🧪", "📌", "📝", "🚀", "🎯", "🧩", "🛠️", "📊"];
+const iconChoices = () => [...themeIcons(), ...ICON_REST.filter(i => !iconSkip(i))];
+const flowerFor = id => themeIcons()[Math.abs(+id || 0) % FLOWERS.length];
+const chatIcon = (id, agent, cls = "", icon = "") => `<span class="initials flower ${cls} ${pc(agent)}" aria-hidden="true"><i>${esc(noFlower(icon) || flowerFor(id))}</i></span>`;
 const initials = (key, cls = "") => `<span class="initials ${cls} ${pc(key)}" aria-hidden="true" data-agent="${INITIALS[persona(key).key] || "AI"}">${FACE}</span>`;
 
 function sideMiniPref() {
@@ -241,7 +253,7 @@ function drawProjectList() {
     const n = liveCount(p.id);
     const u = state.unseen.filter(r => r.project_id === p.id).length;
     const tip = [p.name, n ? `${n} live` : "", u ? `${u} update${u > 1 ? "s" : ""} to check` : ""].filter(Boolean).join(" · ");
-    return `<a href="#/p/${p.id}/chat" class="${cur == p.id ? "on" : ""}" data-pid="${p.id}" title="${esc(tip)}"><span class="p-emo" aria-hidden="true">${esc(p.emoji || "🌱")}<span class="dot ${n ? "live" : ""}"></span></span><span class="name">${esc(p.name)}</span>${n ? `<span class="live-n">${n} live</span>` : ""}${u ? `<span class="unseen-n" aria-label="${u} unseen">${u}</span>` : ""}</a>`;
+    return `<a href="#/p/${p.id}/chat" class="${cur == p.id ? "on" : ""}" data-pid="${p.id}" title="${esc(tip)}"><span class="p-emo" aria-hidden="true">${esc(noFlower(p.emoji || "🌱"))}<span class="dot ${n ? "live" : ""}"></span></span><span class="name">${esc(p.name)}</span>${n ? `<span class="live-n">${n} live</span>` : ""}${u ? `<span class="unseen-n" aria-label="${u} unseen">${u}</span>` : ""}</a>`;
   }).join(""));
   drawRecent();
   markUnseenChats();
@@ -255,27 +267,68 @@ function markUnseenChats() {
   $$("#sessionList .sess").forEach(a => a.classList.toggle("unseen", unseenChat(a.dataset.sid)));
 }
 
+const wide = matchMedia("(min-width: 901px)");
+const oneSidebar = () => isCalm() && wide.matches;
+wide.addEventListener("change", () => drawRecent());
+
+function newChatMenu(anchor, pid) {
+  const old = $("#agentMenu");
+  if (old) { old.close(); return; }
+  const m = document.createElement("div");
+  m.id = "agentMenu";
+  m.className = "menu agent-menu";
+  m.setAttribute("role", "menu");
+  m.innerHTML = `<div class="menu-label">New chat with</div>${state.meta.personas.map(x => `<button type="button" role="menuitem" class="${esc(pc(x.key))}" data-agent="${esc(x.key)}">${initials(x.key)}<span>${esc(x.name)}</span></button>`).join("")}`;
+  document.body.append(m);
+  const r = anchor.getBoundingClientRect();
+  m.style.position = "fixed";
+  m.style.top = `${Math.min(r.bottom + 6, innerHeight - m.offsetHeight - 8)}px`;
+  m.style.left = `${Math.max(8, r.left)}px`;
+  m.style.right = "auto";
+  const out = e => { if (!m.contains(e.target) && e.target !== anchor) close(); };
+  const close = () => { m.remove(); document.removeEventListener("pointerdown", out, true); removeEventListener("hashchange", close); };
+  m.close = close;
+  document.addEventListener("pointerdown", out, true);
+  addEventListener("hashchange", close);
+  m.addEventListener("focusout", e => { const t = e.relatedTarget; if (t && !m.contains(t) && t !== anchor) close(); });
+  m.addEventListener("keydown", e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); anchor.focus(); } });
+  $$("[data-agent]", m).forEach(b => b.onclick = () => { close(); newChat(pid, b.dataset.agent); });
+  $("button", m).focus();
+}
+
 async function loadRecent() {
   const lists = await Promise.all(state.projects.map(p => api("GET", `/api/projects/${p.id}/sessions`).then(l => l.map(s => ({ ...s, pname: p.name }))).catch(() => [])));
   const all = lists.flat().sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  state.pinned = all.filter(s => s.pinned);
-  state.recent = all.filter(s => !s.pinned).slice(0, 6);
+  state.chats = all;
   drawRecent();
 }
 
 function drawRecent() {
   const live = new Set(state.floor.flatMap(r => r.agents.filter(a => a.state === "working").map(a => a.session_id)));
   const cur = location.hash.match(/^#\/p\/\d+\/chat\/(\d+)/)?.[1];
+  const here = location.hash.match(/^#\/p\/(\d+)\/chat/)?.[1];
+  const single = !!here && oneSidebar();
+  const chats = state.chats || [];
+  if (single) {
+    state.pinned = chats.filter(s => s.pinned);
+    state.recent = chats.filter(s => !s.pinned && s.project_id == here).slice(0, 40);
+  } else {
+    const all = chats.filter(s => !here || s.project_id != here);
+    state.pinned = all.filter(s => s.pinned);
+    state.recent = all.filter(s => !s.pinned).slice(0, 6);
+  }
+  $("#recentLabel").textContent = single ? "Chats" : "Recent chats";
+  $("#newChatSide").hidden = !single;
   const draw = (box, head, list) => {
-    $(head).hidden = box.hidden = !list.length;
-    setHTML(box, list.map(s => recentRow(s, live, cur)).join(""));
+    $(head).hidden = box.hidden = !list.length && !(single && head === "#recentHead");
+    setHTML(box, list.map(s => recentRow(s, live, cur, single && s.project_id == here)).join(""));
   };
   draw($("#pinnedList"), "#pinnedHead", state.pinned || []);
   draw($("#recentList"), "#recentHead", state.recent || []);
 }
 
-function recentRow(s, live, cur) {
-  return `<a href="#/p/${s.project_id}/chat/${s.id}" class="rc ${s.id == cur ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" data-agent="${esc(s.agent)}" ${chatData(s)} title="${esc(s.title)} · ${esc(s.pname)}">${chatIcon(s.id, s.agent, "xs", s.icon)}<span class="rc-txt"><span class="rc-t">${esc(s.title)}</span><span class="rc-p">${live.has(s.id) ? `<i class="live-dot"></i>working · ` : ""}${esc(s.pname)}</span></span></a>`;
+function recentRow(s, live, cur, local = false) {
+  return `<a href="#/p/${s.project_id}/chat/${s.id}" class="rc ${s.id == cur ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" data-agent="${esc(s.agent)}" ${chatData(s)} title="${esc(s.title)} · ${esc(s.pname)}">${chatIcon(s.id, s.agent, "xs", s.icon)}<span class="rc-txt"><span class="rc-t">${esc(s.title)}</span><span class="rc-p">${live.has(s.id) ? `<i class="live-dot"></i>working · ` : ""}${esc(local ? persona(s.agent).name : s.pname)}</span></span></a>`;
 }
 
 async function loadProjects() {
@@ -347,7 +400,7 @@ function chatMenu(row, x, y) {
   m.setAttribute("role", "menu");
   m.setAttribute("aria-label", `Options for ${title}`);
   m.innerHTML = `<div class="menu-label">Icon</div>
-    <div class="icon-grid">${ICON_CHOICES.map(i => `<button type="button" role="menuitemradio" aria-checked="${(cur || flowerFor(sid)) === i}" data-icon="${i}" aria-label="Use ${i}">${i}</button>`).join("")}</div>
+    <div class="icon-grid">${iconChoices().map(i => `<button type="button" role="menuitemradio" aria-checked="${(noFlower(cur) || flowerFor(sid)) === i}" data-icon="${i}" aria-label="Use ${i}">${i}</button>`).join("")}</div>
     ${cur ? `<button type="button" role="menuitem" data-do="reset">${svg(ICON.sprout, 15)}Use the default flower</button>` : ""}
     <div class="menu-sep"></div>
     <button type="button" role="menuitem" data-do="rename">${svg(ICON.edit, 15)}Rename…</button>
@@ -468,7 +521,7 @@ function projectMenu(link, x, y) {
   m.setAttribute("role", "menu");
   m.setAttribute("aria-label", `Options for ${p.name}`);
   m.innerHTML = `<div class="menu-label">Emoji</div>
-    <div class="icon-grid">${PROJECT_EMOJI.map(i => `<button type="button" role="menuitemradio" aria-checked="${(p.emoji || "🌱") === i}" data-emoji="${i}" aria-label="Use ${i}">${i}</button>`).join("")}</div>
+    <div class="icon-grid">${(themeIcons() === FLOWERS ? PROJECT_EMOJI : [...themeIcons(), ...PROJECT_EMOJI.filter(i => !iconSkip(i))]).map(i => `<button type="button" role="menuitemradio" aria-checked="${noFlower(p.emoji || "🌱") === i}" data-emoji="${i}" aria-label="Use ${i}">${i}</button>`).join("")}</div>
     <div class="menu-sep"></div>
     <button type="button" role="menuitem" data-do="open">${svg(ICON.chat, 15)}Open</button>
     <button type="button" role="menuitem" data-do="edit">${svg(ICON.edit, 15)}Edit project…</button>
@@ -889,6 +942,7 @@ async function promptTemplateMenu(projectId, input, anchor) {
 }
 
 const THEMES = [
+  { key: "calm", name: "Calm", note: "Quiet stone, lake blue", dots: ["#14181A", "#3E6A86", "#F6F7F6"] },
   { key: "rose", name: "Rose", note: "Cream, peach and raspberry", dots: ["#1E1921", "#C23A6E", "#FFF5F1"] },
   { key: "dusk", name: "Dusk", note: "Midnight blue, soft lavender", dots: ["#0F1220", "#8B7CF6", "#F4F3FA"] },
   { key: "sage", name: "Sage", note: "Charcoal, sage green, serif", dots: ["#151714", "#8FB08A", "#F3F2EC"] },
@@ -948,7 +1002,7 @@ function notifyRowHTML(row) {
 
 function bindAppearance(el, redraw) {
   const save = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
-  $$("[data-theme]", el).forEach(b => b.onclick = () => { save("theme", b.dataset.theme); window.applyTheme(); redraw(); });
+  $$("[data-theme]", el).forEach(b => b.onclick = () => { save("theme", b.dataset.theme); window.applyTheme(); redraw(); drawProjectList(); drawRecent(); });
   $$("[data-mode]", el).forEach(b => b.onclick = () => { save("mode", b.dataset.mode); window.applyTheme(); redraw(); });
   const texture = $("#textureOn", el);
   if (texture) texture.onchange = () => { save("texture", texture.checked ? "on" : "off"); window.applyTheme(); };
@@ -1028,7 +1082,7 @@ function homeProjectHTML(r, i) {
   const total = PROJ_STAGES.reduce((t, [k]) => t + (c[k] || 0), 0);
   const pct = total ? Math.round((c.done || 0) * 100 / total) : 0;
   return `<a class="proj-tile" href="#/p/${r.id}/chat" style="--tint:${TINTS[i % TINTS.length]}">
-    <span class="proj-top"><span class="proj-emoji" aria-hidden="true">${esc(r.emoji || "🌱")}</span><span class="proj-name"><b>${esc(r.name)}</b><small>${total ? `${pct}% done · ${total} card${total > 1 ? "s" : ""}` : "No cards yet"}</small></span><span class="pill ${n ? "live" : ""}">${n ? `${n} busy` : "resting"}</span></span>
+    <span class="proj-top"><span class="proj-emoji" aria-hidden="true">${esc(noFlower(r.emoji || "🌱"))}</span><span class="proj-name"><b>${esc(r.name)}</b><small>${total ? `${pct}% done · ${total} card${total > 1 ? "s" : ""}` : "No cards yet"}</small></span><span class="pill ${n ? "live" : ""}">${n ? `${n} busy` : "resting"}</span></span>
     <span class="proj-bar" role="img" aria-label="${PROJ_STAGES.map(([k, l]) => `${c[k] || 0} ${l}`).join(", ")}">${total ? PROJ_STAGES.filter(([k]) => c[k]).map(([k]) => `<i class="st-${k}" style="flex:${c[k]}"></i>`).join("") : ""}</span>
     <span class="proj-legend">${PROJ_STAGES.map(([k, l]) => `<span class="${c[k] ? "" : "zero"}"><i class="st-${k}"></i><b>${c[k] || 0}</b>${l}</span>`).join("")}</span>
     ${c.bugs ? `<span class="proj-bugs">${svg(ICON.warn, 13)}${c.bugs} open bug${c.bugs > 1 ? "s" : ""}</span>` : ""}
@@ -3224,7 +3278,7 @@ async function loadProjectUsage(box, p) {
 }
 
 function newProject() {
-  modal(`<form class="form" id="np"><h3>New project</h3>${projectForm({ emoji: "🌷" })}
+  modal(`<form class="form" id="np"><h3>New project</h3>${projectForm({ emoji: themeIcons()[0] })}
     <div class="actions sticky"><span class="grow"></span><button type="button" data-close>Cancel</button><button class="primary">Create project</button></div></form>`, (el, close) => {
     mountProjectForm($("#np", el));
     $("[name=name]", el).focus();
@@ -3546,6 +3600,7 @@ function listen() {
   state.meta = await api("GET", "/api/meta");
   $("#claudeWarn").hidden = state.meta.claude;
   $("#newProject").onclick = newProject;
+  $("#newChatSide").onclick = e => { const pid = location.hash.match(/^#\/p\/(\d+)\//)?.[1]; if (pid) newChatMenu(e.currentTarget, +pid); };
   $("#menuBtn").onclick = () => setSide(!document.body.classList.contains("side-open"));
   $("#sideScrim").onclick = () => setSide(false);
   const setCollapsed = on => {
