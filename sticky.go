@@ -76,8 +76,8 @@ func (s *Store) DeleteSticky(id int64) error {
 	return err
 }
 
-func (s *Store) ClearDoneSticky() error {
-	_, err := s.db.Exec(`DELETE FROM sticky WHERE done=1`)
+func (s *Store) ClearSticky(all bool) error {
+	_, err := s.db.Exec(`DELETE FROM sticky WHERE done=1 OR ?`, all)
 	return err
 }
 
@@ -146,7 +146,16 @@ func (a *App) stickyRoutes(mux *http.ServeMux) {
 		writeJSON(w, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("POST /api/sticky/clear", func(w http.ResponseWriter, r *http.Request) {
-		if err := a.store.ClearDoneSticky(); err != nil {
+		var in struct {
+			All bool `json:"all"`
+		}
+		if r.ContentLength != 0 {
+			if err := decode(r, &in); err != nil {
+				badBody(w, err, "bad json")
+				return
+			}
+		}
+		if err := a.store.ClearSticky(in.All); err != nil {
 			fail(w, err)
 			return
 		}

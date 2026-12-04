@@ -144,11 +144,18 @@ fn running_port(dir: &Path) -> Option<u16> {
     alive(port).then_some(port)
 }
 
+const HOME_PORT: u16 = 7790;
+
 fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .and_then(|l| l.local_addr())
+    [HOME_PORT, 0]
+        .into_iter()
+        .find_map(|p| {
+            TcpListener::bind(("127.0.0.1", p))
+                .and_then(|l| l.local_addr())
+                .ok()
+        })
         .map(|a| a.port())
-        .unwrap_or(7790)
+        .unwrap_or(HOME_PORT)
 }
 
 fn login_path() -> Option<String> {

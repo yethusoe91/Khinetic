@@ -388,13 +388,22 @@ function chatMenu(row, x, y) {
   m.querySelector('[aria-checked="true"]')?.focus() || m.querySelector("button").focus();
 }
 
+function nativeMenuOK(target) {
+  if (target.closest("input, textarea, [contenteditable]:not([contenteditable=false])")) return true;
+  const sel = getSelection();
+  if (!sel || sel.isCollapsed || !String(sel).trim()) return false;
+  const reading = target.closest(".msgs, .art-body, .md, pre, code");
+  return !!reading && sel.containsNode(target, true);
+}
+
 document.addEventListener("contextmenu", e => {
-  const editable = e.target.closest("input, textarea, [contenteditable]:not([contenteditable=false])");
-  if (editable || String(getSelection()).trim()) return;
-  e.preventDefault();
   const row = e.target.closest(".sess[data-sid], .rc[data-sid], .chat-head[data-sid]");
-  if (row) chatMenu(row, e.clientX, e.clientY);
-  else closeCtx();
+  if (!row && nativeMenuOK(e.target)) return;
+  e.preventDefault();
+  if (row) {
+    getSelection()?.removeAllRanges();
+    chatMenu(row, e.clientX, e.clientY);
+  } else closeCtx();
 });
 document.addEventListener("pointerdown", e => { if (!e.target.closest(".ctx-menu")) closeCtx(); }, true);
 addEventListener("hashchange", closeCtx);
@@ -918,7 +927,7 @@ function stickyPad(el) {
   const draw = () => {
     const done = items.filter(x => x.done).length;
     el.innerHTML = `<div class="paper">
-      <header class="pad-head"><h2 id="padHead">Notes</h2>${items.length ? `<span class="pad-count">${done} of ${items.length} done</span>` : ""}</header>
+      <header class="pad-head"><h2 id="padHead">Notes</h2>${items.length ? `<span class="pad-meta"><span class="pad-count">${done} of ${items.length} done</span><button type="button" class="pad-all" id="padAll">Clear all</button></span>` : ""}</header>
       <ul class="pad-list">${items.map(itemHTML).join("")}
         <li class="pad-item pad-new"><span class="pad-box ghost" aria-hidden="true"></span><input id="padInput" maxlength="500" placeholder="Write something to do…" aria-label="New note" autocomplete="off"></li>
       </ul>
@@ -929,6 +938,13 @@ function stickyPad(el) {
   const load = async () => {
     try { items = await api("GET", "/api/sticky"); } catch { items = []; }
     if (el.isConnected) draw();
+  };
+  const clearAll = async () => {
+    const n = items.length;
+    if (!(await askConfirm({ title: "Clear all notes?", body: `All ${n} note${n === 1 ? "" : "s"} on this page will be thrown away. This can't be undone.`, ok: "Clear all", danger: true }))) return;
+    items = [];
+    draw();
+    save("POST", "/api/sticky/clear", { all: true });
   };
   el.addEventListener("click", e => {
     const box = e.target.closest("button.pad-box"), del = e.target.closest(".pad-del");
@@ -946,6 +962,8 @@ function stickyPad(el) {
       items = items.filter(x => !x.done);
       draw();
       save("POST", "/api/sticky/clear");
+    } else if (e.target.closest("#padAll")) {
+      clearAll();
     } else if (e.target.closest(".paper") && !e.target.closest(".pad-text, input")) {
       $("#padInput", el)?.focus();
     }

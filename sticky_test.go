@@ -44,4 +44,11 @@ func TestStickyChecklist(t *testing.T) {
 	if len(xs) != 0 {
 		t.Fatalf("after delete %+v", xs)
 	}
+	do(t, h, "POST", "/api/sticky", map[string]string{"text": "one"})
+	do(t, h, "POST", "/api/sticky", map[string]string{"text": "two"})
+	do(t, h, "POST", "/api/sticky/clear", map[string]bool{"all": true})
+	do(t, h, "GET", "/api/sticky", nil).json(t, &xs)
+	if len(xs) != 0 {
+		t.Fatalf("after clear all %+v", xs)
+	}
 }

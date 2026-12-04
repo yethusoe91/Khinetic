@@ -1246,13 +1246,16 @@ body.focus .pane-chat .sessions { display: none; }
   min-height: min(560px, calc(100vh - 190px)); max-height: calc(100vh - 160px); overflow-y: auto;
   font: 19px/var(--rule) "Noteworthy", "Bradley Hand", "Marker Felt", cursive;
   box-shadow: 0 1px 1px rgba(0, 0, 0, .12), 0 6px 10px -4px rgba(0, 0, 0, .25), 0 22px 40px -12px rgba(0, 0, 0, .45);
-  transform: rotate(.6deg);
 }
 .paper::before { content: ""; position: absolute; inset: 0 0 auto; height: 72px; background: linear-gradient(#fdf8e1 0 70px, rgba(214, 69, 69, .5) 70px 72px); z-index: 0; }
 .pad::before { content: ""; position: absolute; top: 2px; left: 50%; width: 120px; height: 30px; margin-left: -60px; transform: rotate(-3deg); z-index: 2; background: rgba(240, 232, 205, .72); box-shadow: 0 1px 3px rgba(0, 0, 0, .18); border-left: 2px dashed rgba(255, 255, 255, .35); border-right: 2px dashed rgba(255, 255, 255, .35); }
 .pad-head { position: relative; z-index: 1; height: 72px; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding-bottom: 10px; margin-left: -44px; }
 .pad-head h2 { margin: 0; font: 700 26px/1 "Noteworthy", "Bradley Hand", cursive; color: var(--ink); letter-spacing: .5px; }
+.pad-meta { display: flex; align-items: baseline; gap: 14px; }
 .pad-count { font-size: 14px; line-height: 1; opacity: .6; }
+.pad-all { all: unset; font-size: 14px; line-height: 1; color: #b4383a; cursor: pointer; opacity: .75; }
+.pad-all:hover { opacity: 1; text-decoration: underline; text-underline-offset: 3px; }
+.pad-all:focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; }
 .pad-list { list-style: none; margin: 0; padding: 0; position: relative; z-index: 1; }
 .pad-item { display: flex; align-items: flex-start; gap: 12px; min-height: var(--rule); margin-left: -40px; padding-right: 26px; position: relative; }
 .pad-box { all: unset; box-sizing: border-box; flex: none; width: 18px; height: 18px; margin-top: 7px; border: 2px solid var(--ink); border-radius: 3px 5px 2px 4px; transform: rotate(-2deg); cursor: pointer; position: relative; opacity: .8; }
@@ -1400,3 +1403,4 @@ body.focus .rail { display: none; }
 .rail a:hover .rail-tip, .rail a:focus-visible .rail-tip { opacity: 1; transform: translate(0, -50%); }
 @media (max-width: 900px) { .rail-tip { display: none; } }
 .initials.flower > i { font-style: normal; font-size: 1.5em; line-height: 1; }
+.sess, .rc, .chat-head .who, .home-row { -webkit-user-select: none; user-select: none; }
