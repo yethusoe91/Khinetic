@@ -988,19 +988,25 @@ function greeting(d = new Date()) {
 }
 
 function homeNowHTML(rooms) {
-  const live = rooms.flatMap(r => r.agents.filter(a => a.state === "working").map(a => ({ r, a })));
-  const recent = rooms.flatMap(r => r.agents.map(a => ({ r, a }))).sort((x, y) => (y.a.updated_at || "").localeCompare(x.a.updated_at || "")).slice(0, 3);
-  const row = ({ r, a }, working) => `<a class="home-row ${pc(a.agent)}" href="#/p/${r.id}/chat/${a.session_id}" data-sid="${a.session_id}">
+  const all = rooms.flatMap(r => r.agents.map(a => ({ r, a })));
+  const live = all.filter(x => x.a.state === "working");
+  const recent = all.filter(x => x.a.state !== "working").sort((x, y) => (y.a.updated_at || "").localeCompare(x.a.updated_at || "")).slice(0, Math.max(0, 4 - live.length));
+  const tile = ({ r, a }) => {
+    const working = a.state === "working";
+    return `<a class="resume${working ? " live" : ""} ${pc(a.agent)}" href="#/p/${r.id}/chat/${a.session_id}" data-sid="${a.session_id}">
       ${chatIcon(a.session_id, a.agent, "lg" + (working ? " live" : ""), a.icon)}
-      <span class="home-txt"><b>${esc(a.title)}</b><span>${esc(persona(a.agent).name)} in ${esc(r.name)} · ${working ? esc(a.activity || "thinking") : "idle " + ago(a.updated_at)}</span></span>
-      ${working ? `<span class="home-time">${dur(a.seconds)}</span>` : `<span class="home-go">${svg(ICON.chat, 15)}</span>`}
+      <span class="home-txt"><b>${esc(a.title)}</b><span>${esc(persona(a.agent).name)} · ${esc(r.name)}</span>
+      <span class="resume-state">${working ? `<i class="resume-dot" aria-hidden="true"></i>${esc(a.activity || "thinking")}` : "idle " + ago(a.updated_at)}</span></span>
+      ${working ? `<span class="home-time">${dur(a.seconds)}</span>` : ""}
     </a>`;
-  if (live.length) return `<h2>Busy right now <span class="count live">${live.length}</span></h2>${live.map(x => row(x, true)).join("")}`;
-  return `<h2>Busy right now <span class="count">0</span></h2><p class="home-empty">Everyone is resting.${recent.length ? " Pick up where you left off:" : ""}</p>${recent.map(x => row(x, false)).join("")}`;
+  };
+  if (!live.length && !recent.length) return `<h2>Jump back in</h2><p class="home-quiet">No chats yet. Ask the Lead to get started.</p>`;
+  const head = live.length ? `<h2>Working now <span class="count live">${live.length}</span></h2>` : `<h2>Jump back in</h2>`;
+  return `${head}<div class="resume-grid">${[...live, ...recent].map(tile).join("")}</div>`;
 }
 
 function homeNeedsHTML(items) {
-  if (!items) return `<h2>Waiting for you</h2><p class="home-empty">Checking the boards…</p>`;
+  if (!items) return "";
   const row = ({ r, c }) => {
     const bug = c.kind === "bug" && c.column !== "qa";
     return `<div class="home-row need">
@@ -1009,17 +1015,22 @@ function homeNeedsHTML(items) {
       <button type="button" class="${bug ? "" : "primary"}" data-pid="${r.id}" data-cid="${c.id}" tabindex="-1">${bug ? "Look" : "Review"}</button>
     </div>`;
   };
-  const head = `<h2>Waiting for you <span class="count ${items.length ? "need" : ""}">${items.length}</span></h2>`;
-  if (!items.length) return head + `<p class="home-empty">All clear. Nothing needs you right now.</p>`;
+  const head = `<h2>Needs you <span class="count ${items.length ? "need" : ""}">${items.length}</span></h2>`;
+  if (!items.length) return `<p class="home-clear">${svg(ICON.check, 15)}All clear. Nothing needs you right now.</p>`;
   const more = items.length > 5 ? `<a class="home-more" href="#/floor/qa">See all ${items.length}</a>` : "";
   return head + items.slice(0, 5).map(row).join("") + more;
 }
 
+const PROJ_STAGES = [["todo", "to do"], ["doing", "doing"], ["qa", "review"], ["done", "done"]];
+
 function homeProjectHTML(r, i) {
   const c = r.counts, n = r.agents.filter(a => a.state === "working").length;
+  const total = PROJ_STAGES.reduce((t, [k]) => t + (c[k] || 0), 0);
+  const pct = total ? Math.round((c.done || 0) * 100 / total) : 0;
   return `<a class="proj-tile" href="#/p/${r.id}/chat" style="--tint:${TINTS[i % TINTS.length]}">
-    <span class="proj-top"><span class="proj-emoji" aria-hidden="true">${esc(r.emoji || "🌱")}</span><b>${esc(r.name)}</b><span class="pill ${n ? "live" : ""}">${n ? `${n} busy` : "resting"}</span></span>
-    <span class="proj-counts"><span><b>${c.todo || 0}</b>to do</span><span><b>${c.doing || 0}</b>doing</span><span><b>${c.qa || 0}</b>review</span><span><b>${c.done || 0}</b>done</span></span>
+    <span class="proj-top"><span class="proj-emoji" aria-hidden="true">${esc(r.emoji || "🌱")}</span><span class="proj-name"><b>${esc(r.name)}</b><small>${total ? `${pct}% done · ${total} card${total > 1 ? "s" : ""}` : "No cards yet"}</small></span><span class="pill ${n ? "live" : ""}">${n ? `${n} busy` : "resting"}</span></span>
+    <span class="proj-bar" role="img" aria-label="${PROJ_STAGES.map(([k, l]) => `${c[k] || 0} ${l}`).join(", ")}">${total ? PROJ_STAGES.filter(([k]) => c[k]).map(([k]) => `<i class="st-${k}" style="flex:${c[k]}"></i>`).join("") : ""}</span>
+    <span class="proj-legend">${PROJ_STAGES.map(([k, l]) => `<span class="${c[k] ? "" : "zero"}"><i class="st-${k}"></i><b>${c[k] || 0}</b>${l}</span>`).join("")}</span>
     ${c.bugs ? `<span class="proj-bugs">${svg(ICON.warn, 13)}${c.bugs} open bug${c.bugs > 1 ? "s" : ""}</span>` : ""}
   </a>`;
 }
@@ -1253,13 +1264,12 @@ async function homeView() {
   const main = $("#main");
   const today = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
   main.innerHTML = `<header class="page-head hero home-head">
-      <div><p class="kicker">${esc(today)}</p><h1>${greeting()}</h1><p class="sub" id="homeLine">&nbsp;</p></div>
+      <div><p class="kicker">${esc(today)}</p><h1>${greeting()}</h1><p class="sub" id="homeLine">&nbsp;</p><div class="home-week" id="homeWeek" aria-label="This week"></div></div>
       <div class="acts"><button type="button" id="askLead">Ask the Lead</button><button type="button" class="primary" id="newTask">${svg(ICON.plus, 15)}New task</button></div>
     </header>
     <div class="home-split"><div class="home-main">
-    <div class="home-grid"><section class="home-card" id="homeNow" aria-live="polite"></section><section class="home-card" id="homeNeeds"></section></div>
-    <section class="home-sec" aria-labelledby="projHead"><h2 id="projHead">Projects</h2><div class="proj-grid" id="homeProjects"></div></section>
-    <section class="home-sec" aria-labelledby="weekHead"><h2 id="weekHead">This week</h2><div class="week" id="homeWeek"></div></section>
+    <div class="home-grid"><section class="home-needs" id="homeNeeds"></section><section class="home-card" id="homeNow" aria-live="polite"></section></div>
+    <section class="home-sec" aria-labelledby="projHead"><h2 id="projHead">Projects <a class="home-sec-link" href="#/floor">Floor</a></h2><div class="proj-grid" id="homeProjects"></div></section>
     </div><aside class="pad" id="pad" aria-labelledby="padHead"></aside></div>`;
   stickyPad($("#pad"));
   const target = () => state.projects.find(p => p.id === +(sessionStorage.getItem("lastProject") || 0)) || state.projects[0];
@@ -1270,7 +1280,8 @@ async function homeView() {
     const el = $("#homeLine");
     if (!el || !week) return;
     const n = needs ? needs.length : 0;
-    el.textContent = `${week.done ? `Your team finished ${week.done} card${week.done > 1 ? "s" : ""} this week.` : `${week.runs} agent run${week.runs === 1 ? "" : "s"} this week.`} ${n ? `${n} thing${n > 1 ? "s" : ""} need${n > 1 ? "" : "s"} you.` : "Nothing needs you."}`;
+    const busy = (state.floor || []).reduce((t, r) => t + r.agents.filter(a => a.state === "working").length, 0);
+    el.textContent = [busy ? `${busy} agent${busy > 1 ? "s are" : " is"} working.` : "Everyone is resting.", n ? `${n} thing${n > 1 ? "s" : ""} need${n > 1 ? "" : "s"} you.` : "Nothing needs you."].join(" ");
   };
   const drawNeeds = () => {
     const el = $("#homeNeeds");
@@ -1293,8 +1304,8 @@ async function homeView() {
     week = m;
     const el = $("#homeWeek");
     if (!el) return;
-    el.innerHTML = [["Cards done", m.done], ["Agent runs", m.runs], ["Spend", "$" + (m.cost_usd || 0).toFixed(2)]]
-      .map(([k, v]) => `<a class="week-cell" href="#/metrics"><span>${k}</span><b>${v}</b></a>`).join("");
+    el.innerHTML = [[m.runs, m.runs === 1 ? "run" : "runs"], [m.done, "cards done"], ["$" + (m.cost_usd || 0).toFixed(2), "spent"]]
+      .map(([v, k]) => `<a class="week-chip" href="#/metrics" title="This week"><b>${v}</b>${k}</a>`).join("") + `<span class="week-note">this week</span>`;
     line();
   }, () => {});
   const draw = async () => {
@@ -1311,7 +1322,7 @@ async function homeView() {
       return;
     }
     const nowSig = JSON.stringify(rooms.map(r => r.agents.map(a => [a.session_id, a.state, a.activity, a.title])));
-    if (nowSig !== lastNow) { lastNow = nowSig; now.innerHTML = homeNowHTML(rooms); }
+    if (nowSig !== lastNow) { lastNow = nowSig; now.innerHTML = homeNowHTML(rooms); line(); }
     else rooms.forEach(r => r.agents.forEach(a => { const t = now.querySelector(`[data-sid="${a.session_id}"] .home-time`); if (t) t.textContent = dur(a.seconds); }));
     const projSig = JSON.stringify(rooms.map(r => [r.id, r.name, r.emoji, r.counts, r.agents.filter(a => a.state === "working").length]));
     if (projSig !== lastProj) { lastProj = projSig; $("#homeProjects").innerHTML = rooms.map(homeProjectHTML).join(""); }
