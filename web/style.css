@@ -426,7 +426,7 @@ body.side-mini #collapseBtn svg { transform: scaleX(-1); }
 .msg.assistant .body { overflow-wrap: anywhere; }
 .msg.assistant .msg-actions { display: flex; align-items: center; gap: 6px; margin-top: 4px; opacity: 0; color: var(--muted); }
 .msg.assistant:hover .msg-actions, .msg.assistant .msg-actions:focus-within { opacity: 1; }
-.msg.assistant .copy-as { height: 28px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
+.msg.assistant .copy-as { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
 .chat { position: relative; }
 .art-drawer { position: absolute; top: 0; right: 0; bottom: 0; width: 380px; max-width: 100%; z-index: 20; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); box-shadow: var(--shadow-3); }
 .art-drawer-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--line-2); }

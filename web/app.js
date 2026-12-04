@@ -392,17 +392,38 @@ function placeMenu(m, x, y) {
   m.style.top = Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8)) + "px";
 }
 
-function noteLines(text) {
-  const lines = text.split(/\r?\n/).map(l => l.replace(/^\s*(?:[-*•+]|\d+[.)])?\s*(?:\[[ xX]\])?\s*/, "").replace(/\s+/g, " ").trim()).filter(Boolean);
-  return lines.slice(0, 20).map(l => l.slice(0, 500));
+const LIST_LINE = /^\s*(?:[-*•+]|\d+[.)])\s+/;
+
+function noteLines(text, wholeIfNoList = false) {
+  const raw = text.split(/\r?\n/).filter(l => l.trim() && !/^\s*(```|#{1,6}\s*$|[-*_]{3,}\s*$)/.test(l));
+  const listed = raw.filter(l => LIST_LINE.test(l));
+  const clean = l => stripMd(l.replace(/^\s*(?:[-*•+]|\d+[.)])?\s*(?:\[[ xX]\])?\s*/, "").replace(/^#{1,6}\s+/, ""));
+  if (wholeIfNoList && !listed.length) {
+    const one = stripMd(raw.map(clean).join(" "));
+    return one ? [one.length > 500 ? one.slice(0, 499) + "…" : one] : [];
+  }
+  return (wholeIfNoList ? listed : raw).map(clean).filter(Boolean).slice(0, 20).map(l => l.slice(0, 500));
 }
 
-async function addNotes(lines) {
+async function addNotes(lines, remindAt = "") {
   let n = 0;
   for (const text of lines) {
-    try { await api("POST", "/api/sticky", { text }); n++; } catch (err) { toast(err.message || "Couldn't add to notes"); break; }
+    try { await api("POST", "/api/sticky", { text, remind_at: remindAt }); n++; } catch (err) { toast(err.message || "Couldn't add to notes"); break; }
   }
-  if (n) toast(n === 1 ? "Added to your notes" : `Added ${n} notes`, "ok", "#/");
+  if (!n) return;
+  const what = n === 1 ? "1 note" : `${n} notes`;
+  toast(remindAt ? `Added ${what}, reminder ${stamp(remindAt)}` : `Added ${what} to your notepad`, "ok", "#/");
+}
+
+function noteFromMessage(btn, remind) {
+  const msg = btn.closest(".msg");
+  const sel = getSelection();
+  const picked = sel && !sel.isCollapsed && msg.contains(sel.anchorNode) ? String(sel).trim() : "";
+  const lines = picked ? noteLines(picked) : noteLines(btn.dataset.src || "", true);
+  if (!lines.length) return;
+  if (!remind) return addNotes(lines);
+  const r = btn.getBoundingClientRect();
+  remindMenu("", r.left, r.bottom + 6, at => at && addNotes(lines, at));
 }
 
 function textMenu(text, x, y) {
@@ -412,13 +433,15 @@ function textMenu(text, x, y) {
   m.className = "menu ctx-menu";
   m.setAttribute("role", "menu");
   m.innerHTML = `<button type="button" role="menuitem" data-do="copy">${svg(ICON.copy, 15)}Copy</button>
-    ${lines.length ? `<button type="button" role="menuitem" data-do="note">${svg(ICON.edit, 15)}${lines.length > 1 ? `Add ${lines.length} items to notes` : "Add to notes"}</button>` : ""}`;
+    ${lines.length ? `<button type="button" role="menuitem" data-do="note">${svg(ICON.edit, 15)}${lines.length > 1 ? `Add ${lines.length} items to notes` : "Add to notes"}</button>
+    <button type="button" role="menuitem" data-do="remind">${svg(ICON.bell, 15)}Remind me…</button>` : ""}`;
   placeMenu(m, x, y);
   m.addEventListener("click", e => {
     const what = e.target.closest("button")?.dataset.do;
     if (!what) return;
     closeCtx();
     if (what === "copy") navigator.clipboard.writeText(text).then(() => toast("Copied", "ok"), () => toast("Copy failed"));
+    else if (what === "remind") remindMenu("", x, y, at => at && addNotes(lines, at));
     else addNotes(lines);
   });
   m.addEventListener("keydown", e => { if (e.key === "Escape") { e.preventDefault(); closeCtx(); } });
@@ -2277,7 +2300,7 @@ function msgHTML(m) {
   if (m.role === "system") return `<div class="msg system">${esc(m.content)}</div>`;
   if (m.role === "user") return `<div class="msg user">${m.content ? userBody(m) : ""}${attachmentsHTML(m.attachments)}${timeHTML(m)}</div>`;
   const hasTable = window.mdTables(m.content).length > 0;
-  return `<div class="msg assistant"><div class="body">${md(m.content)}</div><div class="msg-actions"><button type="button" class="icon copy" title="Copy" aria-label="Copy message" data-copy="${esc(m.content)}">${svg(ICON.copy, 15)}</button>${hasTable ? `<button type="button" class="copy-as" data-copy-as="tsv" data-src="${esc(m.content)}">Copy for Sheets</button>` : ""}<button type="button" class="copy-as" data-copy-as="jira" data-src="${esc(m.content)}">Copy for Jira</button></div>${timeHTML(m)}</div>`;
+  return `<div class="msg assistant"><div class="body">${md(m.content)}</div><div class="msg-actions"><button type="button" class="icon copy" title="Copy" aria-label="Copy message" data-copy="${esc(m.content)}">${svg(ICON.copy, 15)}</button>${hasTable ? `<button type="button" class="copy-as" data-copy-as="tsv" data-src="${esc(m.content)}">Copy for Sheets</button>` : ""}<button type="button" class="copy-as" data-copy-as="jira" data-src="${esc(m.content)}">Copy for Jira</button><button type="button" class="copy-as" data-note="add" data-src="${esc(m.content)}" title="Add this reply, or its list items, to your notepad">${svg(ICON.edit, 13)}Add to notes</button><button type="button" class="copy-as" data-note="remind" data-src="${esc(m.content)}" title="Add to your notepad with a reminder">${svg(ICON.bell, 13)}Remind me</button></div>${timeHTML(m)}</div>`;
 }
 
 async function stream(url, body, on) {
@@ -3554,6 +3577,8 @@ function listen() {
     if (full) { openFull(full.closest(".blk, .mmd")); return; }
     const diagram = e.target.closest(".mmd:not(.show-code) .mmd-svg");
     if (diagram && !String(getSelection()).trim()) { openFull(diagram.closest(".mmd")); return; }
+    const noteBtn = e.target.closest("[data-note]");
+    if (noteBtn) { noteFromMessage(noteBtn, noteBtn.dataset.note === "remind"); return; }
     const as = e.target.closest("[data-copy-as]");
     if (as) {
       const jira = as.dataset.copyAs === "jira";
