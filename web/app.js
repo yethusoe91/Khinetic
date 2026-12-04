@@ -731,7 +731,7 @@ function fillTemplate(text, values) {
 }
 
 function tplFieldsHTML(t) {
-  return t.fields.map((f, i) => `<label>${esc(f)}<input data-field="${esc(f)}" ${i === 0 ? "autofocus" : ""}></label>`).join("");
+  return t.fields.map((f, i) => `<label>${esc(f.charAt(0).toUpperCase() + f.slice(1))}<input data-field="${esc(f)}" ${i === 0 ? "autofocus" : ""}></label>`).join("");
 }
 
 function tplValues(root) {
@@ -2594,7 +2594,7 @@ function cardForm(p, c) {
         <label>Kind<select name="kind">${(state.meta.kinds || ["task", "story", "bug"]).map(k => `<option ${c.kind === k ? "selected" : ""}>${k}</option>`).join("")}</select></label>
         <label>Priority<select name="priority">${(state.meta.priorities || ["low", "normal", "high", "urgent"]).map(k => `<option ${c.priority === k ? "selected" : ""}>${k}</option>`).join("")}</select></label>
       </div>
-      <label>Details <span class="muted">(markdown)</span><textarea name="body" rows="9">${esc(c.body)}</textarea></label>
+      <label><span>Details <span class="muted">· markdown</span></span><textarea name="body" rows="9">${esc(c.body)}</textarea></label>
       <div class="deps-box">
         <div class="deps-row"><span class="deps-label">Waits for</span><div class="dep-chips" id="depChips"></div>
           <select id="depAdd" aria-label="Add a card this one waits for"><option value="">Add a card…</option></select></div>
@@ -2648,7 +2648,7 @@ function cardForm(p, c) {
         const box = $("#tplFillBox", el);
         if (!t) { box.hidden = true; return; }
         if (!t.fields.length) { apply(t, {}); return; }
-        box.innerHTML = `<p class="muted small">Fill in the blanks for “${esc(t.name)}”.</p>${tplFieldsHTML(t)}<div class="tpl-fill-acts"><button type="button" class="primary" id="tplApply">Fill the card</button></div>`;
+        box.innerHTML = `<p class="tpl-fill-head">Fill in the blanks for “${esc(t.name)}”</p>${tplFieldsHTML(t)}<div class="tpl-fill-acts"><button type="button" class="primary" id="tplApply">Fill the card</button></div>`;
         box.hidden = false;
         $("[data-field]", box).focus();
         $("#tplApply", box).onclick = () => apply(t, tplValues(box));
