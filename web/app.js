@@ -6,6 +6,7 @@ const state = { meta: null, projects: [], floor: [], floorTimer: null, boardFilt
 
 const svg = (d, size = 18, w = 2, fill = "none") => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="${fill === "none" ? "currentColor" : "none"}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICON = {
+  bell: '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
   shrink: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
   pin: '<path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2v.8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
@@ -240,7 +241,7 @@ function drawProjectList() {
     const n = liveCount(p.id);
     const u = state.unseen.filter(r => r.project_id === p.id).length;
     const tip = [p.name, n ? `${n} live` : "", u ? `${u} update${u > 1 ? "s" : ""} to check` : ""].filter(Boolean).join(" · ");
-    return `<a href="#/p/${p.id}/chat" class="${cur == p.id ? "on" : ""}" title="${esc(tip)}"><span class="dot ${n ? "live" : ""}" aria-hidden="true"></span><span class="mini-initial" aria-hidden="true">${esc([...p.name.trim()][0] || "?").toUpperCase()}</span><span class="name">${esc(p.name)}</span>${n ? `<span class="live-n">${n} live</span>` : ""}${u ? `<span class="unseen-n" aria-label="${u} unseen">${u}</span>` : ""}</a>`;
+    return `<a href="#/p/${p.id}/chat" class="${cur == p.id ? "on" : ""}" data-pid="${p.id}" title="${esc(tip)}"><span class="p-emo" aria-hidden="true">${esc(p.emoji || "🌱")}<span class="dot ${n ? "live" : ""}"></span></span><span class="name">${esc(p.name)}</span>${n ? `<span class="live-n">${n} live</span>` : ""}${u ? `<span class="unseen-n" aria-label="${u} unseen">${u}</span>` : ""}</a>`;
   }).join(""));
   drawRecent();
   markUnseenChats();
@@ -433,9 +434,52 @@ function readingSelection(target) {
   return text;
 }
 
+const PROJECT_EMOJI = ["🌷", "🌱", "🌻", "🚀", "🛒", "🧪", "📊", "🎯", "💼", "🏠", "🎨", "🛠️", "📱", "🐞", "🌍", "📚", "🍀", "⭐", "🔥", "💡", "🧩"];
+
+function projectMenu(link, x, y) {
+  closeCtx();
+  const p = state.projects.find(q => q.id === +link.dataset.pid);
+  if (!p) return;
+  const m = document.createElement("div");
+  m.className = "menu ctx-menu";
+  m.setAttribute("role", "menu");
+  m.setAttribute("aria-label", `Options for ${p.name}`);
+  m.innerHTML = `<div class="menu-label">Emoji</div>
+    <div class="icon-grid">${PROJECT_EMOJI.map(i => `<button type="button" role="menuitemradio" aria-checked="${(p.emoji || "🌱") === i}" data-emoji="${i}" aria-label="Use ${i}">${i}</button>`).join("")}</div>
+    <div class="menu-sep"></div>
+    <button type="button" role="menuitem" data-do="open">${svg(ICON.chat, 15)}Open</button>
+    <button type="button" role="menuitem" data-do="edit">${svg(ICON.edit, 15)}Edit project…</button>
+    <button type="button" role="menuitem" class="danger-item" data-do="delete">${svg(ICON.x, 15)}Delete project…</button>`;
+  placeMenu(m, x, y);
+  m.addEventListener("click", async e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    closeCtx();
+    if (b.dataset.emoji) {
+      if (await attempt(() => api("PUT", `/api/projects/${p.id}`, { ...p, emoji: b.dataset.emoji }))) { await loadProjects(); route(); }
+    } else if (b.dataset.do === "open") location.hash = `#/p/${p.id}/chat`;
+    else if (b.dataset.do === "edit") location.hash = `#/p/${p.id}/settings`;
+    else if (b.dataset.do === "delete") {
+      if (!(await askConfirm({ title: `Delete “${p.name}”?`, body: "Every chat, card and memory in this project is removed. This cannot be undone.", ok: "Delete project", danger: true }))) return;
+      if (!(await attempt(() => api("DELETE", `/api/projects/${p.id}`)))) return;
+      toast(`Deleted ${p.name}`, "ok");
+      await loadProjects();
+      if (location.hash.startsWith(`#/p/${p.id}/`) || location.hash === `#/p/${p.id}`) location.hash = "#/"; else route();
+    }
+  });
+  m.addEventListener("keydown", e => {
+    const items = $$("button", m), i = items.indexOf(document.activeElement);
+    if (e.key === "Escape") { e.preventDefault(); closeCtx(); }
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus(); }
+  });
+  (m.querySelector('[aria-checked="true"]') || m.querySelector("button")).focus();
+}
+
 document.addEventListener("contextmenu", e => {
   if (isEditable(e.target)) return;
   e.preventDefault();
+  const proj = e.target.closest("#projectList a[data-pid]");
+  if (proj) return projectMenu(proj, e.clientX, e.clientY);
   const row = e.target.closest(".sess[data-sid], .rc[data-sid], .chat-head[data-sid]");
   const text = row ? "" : readingSelection(e.target);
   if (row) {
@@ -960,7 +1004,8 @@ function stickyPad(el) {
   const save = (method, path, body) => api(method, path, body).catch(err => { toast(err.message || "Couldn't save the note"); load(); });
   const itemHTML = x => `<li class="pad-item${x.done ? " done" : ""}" data-id="${x.id}">
       <button type="button" class="pad-box" role="checkbox" aria-checked="${x.done}" aria-label="${x.done ? "Uncheck" : "Check"} ${esc(x.text)}"></button>
-      <span class="pad-text" contenteditable="plaintext-only" spellcheck="false" autocorrect="off" autocapitalize="off" enterkeyhint="done">${esc(x.text)}</span>
+      <span class="pad-body"><span class="pad-text" contenteditable="plaintext-only" spellcheck="false" autocorrect="off" autocapitalize="off" enterkeyhint="done">${esc(x.text)}</span>${x.remind_at && !x.done ? `<button type="button" class="pad-when${x.reminded ? " due" : ""}" title="Change reminder">${svg(ICON.bell, 12)}${esc(stamp(x.remind_at))}</button>` : ""}</span>
+      <button type="button" class="pad-bell${x.remind_at ? " on" : ""}" aria-label="Remind me about ${esc(x.text)}" title="Remind me">${svg(ICON.bell, 14)}</button>
       <button type="button" class="pad-del" aria-label="Tear off ${esc(x.text)}">${svg(ICON.x, 14)}</button>
     </li>`;
   const draw = () => {
@@ -974,10 +1019,21 @@ function stickyPad(el) {
     </div>`;
   };
   const find = node => items.find(x => x.id === +node.closest("[data-id]")?.dataset.id);
+  let stale = false;
   const load = async () => {
-    try { items = await api("GET", "/api/sticky"); } catch { items = []; }
-    if (el.isConnected) draw();
+    let next;
+    try { next = await api("GET", "/api/sticky"); } catch { next = []; }
+    if (!el.isConnected || JSON.stringify(next) === JSON.stringify(items)) return;
+    items = next;
+    draw();
   };
+  const reload = () => {
+    if (el.contains(document.activeElement)) { stale = true; return; }
+    load();
+  };
+  el.addEventListener("focusout", e => {
+    if (stale && !el.contains(e.relatedTarget)) { stale = false; setTimeout(load, 0); }
+  });
   const clearAll = async () => {
     const n = items.length;
     if (!(await askConfirm({ title: "Clear all notes?", body: `All ${n} note${n === 1 ? "" : "s"} on this page will be thrown away. This can't be undone.`, ok: "Clear all", danger: true }))) return;
@@ -985,9 +1041,19 @@ function stickyPad(el) {
     draw();
     save("POST", "/api/sticky/clear", { all: true });
   };
+  const setReminder = (x, at) => {
+    x.remind_at = at;
+    x.reminded = false;
+    draw();
+    save("PATCH", `/api/sticky/${x.id}`, { remind_at: at });
+    if (at) toast(`Reminder set for ${stamp(at)}`, "ok");
+  };
   el.addEventListener("click", e => {
-    const box = e.target.closest("button.pad-box"), del = e.target.closest(".pad-del");
-    if (box) {
+    const box = e.target.closest("button.pad-box"), del = e.target.closest(".pad-del"), bell = e.target.closest(".pad-bell, .pad-when");
+    if (bell) {
+      const x = find(bell), r = bell.getBoundingClientRect();
+      remindMenu(x.remind_at, r.left, r.bottom + 6, at => setReminder(x, at));
+    } else if (box) {
       const x = find(box);
       x.done = !x.done;
       draw();
@@ -1094,8 +1160,61 @@ function stickyPad(el) {
     x.text = text;
     save("PATCH", `/api/sticky/${x.id}`, { text });
   });
+  window.padReload = () => el.isConnected ? reload() : (window.padReload = null);
   draw();
   load();
+}
+
+function remindChoices(nowDate = new Date()) {
+  const at = (d, h, m = 0) => { const t = new Date(nowDate); t.setDate(t.getDate() + d); t.setHours(h, m, 0, 0); return t; };
+  const out = [["In 15 minutes", new Date(+nowDate + 15 * 60e3)], ["In 1 hour", new Date(+nowDate + 60 * 60e3)]];
+  if (nowDate.getHours() < 17) out.push(["This evening, 6 PM", at(0, 18)]);
+  out.push(["Tomorrow, 9 AM", at(1, 9)]);
+  const toMon = (8 - nowDate.getDay()) % 7 || 7;
+  out.push(["Next Monday, 9 AM", at(toMon, 9)]);
+  return out;
+}
+
+function localInput(d) {
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function remindMenu(current, x, y, pick) {
+  closeCtx();
+  const choices = remindChoices();
+  const m = document.createElement("div");
+  m.className = "menu ctx-menu remind-menu";
+  m.setAttribute("role", "menu");
+  m.innerHTML = `<div class="menu-label">Remind me</div>
+    ${choices.map(([label], i) => `<button type="button" role="menuitem" data-i="${i}">${svg(ICON.bell, 15)}${label}</button>`).join("")}
+    <form class="remind-custom"><input type="datetime-local" aria-label="Pick a date and time" value="${localInput(current ? new Date(current) : new Date(Date.now() + 3600e3))}"><button type="submit" class="primary">Set</button></form>
+    ${current ? `<div class="menu-sep"></div><button type="button" role="menuitem" class="danger-item" data-clear="1">${svg(ICON.x, 15)}Remove reminder</button>` : ""}`;
+  placeMenu(m, x, y);
+  const done = at => { closeCtx(); pick(at); };
+  m.addEventListener("click", e => {
+    const b = e.target.closest("button[data-i], button[data-clear]");
+    if (!b) return;
+    done(b.dataset.clear ? "" : choices[+b.dataset.i][1].toISOString());
+  });
+  $(".remind-custom", m).onsubmit = e => {
+    e.preventDefault();
+    const d = new Date($("input", m).value);
+    if (isNaN(d)) return;
+    if (d <= new Date()) { toast("Pick a time in the future"); return; }
+    done(d.toISOString());
+  };
+  m.addEventListener("keydown", e => { if (e.key === "Escape") { e.preventDefault(); closeCtx(); } });
+  m.querySelector("button").focus();
+}
+
+function onReminder(x) {
+  if ("Notification" in window && Notification.permission === "granted") {
+    const note = new Notification("Reminder", { body: x.text, tag: `note-${x.id}`, data: { href: "#/" } });
+    note.onclick = () => { window.focus(); location.hash = "#/"; note.close?.(); };
+  }
+  toast(`⏰ ${x.text}`, "ok", "#/");
+  window.padReload?.();
 }
 
 async function homeView() {
@@ -1346,11 +1465,13 @@ function clock(iso) {
 function stamp(iso) {
   const d = new Date(iso);
   if (isNaN(d)) return "";
-  const today = new Date(), y = new Date(today);
+  const today = new Date(), y = new Date(today), tm = new Date(today);
   y.setDate(today.getDate() - 1);
+  tm.setDate(today.getDate() + 1);
   const t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const day = d.toDateString() === today.toDateString() ? "Today"
     : d.toDateString() === y.toDateString() ? "Yesterday"
+    : d.toDateString() === tm.toDateString() ? "Tomorrow"
     : d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", ...(d.getFullYear() !== today.getFullYear() && { year: "numeric" }) });
   return `${day}, ${t}`;
 }
@@ -3332,6 +3453,8 @@ function openSearch() {
 function listen() {
   const es = new EventSource("/api/events");
   es.addEventListener("run", e => onRunFinished(JSON.parse(e.data)));
+  es.addEventListener("reminder", e => onReminder(JSON.parse(e.data)));
+  es.addEventListener("notes", () => window.padReload?.());
   es.addEventListener("update", () => loadUpdate());
   es.addEventListener("open", () => loadUnseen());
   es.addEventListener("changed", e => {
@@ -3420,6 +3543,8 @@ function listen() {
   }
     const full = e.target.closest("[data-full]");
     if (full) { openFull(full.closest(".blk, .mmd")); return; }
+    const diagram = e.target.closest(".mmd:not(.show-code) .mmd-svg");
+    if (diagram && !String(getSelection()).trim()) { openFull(diagram.closest(".mmd")); return; }
     const as = e.target.closest("[data-copy-as]");
     if (as) {
       const jira = as.dataset.copyAs === "jira";

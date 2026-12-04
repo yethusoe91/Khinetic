@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestStickyChecklist(t *testing.T) {
@@ -74,7 +75,7 @@ func TestAgentAddsNotes(t *testing.T) {
 	if len(xs) != 2 || xs[0].Text != "Call the vendor" || xs[1].Text != "Pack\nlaptop" {
 		t.Fatalf("stored %+v", xs)
 	}
-	a.store.UpdateSticky(xs[0].ID, nil, &[]bool{true}[0])
+	a.store.UpdateSticky(xs[0].ID, nil, &[]bool{true}[0], nil)
 	if text, _ := call(t, h, p.ID, "notes_list", nil); !strings.Contains(text, "- [x] Call the vendor") || !strings.Contains(text, "- [ ] Pack") {
 		t.Fatalf("list: %s", text)
 	}
@@ -83,5 +84,54 @@ func TestAgentAddsNotes(t *testing.T) {
 	}
 	if xs, _ := a.store.Sticky(); len(xs) != 2 {
 		t.Fatalf("partial add on error: %d", len(xs))
+	}
+}
+
+func TestStickyReminders(t *testing.T) {
+	a := newTestApp(t)
+	h := a.routes()
+	shown := make(chan string, 4)
+	a.desktop = func(title, body string) { shown <- body }
+	var x StickyItem
+	if r := do(t, h, "POST", "/api/sticky", map[string]string{"text": "call", "remind_at": "tomorrow"}); r.Code != http.StatusBadRequest {
+		t.Fatalf("bad time accepted: %d", r.Code)
+	}
+	do(t, h, "POST", "/api/sticky", map[string]string{"text": "call the vendor", "remind_at": "2026-12-04T15:30:00+07:00"}).json(t, &x)
+	if x.RemindAt != "2026-12-04T08:30:00Z" {
+		t.Fatalf("stored %q", x.RemindAt)
+	}
+	var done StickyItem
+	do(t, h, "POST", "/api/sticky", map[string]string{"text": "already done", "remind_at": "2026-12-04T08:00:00Z"}).json(t, &done)
+	do(t, h, "PATCH", fmt.Sprintf("/api/sticky/%d", done.ID), map[string]bool{"done": true})
+	a.sendReminders(time.Date(2026, 12, 4, 8, 29, 0, 0, time.UTC))
+	if xs, _ := a.store.DueSticky(time.Date(2026, 12, 4, 8, 29, 0, 0, time.UTC)); len(xs) != 0 {
+		t.Fatalf("early reminder: %+v", xs)
+	}
+	due, _ := a.store.DueSticky(time.Date(2026, 12, 4, 8, 31, 0, 0, time.UTC))
+	if len(due) != 1 || due[0].ID != x.ID {
+		t.Fatalf("due %+v", due)
+	}
+	if again, _ := a.store.DueSticky(time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)); len(again) != 0 {
+		t.Fatalf("reminded twice: %+v", again)
+	}
+	do(t, h, "PATCH", fmt.Sprintf("/api/sticky/%d", x.ID), map[string]string{"remind_at": "2026-12-05T01:00:00Z"}).json(t, &x)
+	if x.Reminded || x.RemindAt != "2026-12-05T01:00:00Z" {
+		t.Fatalf("snoozed %+v", x)
+	}
+	a.sendReminders(time.Date(2026, 12, 5, 1, 0, 0, 0, time.UTC))
+	select {
+	case body := <-shown:
+		if body != "call the vendor" {
+			t.Fatalf("shown %q", body)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no reminder shown")
+	}
+	if len(shown) != 0 {
+		t.Fatalf("extra reminders: %d", len(shown))
+	}
+	do(t, h, "PATCH", fmt.Sprintf("/api/sticky/%d", x.ID), map[string]string{"remind_at": ""}).json(t, &x)
+	if x.RemindAt != "" {
+		t.Fatalf("cleared %+v", x)
 	}
 }

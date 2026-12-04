@@ -225,6 +225,8 @@ BEGIN UPDATE cards SET done_at=CASE WHEN NEW.col='done' THEN strftime('%Y-%m-%dT
   done INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 )`,
+		`ALTER TABLE sticky ADD COLUMN remind_at TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE sticky ADD COLUMN reminded INTEGER NOT NULL DEFAULT 0`,
 	} {
 		if _, err := db.Exec(m); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return nil, err

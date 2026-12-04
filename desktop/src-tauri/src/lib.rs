@@ -1,3 +1,4 @@
+mod notes;
 mod notice;
 mod update;
 
@@ -67,11 +68,21 @@ fn port_of(url: &str) -> Option<u16> {
 }
 
 fn get(port: u16, path: &str) -> Option<String> {
+    request(port, "GET", path, None)
+}
+
+fn request(port: u16, method: &str, path: &str, body: Option<&str>) -> Option<String> {
     let mut s =
         TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(400))
             .ok()?;
     let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
-    let req = format!("GET {path} HTTP/1.0\r\nHost: localhost:{port}\r\n\r\n");
+    let req = match body {
+        Some(b) => format!(
+            "{method} {path} HTTP/1.0\r\nHost: localhost:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{b}",
+            b.len()
+        ),
+        None => format!("{method} {path} HTTP/1.0\r\nHost: localhost:{port}\r\n\r\n"),
+    };
     s.write_all(req.as_bytes()).ok()?;
     let mut raw = Vec::new();
     s.take(8 << 20).read_to_end(&mut raw).ok()?;
@@ -617,6 +628,7 @@ fn on_menu(app: &AppHandle, id: &str) {
             }
         }
         update::MENU_ID => update::on_menu(app),
+        id if notes::on_menu(app, id) => {}
         "tray-open" => show(app),
         "tray-new" => go(app, "#/floor"),
         "tray-quit" => app.exit(0),
@@ -625,13 +637,7 @@ fn on_menu(app: &AppHandle, id: &str) {
 }
 
 fn tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "tray-open", "Open Khinetic", true, None::<&str>)?;
-    let home = MenuItem::with_id(app, "tray-new", "Home", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "tray-quit", "Quit Khinetic", true, None::<&str>)?;
-    let m = Menu::with_items(
-        app,
-        &[&open, &home, &PredefinedMenuItem::separator(app)?, &quit],
-    )?;
+    let m = notes::menu(app, &[])?;
     let icon = tauri::image::Image::from_bytes(include_bytes!("../tray.png"))?;
     TrayIconBuilder::with_id("main")
         .icon(icon)
@@ -658,6 +664,7 @@ pub fn run() {
         .manage(Server::default())
         .manage(Notifier::default())
         .manage(update::Updates::default())
+        .manage(notes::Notes::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![notify])
@@ -676,6 +683,7 @@ pub fn run() {
             });
             tray(&handle)?;
             update::spawn(handle.clone());
+            notes::spawn(handle.clone());
             boot(handle);
             Ok(())
         })

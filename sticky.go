@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -10,25 +13,40 @@ const (
 	maxStickyText  = 500
 	maxStickyLines = 10
 	maxStickyItems = 200
+	remindEvery    = 15 * time.Second
 )
 
 type StickyItem struct {
 	ID        int64  `json:"id"`
 	Text      string `json:"text"`
 	Done      bool   `json:"done"`
+	RemindAt  string `json:"remind_at"`
+	Reminded  bool   `json:"reminded"`
 	CreatedAt string `json:"created_at"`
 }
 
+const stickyCols = `id,text,done,remind_at,reminded,created_at`
+
+func scanSticky(row interface{ Scan(...any) error }) (StickyItem, error) {
+	var x StickyItem
+	err := row.Scan(&x.ID, &x.Text, &x.Done, &x.RemindAt, &x.Reminded, &x.CreatedAt)
+	return x, err
+}
+
 func (s *Store) Sticky() ([]StickyItem, error) {
-	rows, err := s.db.Query(`SELECT id,text,done,created_at FROM sticky ORDER BY id`)
+	return s.stickyWhere(`SELECT ` + stickyCols + ` FROM sticky ORDER BY id`)
+}
+
+func (s *Store) stickyWhere(q string, args ...any) ([]StickyItem, error) {
+	rows, err := s.db.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []StickyItem{}
 	for rows.Next() {
-		var x StickyItem
-		if err := rows.Scan(&x.ID, &x.Text, &x.Done, &x.CreatedAt); err != nil {
+		x, err := scanSticky(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -36,8 +54,8 @@ func (s *Store) Sticky() ([]StickyItem, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) AddSticky(text string) (StickyItem, error) {
-	x := StickyItem{Text: text, CreatedAt: now()}
+func (s *Store) AddSticky(text, remindAt string) (StickyItem, error) {
+	x := StickyItem{Text: text, RemindAt: remindAt, CreatedAt: now()}
 	var n int
 	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sticky`).Scan(&n); err != nil {
 		return x, err
@@ -45,7 +63,7 @@ func (s *Store) AddSticky(text string) (StickyItem, error) {
 	if n >= maxStickyItems {
 		return x, ErrTooMany
 	}
-	res, err := s.db.Exec(`INSERT INTO sticky(text,created_at) VALUES(?,?)`, x.Text, x.CreatedAt)
+	res, err := s.db.Exec(`INSERT INTO sticky(text,remind_at,created_at) VALUES(?,?,?)`, x.Text, x.RemindAt, x.CreatedAt)
 	if err != nil {
 		return x, err
 	}
@@ -53,19 +71,23 @@ func (s *Store) AddSticky(text string) (StickyItem, error) {
 	return x, err
 }
 
-func (s *Store) UpdateSticky(id int64, text *string, done *bool) (StickyItem, error) {
-	var x StickyItem
+func (s *Store) UpdateSticky(id int64, text *string, done *bool, remindAt *string) (StickyItem, error) {
 	if text != nil {
 		if _, err := s.db.Exec(`UPDATE sticky SET text=? WHERE id=?`, *text, id); err != nil {
-			return x, err
+			return StickyItem{}, err
 		}
 	}
 	if done != nil {
 		if _, err := s.db.Exec(`UPDATE sticky SET done=? WHERE id=?`, *done, id); err != nil {
-			return x, err
+			return StickyItem{}, err
 		}
 	}
-	err := s.db.QueryRow(`SELECT id,text,done,created_at FROM sticky WHERE id=?`, id).Scan(&x.ID, &x.Text, &x.Done, &x.CreatedAt)
+	if remindAt != nil {
+		if _, err := s.db.Exec(`UPDATE sticky SET remind_at=?, reminded=0 WHERE id=?`, *remindAt, id); err != nil {
+			return StickyItem{}, err
+		}
+	}
+	x, err := scanSticky(s.db.QueryRow(`SELECT `+stickyCols+` FROM sticky WHERE id=?`, id))
 	if err != nil {
 		return x, ErrNotFound
 	}
@@ -80,6 +102,54 @@ func (s *Store) DeleteSticky(id int64) error {
 func (s *Store) ClearSticky(all bool) error {
 	_, err := s.db.Exec(`DELETE FROM sticky WHERE done=1 OR ?`, all)
 	return err
+}
+
+func (s *Store) DueSticky(at time.Time) ([]StickyItem, error) {
+	return s.stickyWhere(`UPDATE sticky SET reminded=1 WHERE remind_at<>'' AND remind_at<=? AND reminded=0 AND done=0 RETURNING `+stickyCols, at.UTC().Format(time.RFC3339))
+}
+
+func remindTime(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", true
+	}
+	t, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return "", false
+	}
+	return t.UTC().Format(time.RFC3339), true
+}
+
+func (a *App) notesChanged() {
+	a.events.Send("notes", "")
+}
+
+func (a *App) remindLoop(ctx context.Context) {
+	t := time.NewTicker(remindEvery)
+	defer t.Stop()
+	for {
+		a.sendReminders(time.Now())
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func (a *App) sendReminders(at time.Time) {
+	due, err := a.store.DueSticky(at)
+	if err != nil || len(due) == 0 {
+		return
+	}
+	for _, x := range due {
+		b, _ := json.Marshal(x)
+		if a.desktop != nil && a.events.Len() == 0 {
+			go a.desktop("Reminder", x.Text)
+		}
+		a.events.Send("reminder", string(b))
+	}
+	a.notesChanged()
 }
 
 func stickyText(raw string) (string, bool) {
@@ -104,7 +174,8 @@ func (a *App) stickyRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /api/sticky", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Text string `json:"text"`
+			Text     string `json:"text"`
+			RemindAt string `json:"remind_at"`
 		}
 		err := decode(r, &in)
 		text, ok := stickyText(in.Text)
@@ -112,18 +183,25 @@ func (a *App) stickyRoutes(mux *http.ServeMux) {
 			badBody(w, err, "text required, up to 500 characters")
 			return
 		}
-		x, err := a.store.AddSticky(text)
+		at, ok := remindTime(in.RemindAt)
+		if !ok {
+			bad(w, "remind_at must be an RFC 3339 time")
+			return
+		}
+		x, err := a.store.AddSticky(text, at)
 		if err != nil {
 			fail(w, err)
 			return
 		}
+		a.notesChanged()
 		writeJSON(w, x)
 	})
 	mux.HandleFunc("PATCH /api/sticky/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, _ := pathID(r, "id")
 		var in struct {
-			Text *string `json:"text"`
-			Done *bool   `json:"done"`
+			Text     *string `json:"text"`
+			Done     *bool   `json:"done"`
+			RemindAt *string `json:"remind_at"`
 		}
 		if err := decode(r, &in); err != nil {
 			badBody(w, err, "bad json")
@@ -137,11 +215,20 @@ func (a *App) stickyRoutes(mux *http.ServeMux) {
 			}
 			in.Text = &text
 		}
-		x, err := a.store.UpdateSticky(id, in.Text, in.Done)
+		if in.RemindAt != nil {
+			at, ok := remindTime(*in.RemindAt)
+			if !ok {
+				bad(w, "remind_at must be an RFC 3339 time")
+				return
+			}
+			in.RemindAt = &at
+		}
+		x, err := a.store.UpdateSticky(id, in.Text, in.Done, in.RemindAt)
 		if err != nil {
 			fail(w, err)
 			return
 		}
+		a.notesChanged()
 		writeJSON(w, x)
 	})
 	mux.HandleFunc("DELETE /api/sticky/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -150,6 +237,7 @@ func (a *App) stickyRoutes(mux *http.ServeMux) {
 			fail(w, err)
 			return
 		}
+		a.notesChanged()
 		writeJSON(w, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("POST /api/sticky/clear", func(w http.ResponseWriter, r *http.Request) {
@@ -166,6 +254,7 @@ func (a *App) stickyRoutes(mux *http.ServeMux) {
 			fail(w, err)
 			return
 		}
+		a.notesChanged()
 		writeJSON(w, map[string]bool{"ok": true})
 	})
 }

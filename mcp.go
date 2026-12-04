@@ -87,8 +87,9 @@ var mcpTools = []mcpTool{
 		}, "title")},
 	}, "cards")},
 	{"chat_rename", "Rename this chat to a short topic (under 50 characters). Use it after your first reply when the title is vague or is a pasted link.", obj(map[string]any{"title": str("new title")}, "title")},
-	{"notes_add", "Add items to the user's personal checklist, the paper notepad on Home. Use it when the user asks you to note, jot down or remind them of something. One short to-do per item.", obj(map[string]any{
-		"items": map[string]any{"type": "array", "items": str("one to-do, up to 500 characters"), "description": "the to-dos, in order"},
+	{"notes_add", "Add items to the user's personal checklist, the paper notepad on Home. Use it when the user asks you to note, jot down or remind them of something. One short to-do per item. Pass remind_at to get a Mac notification at that time; check the current local time with `date` first.", obj(map[string]any{
+		"items":     map[string]any{"type": "array", "items": str("one to-do, up to 500 characters"), "description": "the to-dos, in order"},
+		"remind_at": str("optional RFC 3339 time with the user's UTC offset, e.g. 2026-12-04T15:30:00+07:00; applies to every item"),
 	}, "items")},
 	{"notes_list", "Read the user's personal checklist from Home, with which items are done.", obj(map[string]any{})},
 	{"task_status", "Show the agent runs started for board cards: which are working, finished or failed, and each agent's latest summary.", obj(map[string]any{})},
@@ -266,10 +267,21 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 			}
 			texts = append(texts, t)
 		}
+		at, ok := remindTime(argStr(args, "remind_at"))
+		if !ok {
+			return "", fmt.Errorf("remind_at must be an RFC 3339 time such as 2026-12-04T15:30:00+07:00")
+		}
+		if at != "" && at <= now() {
+			return "", fmt.Errorf("remind_at is in the past; check the time with date")
+		}
+		defer a.notesChanged()
 		for i, t := range texts {
-			if _, err := a.store.AddSticky(t); err != nil {
+			if _, err := a.store.AddSticky(t, at); err != nil {
 				return "", fmt.Errorf("added %d of %d: %w", i, len(texts), err)
 			}
+		}
+		if at != "" {
+			return fmt.Sprintf("Added %d item(s) to the user's notepad on Home, with a reminder at %s.", len(texts), at), nil
 		}
 		return fmt.Sprintf("Added %d item(s) to the user's notepad on Home.", len(texts)), nil
 	case "notes_list":
@@ -286,7 +298,11 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 			if x.Done {
 				mark = "x"
 			}
-			fmt.Fprintf(&b, "- [%s] %s\n", mark, strings.ReplaceAll(x.Text, "\n", "\n      "))
+			when := ""
+			if x.RemindAt != "" && !x.Reminded {
+				when = " (reminder " + x.RemindAt + ")"
+			}
+			fmt.Fprintf(&b, "- [%s] %s%s\n", mark, strings.ReplaceAll(x.Text, "\n", "\n      "), when)
 		}
 		return b.String(), nil
 	case "chat_rename":
