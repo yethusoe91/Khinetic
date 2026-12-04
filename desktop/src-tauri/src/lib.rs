@@ -709,6 +709,7 @@ pub fn run() {
                 }
             });
             tray(&handle)?;
+            season_dock_icon();
             update::spawn(handle.clone());
             bar::spawn(handle.clone());
             boot(handle);
@@ -801,5 +802,22 @@ mod tests {
     fn url_file_port() {
         assert_eq!(port_of("http://khinetic.localhost:7799\n"), Some(7799));
         assert_eq!(port_of("nonsense"), None);
+    }
+}
+
+fn season_dock_icon() {
+    use chrono::Datelike;
+    use objc2::{AnyThread, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+    if chrono::Local::now().month() != 12 {
+        return;
+    }
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let data = NSData::with_bytes(include_bytes!("../icons/icon-xmas.png"));
+    if let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) {
+        unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&image)) };
     }
 }
