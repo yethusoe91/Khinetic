@@ -213,7 +213,13 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .brand .mark { width: 32px; height: 32px; display: grid; place-items: center; flex: none; }
 .brand .mark img { width: 32px; height: 32px; display: block; transition: transform .4s ease; }
 .brand:hover .mark img { transform: rotate(30deg); }
-@media (prefers-reduced-motion: reduce) { .brand .mark img { transition: none; } }
+.brand .mark { position: relative; }
+.brand .mark::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--bg); background: var(--dot, transparent); transform: scale(0); transition: transform .25s ease; }
+.brand[data-status="done"] .mark::after { --dot: #22A55B; transform: scale(1); }
+.brand[data-status="waiting"] .mark::after { --dot: #F0A020; transform: scale(1); }
+.brand[data-status="working"] .mark img { animation: spin 3.2s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .brand .mark img { transition: none; } .brand[data-status="working"] .mark img { animation-duration: 12s; } }
 .brand b { font: 700 19px var(--head); letter-spacing: -0.02em; }
 #side nav { display: flex; flex-direction: column; gap: 2px; }
 #side nav a {

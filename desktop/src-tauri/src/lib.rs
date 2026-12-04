@@ -1,4 +1,4 @@
-mod notes;
+mod bar;
 mod notice;
 mod update;
 
@@ -649,16 +649,15 @@ fn on_menu(app: &AppHandle, id: &str) {
             }
         }
         update::MENU_ID => update::on_menu(app),
-        id if notes::on_menu(app, id) => {}
+        id if bar::on_menu(app, id) => {}
         "tray-open" => show(app),
-        "tray-new" => go(app, "#/floor"),
         "tray-quit" => app.exit(0),
         _ => {}
     }
 }
 
 fn tray(app: &AppHandle) -> tauri::Result<()> {
-    let m = notes::menu(app, &[])?;
+    let m = bar::menu(app, &bar::Status::default())?;
     let icon = tauri::image::Image::from_bytes(include_bytes!("../tray.png"))?;
     TrayIconBuilder::with_id("main")
         .icon(icon)
@@ -685,7 +684,7 @@ pub fn run() {
         .manage(Server::default())
         .manage(Notifier::default())
         .manage(update::Updates::default())
-        .manage(notes::Notes::default())
+        .manage(bar::Bar::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
@@ -708,7 +707,7 @@ pub fn run() {
             });
             tray(&handle)?;
             update::spawn(handle.clone());
-            notes::spawn(handle.clone());
+            bar::spawn(handle.clone());
             boot(handle);
             Ok(())
         })

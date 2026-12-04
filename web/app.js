@@ -3372,9 +3372,25 @@ async function applyUpdate(u) {
   }, 1500);
 }
 
+const STATUS_TIP = {
+  working: st => `${st.working.length} agent${st.working.length === 1 ? " is" : "s are"} working`,
+  waiting: st => [st.review.length && `${st.review.length} card${st.review.length === 1 ? "" : "s"} to review`, st.failed.length && `${st.failed.length} failed`].filter(Boolean).join(", ") + " · needs you",
+  done: st => `${st.finished.length} finished · not seen yet`,
+  idle: () => "All quiet",
+};
+
+async function loadStatus() {
+  const st = await api("GET", "/api/status").catch(() => null);
+  const brand = $(".brand");
+  if (!st || !brand) return;
+  brand.dataset.status = st.state;
+  brand.title = `Khinetic · ${STATUS_TIP[st.state]?.(st) || st.state}`;
+}
+
 async function loadUnseen() {
   state.unseen = await api("GET", "/api/runs/unseen").catch(() => state.unseen);
   drawProjectList();
+  loadStatus();
 }
 
 async function markSeen(kind, id) {
@@ -3488,7 +3504,8 @@ function listen() {
   es.addEventListener("reminder", e => onReminder(JSON.parse(e.data)));
   es.addEventListener("notes", () => window.padReload?.());
   es.addEventListener("update", () => loadUpdate());
-  es.addEventListener("open", () => loadUnseen());
+  es.addEventListener("open", () => { loadUnseen(); loadStatus(); });
+  es.addEventListener("status", () => loadStatus());
   es.addEventListener("changed", e => {
     const { project } = JSON.parse(e.data);
     const drawer = $(".art-drawer");
