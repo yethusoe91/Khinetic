@@ -1275,7 +1275,7 @@ async function homeView() {
   const main = $("#main");
   const today = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
   main.innerHTML = `<header class="page-head hero home-head">
-      <div><p class="kicker">${esc(today)}</p><h1>${greeting()}</h1><p class="sub" id="homeLine">&nbsp;</p><div class="home-week" id="homeWeek" aria-label="This week"></div></div>
+      <div><p class="kicker">${esc(today)}</p><h1>${greeting()}</h1><p class="sub" id="homeLine">&nbsp;</p><a class="home-week" id="homeWeek" aria-label="This week" title="See usage"></a></div>
     </header>
     <div class="home-split"><div class="home-main">
     <div class="home-grid"><section class="home-needs" id="homeNeeds"></section><section class="home-card" id="homeNow" aria-live="polite"></section></div>
@@ -1311,8 +1311,10 @@ async function homeView() {
     week = m;
     const el = $("#homeWeek");
     if (!el) return;
-    el.innerHTML = [[m.runs, m.runs === 1 ? "run" : "runs"], [m.done, "cards done"], ["$" + (m.cost_usd || 0).toFixed(2), "spent"]]
-      .map(([v, k]) => `<a class="week-chip" href="#/metrics" title="This week"><b>${v}</b>${k}</a>`).join("") + `<span class="week-note">this week</span>`;
+    el.innerHTML = [[m.runs, m.runs === 1 ? "run" : "runs"], [m.done, m.done === 1 ? "card done" : "cards done"], ["$" + (m.cost_usd || 0).toFixed(2), "spent"]]
+      .map(([v, k]) => `<span class="week-stat"><b>${v}</b>${k}</span>`).join("");
+    el.insertAdjacentHTML("afterbegin", `<span class="week-note">This week</span>`);
+    el.href = "#/metrics";
     line();
   }, () => {});
   const draw = async () => {
