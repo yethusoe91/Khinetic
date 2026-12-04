@@ -1007,8 +1007,63 @@ function stickyPad(el) {
       $("#padInput", el)?.focus();
     }
   });
+  const fields = () => [...$$(".pad-text", el), $("#padInput", el)].filter(Boolean);
+  const focusField = (f, atEnd) => {
+    if (!f) return;
+    f.focus();
+    if (f.tagName === "TEXTAREA") {
+      const at = atEnd ? f.value.length : 0;
+      f.setSelectionRange(at, at);
+      return;
+    }
+    const r = document.createRange();
+    r.selectNodeContents(f);
+    r.collapse(!atEnd);
+    getSelection().removeAllRanges();
+    getSelection().addRange(r);
+  };
+  const caretEdge = (f, up) => {
+    if (f.tagName === "TEXTAREA") {
+      return up ? !f.value.slice(0, f.selectionStart).includes("\n") : !f.value.slice(f.selectionEnd).includes("\n");
+    }
+    const sel = getSelection();
+    if (!sel.rangeCount) return true;
+    const r = sel.getRangeAt(0).cloneRange();
+    r.collapse(up);
+    const rect = r.getClientRects()[0], box = f.getBoundingClientRect(), line = parseFloat(getComputedStyle(f).lineHeight) || 32;
+    if (!rect) {
+      if (f.offsetHeight < line * 1.5) return true;
+      const before = document.createRange();
+      before.selectNodeContents(f);
+      before.setEnd(r.startContainer, r.startOffset);
+      return up ? before.toString() === "" : before.toString() === f.textContent;
+    }
+    return up ? rect.top - box.top < line * .8 : box.bottom - rect.bottom < line * .8;
+  };
   el.addEventListener("keydown", async e => {
     if (e.isComposing) return;
+    const f = e.target, list = fields(), i = list.indexOf(f);
+    if (i >= 0 && (e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey && !e.metaKey) {
+      const up = e.key === "ArrowUp", to = list[i + (up ? -1 : 1)];
+      if (to && caretEdge(f, up)) {
+        e.preventDefault();
+        focusField(to, up);
+      }
+      return;
+    }
+    if (i >= 0 && e.key === "Backspace" && !e.metaKey && !e.altKey) {
+      const empty = (f.tagName === "TEXTAREA" ? f.value : f.innerText).trim() === "";
+      if (!empty || (f.tagName === "TEXTAREA" && i === 0)) return;
+      e.preventDefault();
+      if (f.tagName === "TEXTAREA") return focusField(list[i - 1], true);
+      const x = find(f);
+      items = items.filter(y => y !== x);
+      draw();
+      save("DELETE", `/api/sticky/${x.id}`);
+      const now = fields();
+      focusField(now[Math.max(0, i - 1)], true);
+      return;
+    }
     if (e.target.id === "padInput" && e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       const text = e.target.value.trim();
@@ -1017,9 +1072,12 @@ function stickyPad(el) {
       try { items.push(await api("POST", "/api/sticky", { text })); } catch (err) { toast(err.message || "Couldn't save the note"); }
       draw();
       $("#padInput", el)?.focus();
-    } else if (e.target.classList.contains("pad-text") && ((e.key === "Enter" && !e.shiftKey) || e.key === "Escape")) {
+    } else if (e.target.classList.contains("pad-text") && e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (e.key === "Escape") e.target.textContent = find(e.target).text;
+      focusField(list[i + 1], false);
+    } else if (e.target.classList.contains("pad-text") && e.key === "Escape") {
+      e.preventDefault();
+      e.target.textContent = find(e.target).text;
       e.target.blur();
     }
   });
