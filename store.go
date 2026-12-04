@@ -217,6 +217,12 @@ BEGIN UPDATE cards SET done_at=CASE WHEN NEW.col='done' THEN strftime('%Y-%m-%dT
 		`UPDATE runs SET seen=1 WHERE seen=0 AND card_id IS NULL AND NOT EXISTS (SELECT 1 FROM counters WHERE name='chat_unseen')`,
 		`INSERT OR IGNORE INTO counters(name, value) VALUES ('chat_unseen', 1)`,
 		`ALTER TABLE artifacts ADD COLUMN session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL`,
+		`CREATE TABLE IF NOT EXISTS sticky (
+  id INTEGER PRIMARY KEY,
+  text TEXT NOT NULL,
+  done INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+)`,
 	} {
 		if _, err := db.Exec(m); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			return nil, err

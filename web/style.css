@@ -1219,6 +1219,47 @@ body.focus .pane-chat .sessions { display: none; }
 .home-head h1 { font-size: 34px; }
 .home-head .sub { font-size: 15px; }
 .home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.home-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: start; }
+.home-main { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.home-split .home-grid { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 1000px) { .home-split { grid-template-columns: minmax(0, 1fr); } .pad { position: static; } .paper { min-height: 320px; } }
+.pad { position: sticky; top: 12px; min-width: 0; padding: 14px 6px 0; }
+.paper {
+  --rule: 32px; --ink: #23395d; --pen: #1d4ed8;
+  position: relative; color: var(--ink); background-color: #fdf8e1;
+  background-image:
+    linear-gradient(90deg, transparent 52px, rgba(214, 69, 69, .45) 52px, rgba(214, 69, 69, .45) 54px, transparent 54px),
+    repeating-linear-gradient(180deg, transparent 0 calc(var(--rule) - 1px), rgba(84, 128, 196, .32) calc(var(--rule) - 1px) var(--rule));
+  background-position: 0 0, 0 66px; background-repeat: repeat-y, repeat; background-attachment: local;
+  border-radius: 2px 2px 4px 3px; padding: 0 22px 28px 66px;
+  min-height: min(560px, calc(100vh - 190px)); max-height: calc(100vh - 160px); overflow-y: auto;
+  font: 19px/var(--rule) "Noteworthy", "Bradley Hand", "Marker Felt", cursive;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, .12), 0 6px 10px -4px rgba(0, 0, 0, .25), 0 22px 40px -12px rgba(0, 0, 0, .45);
+  transform: rotate(.6deg);
+}
+.paper::before { content: ""; position: absolute; inset: 0 0 auto; height: 72px; background: linear-gradient(#fdf8e1 0 70px, rgba(214, 69, 69, .5) 70px 72px); z-index: 0; }
+.pad::before { content: ""; position: absolute; top: 2px; left: 50%; width: 120px; height: 30px; margin-left: -60px; transform: rotate(-3deg); z-index: 2; background: rgba(240, 232, 205, .72); box-shadow: 0 1px 3px rgba(0, 0, 0, .18); border-left: 2px dashed rgba(255, 255, 255, .35); border-right: 2px dashed rgba(255, 255, 255, .35); }
+.pad-head { position: relative; z-index: 1; height: 72px; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding-bottom: 10px; margin-left: -44px; }
+.pad-head h2 { margin: 0; font: 700 26px/1 "Noteworthy", "Bradley Hand", cursive; color: var(--ink); letter-spacing: .5px; }
+.pad-count { font-size: 14px; line-height: 1; opacity: .6; }
+.pad-list { list-style: none; margin: 0; padding: 0; position: relative; z-index: 1; }
+.pad-item { display: flex; align-items: flex-start; gap: 12px; min-height: var(--rule); margin-left: -40px; padding-right: 26px; position: relative; }
+.pad-box { all: unset; box-sizing: border-box; flex: none; width: 18px; height: 18px; margin-top: 7px; border: 2px solid var(--ink); border-radius: 3px 5px 2px 4px; transform: rotate(-2deg); cursor: pointer; position: relative; opacity: .8; }
+.pad-box:focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; }
+.pad-box.ghost { opacity: .25; border-style: dashed; cursor: text; }
+.pad-item.done .pad-box::after { content: "✓"; position: absolute; left: -1px; top: -16px; font: 700 28px/1 "Noteworthy", "Bradley Hand", cursive; color: var(--pen); transform: rotate(8deg); }
+.pad-text { flex: 1; min-width: 0; outline: none; overflow-wrap: anywhere; margin-left: 14px; border-radius: 2px; }
+.pad-text:focus { background: rgba(255, 236, 120, .35); }
+.pad-item.done .pad-text { text-decoration: line-through; text-decoration-color: var(--pen); text-decoration-thickness: 2px; opacity: .5; }
+.pad-del { all: unset; position: absolute; right: 0; top: 7px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; color: var(--ink); opacity: 0; cursor: pointer; }
+.pad-item:hover .pad-del, .pad-del:focus-visible { opacity: .45; }
+.pad-del:hover { opacity: .9 !important; background: rgba(0, 0, 0, .06); }
+.pad-new input { all: unset; flex: 1; min-width: 0; margin-left: 14px; font: inherit; color: var(--ink); caret-color: var(--pen); }
+.pad-new input::placeholder { color: var(--ink); opacity: .35; }
+.pad-clear { all: unset; position: relative; z-index: 1; display: inline-block; margin: 8px 0 0 4px; font-size: 15px; line-height: var(--rule); color: var(--pen); cursor: pointer; text-decoration: underline wavy rgba(29, 78, 216, .4); text-underline-offset: 4px; }
+.pad-clear:focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) { .pad-item.done .pad-box::after { animation: tick .18s ease-out; } }
+@keyframes tick { from { opacity: 0; transform: rotate(8deg) scale(.6); } }
 .home-card { background: var(--panel); border-radius: 24px; padding: 18px 20px 14px; box-shadow: var(--shadow-1); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .home-card h2, .home-sec h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 17px; }
 .home-card .count { font: 700 12px var(--body); padding: 1px 9px; border-radius: 10px; background: var(--chip); color: var(--muted); }

@@ -1,0 +1,47 @@
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+func TestStickyChecklist(t *testing.T) {
+	a := newTestApp(t)
+	h := a.routes()
+	var x StickyItem
+	do(t, h, "POST", "/api/sticky", map[string]string{"text": "  call   the vendor "}).json(t, &x)
+	if x.Text != "call the vendor" || x.Done {
+		t.Fatalf("added %+v", x)
+	}
+	do(t, h, "POST", "/api/sticky", map[string]string{"text": "write notes"})
+	if r := do(t, h, "POST", "/api/sticky", map[string]string{"text": "   "}); r.Code != http.StatusBadRequest {
+		t.Fatalf("blank text: %d", r.Code)
+	}
+	if r := do(t, h, "POST", "/api/sticky", map[string]string{"text": strings.Repeat("a", 501)}); r.Code != http.StatusBadRequest {
+		t.Fatalf("long text: %d", r.Code)
+	}
+	do(t, h, "PATCH", fmt.Sprintf("/api/sticky/%d", x.ID), map[string]bool{"done": true}).json(t, &x)
+	if !x.Done || x.Text != "call the vendor" {
+		t.Fatalf("checked %+v", x)
+	}
+	do(t, h, "PATCH", fmt.Sprintf("/api/sticky/%d", x.ID), map[string]string{"text": "call Ana"}).json(t, &x)
+	if !x.Done || x.Text != "call Ana" {
+		t.Fatalf("renamed %+v", x)
+	}
+	if r := do(t, h, "PATCH", "/api/sticky/999", map[string]bool{"done": true}); r.Code != http.StatusNotFound {
+		t.Fatalf("missing item: %d", r.Code)
+	}
+	do(t, h, "POST", "/api/sticky/clear", nil)
+	var xs []StickyItem
+	do(t, h, "GET", "/api/sticky", nil).json(t, &xs)
+	if len(xs) != 1 || xs[0].Text != "write notes" {
+		t.Fatalf("after clear %+v", xs)
+	}
+	do(t, h, "DELETE", fmt.Sprintf("/api/sticky/%d", xs[0].ID), nil)
+	do(t, h, "GET", "/api/sticky", nil).json(t, &xs)
+	if len(xs) != 0 {
+		t.Fatalf("after delete %+v", xs)
+	}
+}

@@ -827,6 +827,76 @@ function homeProjectHTML(r, i) {
   </a>`;
 }
 
+function stickyPad(el) {
+  let items = [];
+  const save = (method, path, body) => api(method, path, body).catch(err => { toast(err.message || "Couldn't save the note"); load(); });
+  const itemHTML = x => `<li class="pad-item${x.done ? " done" : ""}" data-id="${x.id}">
+      <button type="button" class="pad-box" role="checkbox" aria-checked="${x.done}" aria-label="${x.done ? "Uncheck" : "Check"} ${esc(x.text)}"></button>
+      <span class="pad-text" contenteditable="plaintext-only" spellcheck="false" enterkeyhint="done">${esc(x.text)}</span>
+      <button type="button" class="pad-del" aria-label="Tear off ${esc(x.text)}">${svg(ICON.x, 14)}</button>
+    </li>`;
+  const draw = () => {
+    const done = items.filter(x => x.done).length;
+    el.innerHTML = `<div class="paper">
+      <header class="pad-head"><h2 id="padHead">Notes</h2>${items.length ? `<span class="pad-count">${done} of ${items.length} done</span>` : ""}</header>
+      <ul class="pad-list">${items.map(itemHTML).join("")}
+        <li class="pad-item pad-new"><span class="pad-box ghost" aria-hidden="true"></span><input id="padInput" maxlength="500" placeholder="Write something to do…" aria-label="New note" autocomplete="off"></li>
+      </ul>
+      ${done ? `<button type="button" class="pad-clear" id="padClear">Tear off done</button>` : ""}
+    </div>`;
+  };
+  const find = node => items.find(x => x.id === +node.closest("[data-id]")?.dataset.id);
+  const load = async () => {
+    try { items = await api("GET", "/api/sticky"); } catch { items = []; }
+    if (el.isConnected) draw();
+  };
+  el.addEventListener("click", e => {
+    const box = e.target.closest("button.pad-box"), del = e.target.closest(".pad-del");
+    if (box) {
+      const x = find(box);
+      x.done = !x.done;
+      draw();
+      save("PATCH", `/api/sticky/${x.id}`, { done: x.done });
+    } else if (del) {
+      const x = find(del);
+      items = items.filter(y => y !== x);
+      draw();
+      save("DELETE", `/api/sticky/${x.id}`);
+    } else if (e.target.closest("#padClear")) {
+      items = items.filter(x => !x.done);
+      draw();
+      save("POST", "/api/sticky/clear");
+    } else if (e.target.closest(".paper") && !e.target.closest(".pad-text, input")) {
+      $("#padInput", el)?.focus();
+    }
+  });
+  el.addEventListener("keydown", async e => {
+    if (e.isComposing) return;
+    if (e.target.id === "padInput" && e.key === "Enter") {
+      const text = e.target.value.trim();
+      if (!text) return;
+      e.target.value = "";
+      try { items.push(await api("POST", "/api/sticky", { text })); } catch (err) { toast(err.message || "Couldn't save the note"); }
+      draw();
+      $("#padInput", el)?.focus();
+    } else if (e.target.classList.contains("pad-text") && (e.key === "Enter" || e.key === "Escape")) {
+      e.preventDefault();
+      if (e.key === "Escape") e.target.textContent = find(e.target).text;
+      e.target.blur();
+    }
+  });
+  el.addEventListener("focusout", e => {
+    if (!e.target.classList.contains("pad-text")) return;
+    const x = find(e.target), text = e.target.textContent.replace(/\s+/g, " ").trim();
+    if (!x || text === x.text) return;
+    if (!text) { e.target.textContent = x.text; return; }
+    x.text = text;
+    save("PATCH", `/api/sticky/${x.id}`, { text });
+  });
+  draw();
+  load();
+}
+
 async function homeView() {
   const main = $("#main");
   const today = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
@@ -834,9 +904,12 @@ async function homeView() {
       <div><p class="kicker">${esc(today)}</p><h1>${greeting()}</h1><p class="sub" id="homeLine">&nbsp;</p></div>
       <div class="acts"><button type="button" id="askLead">Ask the Lead</button><button type="button" class="primary" id="newTask">${svg(ICON.plus, 15)}New task</button></div>
     </header>
+    <div class="home-split"><div class="home-main">
     <div class="home-grid"><section class="home-card" id="homeNow" aria-live="polite"></section><section class="home-card" id="homeNeeds"></section></div>
     <section class="home-sec" aria-labelledby="projHead"><h2 id="projHead">Projects</h2><div class="proj-grid" id="homeProjects"></div></section>
-    <section class="home-sec" aria-labelledby="weekHead"><h2 id="weekHead">This week</h2><div class="week" id="homeWeek"></div></section>`;
+    <section class="home-sec" aria-labelledby="weekHead"><h2 id="weekHead">This week</h2><div class="week" id="homeWeek"></div></section>
+    </div><aside class="pad" id="pad" aria-labelledby="padHead"></aside></div>`;
+  stickyPad($("#pad"));
   const target = () => state.projects.find(p => p.id === +(sessionStorage.getItem("lastProject") || 0)) || state.projects[0];
   $("#askLead").onclick = () => { const p = target(); if (p) newChat(p.id, "lead"); else newProject(); };
   $("#newTask").onclick = () => { const p = target(); if (p) cardModal(p, { column: "todo", kind: "task", priority: "normal" }); else newProject(); };

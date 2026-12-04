@@ -414,6 +414,7 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 	a.skillRoutes(mux, "/api/skills", global)
 	a.runRoutes(mux)
 	a.notifyRoutes(mux)
+	a.stickyRoutes(mux)
 	mux.HandleFunc("GET /api/search", a.search)
 	mux.HandleFunc("POST /api/sessions/{id}/attachments", a.uploadAttachment)
 	mux.HandleFunc("GET /api/attachments/{id}", a.serveAttachment)
