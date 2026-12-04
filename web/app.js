@@ -2427,6 +2427,7 @@ function cardHTML(p, c) {
 
 async function boardView(p, pane, openId) {
   const cards = await api("GET", `/api/projects/${p.id}/cards`);
+  if (!location.hash.startsWith(`#/p/${p.id}/board`)) return;
   if (openId) {
     history.replaceState(null, "", `#/p/${p.id}/board`);
     const c = cards.find(x => x.id === openId);
