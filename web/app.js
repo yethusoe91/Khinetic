@@ -29,6 +29,7 @@ const ICON = {
   puzzle: '<path d="M14 3l7 7-7 7"/><path d="M3 10h18"/>',
   floor: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   dots: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
   retry: '<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/>',
@@ -566,6 +567,7 @@ document.addEventListener("contextmenu", e => {
 });
 document.addEventListener("pointerdown", e => { if (!e.target.closest(".ctx-menu")) closeCtx(); }, true);
 addEventListener("hashchange", closeCtx);
+addEventListener("hashchange", () => document.body.classList.remove("art-full-on"));
 addEventListener("blur", closeCtx);
 addEventListener("resize", closeCtx);
 
@@ -2953,10 +2955,13 @@ function artViewHTML(x) {
   return `<div class="art-head">
       <div class="who"><b class="title">${esc(x.title)}</b><span class="sub"><i class="tag kind-${x.kind}">${x.kind}</i> updated ${ago(x.updated_at)} · ${kb(x.size)}${artFrom(x)}</span></div>
       <div class="right">
-        ${x.kind === "markdown" ? `<button type="button" id="artCopy">${svg(ICON.copy, 15)}Copy</button>` : `<a class="btn" href="${raw}" target="_blank" rel="noopener">${svg(ICON.open, 15)}Open</a>`}
+        ${x.kind === "markdown" ? `<button type="button" id="artCopy">${svg(ICON.copy, 15)}Copy</button>` : document.documentElement.classList.contains("native-mac") ? "" : `<a class="btn" href="${raw}" target="_blank" rel="noopener">${svg(ICON.open, 15)}Open</a>`}
         <a class="btn" href="${raw}?download" download>${svg(ICON.download, 15)}Download</a>
         <button type="button" id="artRename">Rename</button>
-        <button type="button" class="icon danger" id="artDel" title="Delete artifact" aria-label="Delete artifact">${svg(ICON.x, 15)}</button>
+        <button type="button" class="icon danger" id="artDel" title="Delete artifact" aria-label="Delete artifact">${svg(ICON.trash, 15)}</button>
+        <span class="art-sep" aria-hidden="true"></span>
+        <button type="button" class="icon" id="artFull" title="Full screen" aria-label="Full screen" aria-pressed="false">${svg(ICON.expand, 15)}</button>
+        <button type="button" class="icon" id="artClose" title="Close" aria-label="Close artifact">${svg(ICON.x, 15)}</button>
       </div></div>
     ${x.kind === "markdown" ? `<div class="art-scroll"><article class="art-doc body">${md(x.content)}</article><nav class="art-toc" aria-label="On this page" hidden></nav></div>` : `<iframe class="art-frame" title="${esc(x.title)}" sandbox="allow-scripts allow-popups allow-modals allow-forms allow-downloads" referrerpolicy="no-referrer" src="${raw}"></iframe>`}`;
 }
@@ -3028,7 +3033,19 @@ async function artDrawer(p, chat, opts = {}) {
   drawList(list);
 }
 
+function setArtFull(view, on) {
+  view.classList.toggle("art-full", on);
+  document.body.classList.toggle("art-full-on", on);
+  const b = $("#artFull", view);
+  if (!b) return;
+  b.innerHTML = svg(on ? ICON.shrink : ICON.expand, 15);
+  b.title = on ? "Exit full screen (Esc)" : "Full screen";
+  b.setAttribute("aria-label", b.title);
+  b.setAttribute("aria-pressed", on);
+}
+
 async function artifactsView(p, pane, aid) {
+  document.body.classList.remove("art-full-on");
   const list = await api("GET", `/api/projects/${p.id}/artifacts`);
   state.artSig = JSON.stringify(list.map(x => [x.id, x.title, x.updated_at]));
   if (!aid && list.length) { location.replace(`#/p/${p.id}/artifacts/${list[0].id}`); return; }
@@ -3050,6 +3067,9 @@ async function artifactsView(p, pane, aid) {
     const t = await askText({ title: "Rename artifact", label: "Title", value: x.title });
     if (t && (await attempt(() => api("PATCH", `/api/artifacts/${x.id}`, { title: t })))) artifactsView(p, pane, x.id);
   };
+  const full = $("#artFull");
+  full.onclick = () => setArtFull(view, !view.classList.contains("art-full"));
+  $("#artClose").onclick = () => { setArtFull(view, false); location.hash = `#/p/${p.id}/chat`; };
   $("#artDel").onclick = async () => {
     if (!(await askConfirm({ title: `Delete “${x.title}”?`, body: "The artifact is removed for good.", ok: "Delete", danger: true }))) return;
     if (!(await attempt(() => api("DELETE", `/api/artifacts/${x.id}`)))) return;
@@ -3654,6 +3674,8 @@ function listen() {
     if (!$("#modal").hidden) { e.preventDefault(); closeModal(); return; }
     const menu = $(".split details[open]");
     if (menu) { e.preventDefault(); menu.open = false; $("summary", menu).focus(); return; }
+    const artFull = $(".art-view.art-full");
+    if (artFull) { e.preventDefault(); setArtFull(artFull, false); $("#artFull")?.focus(); return; }
     const drawer = $(".art-drawer");
     if (drawer) { e.preventDefault(); drawer.remove(); return; }
     if (document.body.classList.contains("side-open")) { e.preventDefault(); setSide(false); $("#menuBtn").focus(); return; }

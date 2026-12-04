@@ -1638,3 +1638,11 @@ html[data-theme="calm"][data-scheme="light"] { --paper-cover: #F4F7F8; }
 html[data-theme="calm"][data-scheme="dark"] { --paper-cover: #1E2428; }
 html[data-theme="calm"] .pad-head { background: linear-gradient(var(--paper-cover) 0 71px, var(--line) 71px 72px); -webkit-backdrop-filter: none; backdrop-filter: none; border-radius: 16px 16px 0 0; }
 html[data-theme="calm"] .paper { background-position: 0 0, 0 72px; }
+.art-head .art-sep { width: 1px; height: 22px; background: var(--line); margin: 0 2px; }
+.art-view.art-full { position: fixed; inset: 0; z-index: 60; margin: 0; border-radius: 0; background: var(--bg); }
+html.native-mac .art-view.art-full .art-head { padding-left: 92px; }
+body.art-full-on { overflow: hidden; }
+body.art-full-on :has(.art-full) { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; filter: none !important; transform: none !important; contain: none !important; }
+.art-view.art-full { z-index: 1000; background: var(--bg) !important; }
+.art-view.art-full .art-head { background: var(--panel); }
+body.art-full-on #side, body.art-full-on #menuBtn { visibility: hidden; }
