@@ -19,6 +19,15 @@ func TestStickyChecklist(t *testing.T) {
 	if r := do(t, h, "POST", "/api/sticky", map[string]string{"text": "   "}); r.Code != http.StatusBadRequest {
 		t.Fatalf("blank text: %d", r.Code)
 	}
+	var two StickyItem
+	do(t, h, "POST", "/api/sticky", map[string]string{"text": " buy milk \r\n\n\n  and  bread "}).json(t, &two)
+	if two.Text != "buy milk\nand bread" {
+		t.Fatalf("two lines %q", two.Text)
+	}
+	do(t, h, "DELETE", fmt.Sprintf("/api/sticky/%d", two.ID), nil)
+	if r := do(t, h, "POST", "/api/sticky", map[string]string{"text": strings.Repeat("a\n", 11)}); r.Code != http.StatusBadRequest {
+		t.Fatalf("too many lines: %d", r.Code)
+	}
 	if r := do(t, h, "POST", "/api/sticky", map[string]string{"text": strings.Repeat("a", 501)}); r.Code != http.StatusBadRequest {
 		t.Fatalf("long text: %d", r.Code)
 	}

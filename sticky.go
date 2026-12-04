@@ -8,6 +8,7 @@ import (
 
 const (
 	maxStickyText  = 500
+	maxStickyLines = 10
 	maxStickyItems = 200
 )
 
@@ -82,8 +83,14 @@ func (s *Store) ClearSticky(all bool) error {
 }
 
 func stickyText(raw string) (string, bool) {
-	t := strings.Join(strings.Fields(raw), " ")
-	return t, t != "" && utf8.RuneCountInString(t) <= maxStickyText
+	var lines []string
+	for _, l := range strings.Split(raw, "\n") {
+		if l = strings.Join(strings.Fields(l), " "); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	t := strings.Join(lines, "\n")
+	return t, t != "" && len(lines) <= maxStickyLines && utf8.RuneCountInString(t) <= maxStickyText
 }
 
 func (a *App) stickyRoutes(mux *http.ServeMux) {

@@ -921,7 +921,7 @@ function stickyPad(el) {
   const save = (method, path, body) => api(method, path, body).catch(err => { toast(err.message || "Couldn't save the note"); load(); });
   const itemHTML = x => `<li class="pad-item${x.done ? " done" : ""}" data-id="${x.id}">
       <button type="button" class="pad-box" role="checkbox" aria-checked="${x.done}" aria-label="${x.done ? "Uncheck" : "Check"} ${esc(x.text)}"></button>
-      <span class="pad-text" contenteditable="plaintext-only" spellcheck="false" enterkeyhint="done">${esc(x.text)}</span>
+      <span class="pad-text" contenteditable="plaintext-only" spellcheck="false" autocorrect="off" autocapitalize="off" enterkeyhint="done">${esc(x.text)}</span>
       <button type="button" class="pad-del" aria-label="Tear off ${esc(x.text)}">${svg(ICON.x, 14)}</button>
     </li>`;
   const draw = () => {
@@ -929,7 +929,7 @@ function stickyPad(el) {
     el.innerHTML = `<div class="paper">
       <header class="pad-head"><h2 id="padHead">Notes</h2>${items.length ? `<span class="pad-meta"><span class="pad-count">${done} of ${items.length} done</span><button type="button" class="pad-all" id="padAll">Clear all</button></span>` : ""}</header>
       <ul class="pad-list">${items.map(itemHTML).join("")}
-        <li class="pad-item pad-new"><span class="pad-box ghost" aria-hidden="true"></span><input id="padInput" maxlength="500" placeholder="Write something to do…" aria-label="New note" autocomplete="off"></li>
+        <li class="pad-item pad-new"><span class="pad-box ghost" aria-hidden="true"></span><textarea id="padInput" rows="1" maxlength="500" placeholder="Write something to do…" aria-label="New note. Enter saves, Shift+Enter starts a new line." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea></li>
       </ul>
       ${done ? `<button type="button" class="pad-clear" id="padClear">Tear off done</button>` : ""}
     </div>`;
@@ -964,28 +964,34 @@ function stickyPad(el) {
       save("POST", "/api/sticky/clear");
     } else if (e.target.closest("#padAll")) {
       clearAll();
-    } else if (e.target.closest(".paper") && !e.target.closest(".pad-text, input")) {
+    } else if (e.target.closest(".paper") && !e.target.closest(".pad-text, textarea")) {
       $("#padInput", el)?.focus();
     }
   });
   el.addEventListener("keydown", async e => {
     if (e.isComposing) return;
-    if (e.target.id === "padInput" && e.key === "Enter") {
+    if (e.target.id === "padInput" && e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
       const text = e.target.value.trim();
       if (!text) return;
       e.target.value = "";
       try { items.push(await api("POST", "/api/sticky", { text })); } catch (err) { toast(err.message || "Couldn't save the note"); }
       draw();
       $("#padInput", el)?.focus();
-    } else if (e.target.classList.contains("pad-text") && (e.key === "Enter" || e.key === "Escape")) {
+    } else if (e.target.classList.contains("pad-text") && ((e.key === "Enter" && !e.shiftKey) || e.key === "Escape")) {
       e.preventDefault();
       if (e.key === "Escape") e.target.textContent = find(e.target).text;
       e.target.blur();
     }
   });
+  el.addEventListener("input", e => {
+    if (e.target.id !== "padInput") return;
+    e.target.style.height = "auto";
+    e.target.style.height = e.target.scrollHeight + "px";
+  });
   el.addEventListener("focusout", e => {
     if (!e.target.classList.contains("pad-text")) return;
-    const x = find(e.target), text = e.target.textContent.replace(/\s+/g, " ").trim();
+    const x = find(e.target), text = e.target.innerText.split("\n").map(l => l.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n");
     if (!x || text === x.text) return;
     if (!text) { e.target.textContent = x.text; return; }
     x.text = text;

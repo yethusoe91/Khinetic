@@ -1262,14 +1262,14 @@ body.focus .pane-chat .sessions { display: none; }
 .pad-box:focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; }
 .pad-box.ghost { opacity: .25; border-style: dashed; cursor: text; }
 .pad-item.done .pad-box::after { content: "✓"; position: absolute; left: -1px; top: -16px; font: 700 28px/1 "Noteworthy", "Bradley Hand", cursive; color: var(--pen); transform: rotate(8deg); }
-.pad-text { flex: 1; min-width: 0; outline: none; overflow-wrap: anywhere; margin-left: 14px; border-radius: 2px; }
+.pad-text { flex: 1; min-width: 0; outline: none; overflow-wrap: anywhere; white-space: pre-wrap; margin-left: 14px; border-radius: 2px; }
 .pad-text:focus { background: rgba(255, 236, 120, .35); }
 .pad-item.done .pad-text { text-decoration: line-through; text-decoration-color: var(--pen); text-decoration-thickness: 2px; opacity: .5; }
 .pad-del { all: unset; position: absolute; right: 0; top: 7px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; color: var(--ink); opacity: 0; cursor: pointer; }
 .pad-item:hover .pad-del, .pad-del:focus-visible { opacity: .45; }
 .pad-del:hover { opacity: .9 !important; background: rgba(0, 0, 0, .06); }
-.pad-new input { all: unset; flex: 1; min-width: 0; margin-left: 14px; font: inherit; color: var(--ink); caret-color: var(--pen); }
-.pad-new input::placeholder { color: var(--ink); opacity: .35; }
+.pad-new textarea { all: unset; box-sizing: border-box; flex: 1; min-width: 0; height: var(--rule); margin-left: 14px; font: inherit; line-height: var(--rule); color: var(--ink); caret-color: var(--pen); white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden; resize: none; }
+.pad-new textarea::placeholder { color: var(--ink); opacity: .35; }
 .pad-clear { all: unset; position: relative; z-index: 1; display: inline-block; margin: 8px 0 0 4px; font-size: 15px; line-height: var(--rule); color: var(--pen); cursor: pointer; text-decoration: underline wavy rgba(29, 78, 216, .4); text-underline-offset: 4px; }
 .pad-clear:focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) { .pad-item.done .pad-box::after { animation: tick .18s ease-out; } }
