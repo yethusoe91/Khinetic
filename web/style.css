@@ -1633,3 +1633,8 @@ body.side-mini .side-scroll { margin: 0 -10px; padding: 0 10px 8px; overflow-x: 
 @media (min-width: 901px) {
   html.native-mac[data-theme="calm"] #side { top: 44px; margin-top: 44px; height: calc(100vh - 56px); padding-top: 18px !important; }
 }
+.side-scroll { scrollbar-width: none; } .side-scroll::-webkit-scrollbar { display: none; }
+html[data-theme="calm"][data-scheme="light"] { --paper-cover: #F4F7F8; }
+html[data-theme="calm"][data-scheme="dark"] { --paper-cover: #1E2428; }
+html[data-theme="calm"] .pad-head { background: linear-gradient(var(--paper-cover) 0 71px, var(--line) 71px 72px); -webkit-backdrop-filter: none; backdrop-filter: none; border-radius: 16px 16px 0 0; }
+html[data-theme="calm"] .paper { background-position: 0 0, 0 72px; }
