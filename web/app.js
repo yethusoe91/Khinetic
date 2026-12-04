@@ -352,10 +352,7 @@ function chatMenu(row, x, y) {
     <button type="button" role="menuitem" data-do="rename">${svg(ICON.edit, 15)}Rename…</button>
     <button type="button" role="menuitem" data-do="pin">${svg(ICON.pin, 15)}${pinned ? "Unpin" : "Pin to top"}</button>
     <button type="button" role="menuitem" class="danger-item" data-do="delete">${svg(ICON.x, 15)}Delete chat</button>`;
-  document.body.append(m);
-  const w = m.offsetWidth, h = m.offsetHeight;
-  m.style.left = Math.max(8, Math.min(x, innerWidth - w - 8)) + "px";
-  m.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + "px";
+  placeMenu(m, x, y);
   const refresh = () => { loadRecent(); route(); };
   const setIcon = async icon => {
     closeCtx();
@@ -388,22 +385,64 @@ function chatMenu(row, x, y) {
   m.querySelector('[aria-checked="true"]')?.focus() || m.querySelector("button").focus();
 }
 
-function nativeMenuOK(target) {
-  if (target.closest("input, textarea, [contenteditable]:not([contenteditable=false])")) return true;
+function placeMenu(m, x, y) {
+  document.body.append(m);
+  m.style.left = Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8)) + "px";
+  m.style.top = Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8)) + "px";
+}
+
+function noteLines(text) {
+  const lines = text.split(/\r?\n/).map(l => l.replace(/^\s*(?:[-*•+]|\d+[.)])?\s*(?:\[[ xX]\])?\s*/, "").replace(/\s+/g, " ").trim()).filter(Boolean);
+  return lines.slice(0, 20).map(l => l.slice(0, 500));
+}
+
+async function addNotes(lines) {
+  let n = 0;
+  for (const text of lines) {
+    try { await api("POST", "/api/sticky", { text }); n++; } catch (err) { toast(err.message || "Couldn't add to notes"); break; }
+  }
+  if (n) toast(n === 1 ? "Added to your notes" : `Added ${n} notes`, "ok", "#/");
+}
+
+function textMenu(text, x, y) {
+  closeCtx();
+  const lines = noteLines(text);
+  const m = document.createElement("div");
+  m.className = "menu ctx-menu";
+  m.setAttribute("role", "menu");
+  m.innerHTML = `<button type="button" role="menuitem" data-do="copy">${svg(ICON.copy, 15)}Copy</button>
+    ${lines.length ? `<button type="button" role="menuitem" data-do="note">${svg(ICON.edit, 15)}${lines.length > 1 ? `Add ${lines.length} items to notes` : "Add to notes"}</button>` : ""}`;
+  placeMenu(m, x, y);
+  m.addEventListener("click", e => {
+    const what = e.target.closest("button")?.dataset.do;
+    if (!what) return;
+    closeCtx();
+    if (what === "copy") navigator.clipboard.writeText(text).then(() => toast("Copied", "ok"), () => toast("Copy failed"));
+    else addNotes(lines);
+  });
+  m.addEventListener("keydown", e => { if (e.key === "Escape") { e.preventDefault(); closeCtx(); } });
+  m.querySelector("button").focus();
+}
+
+const isEditable = t => !!t.closest("input, textarea, [contenteditable]:not([contenteditable=false])");
+
+function readingSelection(target) {
   const sel = getSelection();
-  if (!sel || sel.isCollapsed || !String(sel).trim()) return false;
-  const reading = target.closest(".msgs, .art-body, .md, pre, code");
-  return !!reading && sel.containsNode(target, true);
+  const text = sel && !sel.isCollapsed ? String(sel).trim() : "";
+  if (!text || !target.closest(".msgs, .art-doc") || !sel.containsNode(target, true)) return "";
+  return text;
 }
 
 document.addEventListener("contextmenu", e => {
-  const row = e.target.closest(".sess[data-sid], .rc[data-sid], .chat-head[data-sid]");
-  if (!row && nativeMenuOK(e.target)) return;
+  if (isEditable(e.target)) return;
   e.preventDefault();
+  const row = e.target.closest(".sess[data-sid], .rc[data-sid], .chat-head[data-sid]");
+  const text = row ? "" : readingSelection(e.target);
   if (row) {
     getSelection()?.removeAllRanges();
     chatMenu(row, e.clientX, e.clientY);
-  } else closeCtx();
+  } else if (text) textMenu(text, e.clientX, e.clientY);
+  else closeCtx();
 });
 document.addEventListener("pointerdown", e => { if (!e.target.closest(".ctx-menu")) closeCtx(); }, true);
 addEventListener("hashchange", closeCtx);
@@ -897,8 +936,8 @@ function homeNeedsHTML(items) {
     const bug = c.kind === "bug" && c.column !== "qa";
     return `<div class="home-row need">
       <span class="need-ic ${bug ? "bug" : "review"}" aria-hidden="true">${svg(bug ? ICON.warn : ICON.check, 16)}</span>
-      <span class="home-txt"><b>${esc(c.title)}</b><span>${esc(r.name)} · ${bug ? "open bug" : "ready for review"}</span></span>
-      <button type="button" class="${bug ? "" : "primary"}" data-pid="${r.id}" data-cid="${c.id}">${bug ? "Look" : "Review"}</button>
+      <button type="button" class="home-txt need-open" data-pid="${r.id}" data-cid="${c.id}" title="Open card #${c.id}"><b>${esc(c.title)}</b><span>${esc(r.name)} · ${bug ? "open bug" : "ready for review"}</span></button>
+      <button type="button" class="${bug ? "" : "primary"}" data-pid="${r.id}" data-cid="${c.id}" tabindex="-1">${bug ? "Look" : "Review"}</button>
     </div>`;
   };
   const head = `<h2>Waiting for you <span class="count ${items.length ? "need" : ""}">${items.length}</span></h2>`;
@@ -1246,8 +1285,20 @@ function clock(iso) {
   return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${t}`;
 }
 
+function stamp(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  const today = new Date(), y = new Date(today);
+  y.setDate(today.getDate() - 1);
+  const t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const day = d.toDateString() === today.toDateString() ? "Today"
+    : d.toDateString() === y.toDateString() ? "Yesterday"
+    : d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", ...(d.getFullYear() !== today.getFullYear() && { year: "numeric" }) });
+  return `${day}, ${t}`;
+}
+
 function timeHTML(m) {
-  return m.created_at ? `<time class="msg-time" datetime="${esc(m.created_at)}" title="${esc(new Date(m.created_at).toLocaleString())}">${esc(clock(m.created_at))}</time>` : "";
+  return m.created_at ? `<time class="msg-time" datetime="${esc(m.created_at)}" title="${esc(new Date(m.created_at).toLocaleString())}">${esc(stamp(m.created_at))}</time>` : "";
 }
 
 function startersHTML(per) {
@@ -1696,7 +1747,7 @@ async function renderChat(p, session) {
     input.value = ""; grow();
     tray.clear();
     $(".empty", msgs)?.remove();
-    msgs.insertAdjacentHTML("beforeend", msgHTML({ role: "user", content: text, attachments: files }));
+    msgs.insertAdjacentHTML("beforeend", msgHTML({ role: "user", content: text, attachments: files, created_at: new Date().toISOString() }));
     const newBubble = () => {
       const b = document.createElement("div");
       b.className = "msg assistant typing";
@@ -1735,7 +1786,7 @@ async function renderChat(p, session) {
         }
         else if (ev === "note") { liveSteps(msgs, bubble).insertAdjacentHTML("beforeend", `<div class="note">${md(d.text)}</div>`); acc = ""; body.innerHTML = ""; bubble.classList.add("typing"); bubble.classList.remove("streaming"); }
         else if (ev === "tool") { addTool(liveSteps(msgs, bubble), d.text); const u = pageURL(d.text); if (u) $("#pageSlot", chat).innerHTML = pageLinkHTML(u); }
-        else if (ev === "user") { msgs.insertBefore(htmlEl(msgHTML({ role: "user", content: d.text, attachments: d.attachments })), bubble); refreshPending(); }
+        else if (ev === "user") { msgs.insertBefore(htmlEl(msgHTML({ role: "user", content: d.text, attachments: d.attachments, created_at: new Date().toISOString() })), bubble); refreshPending(); }
         else if (ev === "turn") { bubble.classList.remove("typing", "streaming"); if (!acc) bubble.remove(); acc = ""; bubble = newBubble(); }
         else if (ev === "title") $(".chat-head .title", chat).textContent = d.title;
         else if (ev === "error") msgs.insertAdjacentHTML("beforeend", d.message === "stopped" ? msgHTML({ role: "system", content: "Stopped." }) : msgHTML({ role: "error", content: d.message }));

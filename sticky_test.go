@@ -61,3 +61,27 @@ func TestStickyChecklist(t *testing.T) {
 		t.Fatalf("after clear all %+v", xs)
 	}
 }
+
+func TestAgentAddsNotes(t *testing.T) {
+	a := newTestApp(t)
+	h := a.routes()
+	p := mustProject(t, a.store, "Shop")
+	text, isErr := call(t, h, p.ID, "notes_add", map[string]any{"items": []any{"Call the vendor", "Pack\nlaptop"}})
+	if isErr || !strings.Contains(text, "Added 2") {
+		t.Fatalf("add: %s", text)
+	}
+	xs, _ := a.store.Sticky()
+	if len(xs) != 2 || xs[0].Text != "Call the vendor" || xs[1].Text != "Pack\nlaptop" {
+		t.Fatalf("stored %+v", xs)
+	}
+	a.store.UpdateSticky(xs[0].ID, nil, &[]bool{true}[0])
+	if text, _ := call(t, h, p.ID, "notes_list", nil); !strings.Contains(text, "- [x] Call the vendor") || !strings.Contains(text, "- [ ] Pack") {
+		t.Fatalf("list: %s", text)
+	}
+	if _, isErr := call(t, h, p.ID, "notes_add", map[string]any{"items": []any{"  "}}); !isErr {
+		t.Fatal("blank item accepted")
+	}
+	if xs, _ := a.store.Sticky(); len(xs) != 2 {
+		t.Fatalf("partial add on error: %d", len(xs))
+	}
+}

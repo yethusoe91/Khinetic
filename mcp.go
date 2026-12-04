@@ -87,6 +87,10 @@ var mcpTools = []mcpTool{
 		}, "title")},
 	}, "cards")},
 	{"chat_rename", "Rename this chat to a short topic (under 50 characters). Use it after your first reply when the title is vague or is a pasted link.", obj(map[string]any{"title": str("new title")}, "title")},
+	{"notes_add", "Add items to the user's personal checklist, the paper notepad on Home. Use it when the user asks you to note, jot down or remind them of something. One short to-do per item.", obj(map[string]any{
+		"items": map[string]any{"type": "array", "items": str("one to-do, up to 500 characters"), "description": "the to-dos, in order"},
+	}, "items")},
+	{"notes_list", "Read the user's personal checklist from Home, with which items are done.", obj(map[string]any{})},
 	{"task_status", "Show the agent runs started for board cards: which are working, finished or failed, and each agent's latest summary.", obj(map[string]any{})},
 }
 
@@ -249,6 +253,42 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 			return "", err
 		}
 		return "Showed the suggested instruction to the user with Add and Dismiss buttons. Mention it in one line and carry on; it applies from the next chat once added.", nil
+	case "notes_add":
+		raw, _ := args["items"].([]any)
+		if len(raw) == 0 || len(raw) > 20 {
+			return "", fmt.Errorf("items must hold 1 to 20 to-dos")
+		}
+		var texts []string
+		for _, v := range raw {
+			t, ok := stickyText(fmt.Sprint(v))
+			if !ok {
+				return "", fmt.Errorf("each item must be 1 to %d characters and %d lines", maxStickyText, maxStickyLines)
+			}
+			texts = append(texts, t)
+		}
+		for i, t := range texts {
+			if _, err := a.store.AddSticky(t); err != nil {
+				return "", fmt.Errorf("added %d of %d: %w", i, len(texts), err)
+			}
+		}
+		return fmt.Sprintf("Added %d item(s) to the user's notepad on Home.", len(texts)), nil
+	case "notes_list":
+		xs, err := a.store.Sticky()
+		if err != nil {
+			return "", err
+		}
+		if len(xs) == 0 {
+			return "The notepad is empty.", nil
+		}
+		var b strings.Builder
+		for _, x := range xs {
+			mark := " "
+			if x.Done {
+				mark = "x"
+			}
+			fmt.Fprintf(&b, "- [%s] %s\n", mark, strings.ReplaceAll(x.Text, "\n", "\n      "))
+		}
+		return b.String(), nil
 	case "chat_rename":
 		s, err := a.chatSession(pid, sid)
 		if err != nil {
