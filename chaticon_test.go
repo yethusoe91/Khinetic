@@ -19,7 +19,7 @@ func TestChatIcon(t *testing.T) {
 	if got.Icon != "🌵" {
 		t.Fatalf("icon %q", got.Icon)
 	}
-	for _, bad := range []string{"abc", "<b>", "🌵 🌵", "🌵🌵🌵🌵🌵🌵🌵🌵🌵"} {
+	for _, bad := range []string{"abc", "<b>", "🌵 🌵", "🌵🌵🌵🌵🌵🌵🌵🌵🌵", "🌵\u202e", "\u200b🌵"} {
 		if r := do(t, h, "PATCH", path, map[string]string{"icon": bad}); r.Code != http.StatusBadRequest {
 			t.Fatalf("icon %q accepted: %d", bad, r.Code)
 		}
@@ -30,5 +30,13 @@ func TestChatIcon(t *testing.T) {
 	}
 	if r := do(t, h, "PATCH", "/api/sessions/999", map[string]string{"icon": "🌵"}); r.Code != http.StatusNotFound {
 		t.Fatalf("missing chat: %d", r.Code)
+	}
+}
+
+func TestChatIconKeepsJoinedEmoji(t *testing.T) {
+	for _, ok := range []string{"👩\u200d💻", "🛠️"} {
+		if _, valid := chatIconValue(ok); !valid {
+			t.Errorf("%q rejected", ok)
+		}
 	}
 }

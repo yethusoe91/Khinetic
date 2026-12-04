@@ -224,6 +224,17 @@ func (a *App) chatSession(pid, sid int64) (Session, error) {
 	return s, nil
 }
 
+func (a *App) personalChat(pid, sid int64) error {
+	s, err := a.chatSession(pid, sid)
+	if err != nil {
+		return err
+	}
+	if s.CardID != nil {
+		return fmt.Errorf("the user's notepad is only available in chats with the user, not in card runs")
+	}
+	return nil
+}
+
 func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string, error) {
 	switch name {
 	case "board_propose":
@@ -255,6 +266,9 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 		}
 		return "Showed the suggested instruction to the user with Add and Dismiss buttons. Mention it in one line and carry on; it applies from the next chat once added.", nil
 	case "notes_add":
+		if err := a.personalChat(pid, sid); err != nil {
+			return "", err
+		}
 		raw, _ := args["items"].([]any)
 		if len(raw) == 0 || len(raw) > 20 {
 			return "", fmt.Errorf("items must hold 1 to 20 to-dos")
@@ -269,7 +283,7 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 		}
 		at, ok := remindTime(argStr(args, "remind_at"))
 		if !ok {
-			return "", fmt.Errorf("remind_at must be an RFC 3339 time such as 2026-12-04T15:30:00+07:00")
+			return "", fmt.Errorf("remind_at must be an RFC 3339 time within a year, such as 2026-12-04T15:30:00+07:00")
 		}
 		if at != "" && at <= now() {
 			return "", fmt.Errorf("remind_at is in the past; check the time with date")
@@ -285,6 +299,9 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 		}
 		return fmt.Sprintf("Added %d item(s) to the user's notepad on Home.", len(texts)), nil
 	case "notes_list":
+		if err := a.personalChat(pid, sid); err != nil {
+			return "", err
+		}
 		xs, err := a.store.Sticky()
 		if err != nil {
 			return "", err

@@ -45,7 +45,7 @@ func fail(w http.ResponseWriter, err error) {
 		code = http.StatusNotFound
 	case errors.Is(err, ErrInvalid):
 		code = http.StatusBadRequest
-	case errors.Is(err, ErrBusy), errors.Is(err, ErrTooMany), errors.Is(err, ErrCardBusy):
+	case errors.Is(err, ErrBusy), errors.Is(err, ErrTooMany), errors.Is(err, ErrCardBusy), errors.Is(err, ErrPadFull):
 		code = http.StatusConflict
 	}
 	http.Error(w, err.Error(), code)
@@ -823,7 +823,7 @@ func chatIconValue(raw string) (string, bool) {
 		return "", false
 	}
 	for _, r := range icon {
-		if r < 0x80 || unicode.IsSpace(r) || unicode.IsControl(r) {
+		if r < 0x80 || unicode.IsSpace(r) || unicode.IsControl(r) || (unicode.Is(unicode.Cf, r) && r != 0x200D) {
 			return "", false
 		}
 	}

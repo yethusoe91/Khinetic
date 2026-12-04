@@ -63,11 +63,22 @@ func TestStickyChecklist(t *testing.T) {
 	}
 }
 
+func callIn(t *testing.T, h http.Handler, pid, sid int64, name string, args map[string]any) (string, bool) {
+	t.Helper()
+	var out rpcResp
+	do(t, h, "POST", fmt.Sprintf("/mcp/%d/%d", pid, sid), map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": name, "arguments": args}}).json(t, &out)
+	if len(out.Result.Content) == 0 {
+		t.Fatalf("%s: no content", name)
+	}
+	return out.Result.Content[0].Text, out.Result.IsError
+}
+
 func TestAgentAddsNotes(t *testing.T) {
 	a := newTestApp(t)
 	h := a.routes()
 	p := mustProject(t, a.store, "Shop")
-	text, isErr := call(t, h, p.ID, "notes_add", map[string]any{"items": []any{"Call the vendor", "Pack\nlaptop"}})
+	chat, _ := a.store.CreateSession(p.ID, "plan", "pm", nil)
+	text, isErr := callIn(t, h, p.ID, chat.ID, "notes_add", map[string]any{"items": []any{"Call the vendor", "Pack\nlaptop"}})
 	if isErr || !strings.Contains(text, "Added 2") {
 		t.Fatalf("add: %s", text)
 	}
@@ -76,14 +87,28 @@ func TestAgentAddsNotes(t *testing.T) {
 		t.Fatalf("stored %+v", xs)
 	}
 	a.store.UpdateSticky(xs[0].ID, nil, &[]bool{true}[0], nil)
-	if text, _ := call(t, h, p.ID, "notes_list", nil); !strings.Contains(text, "- [x] Call the vendor") || !strings.Contains(text, "- [ ] Pack") {
+	if text, _ := callIn(t, h, p.ID, chat.ID, "notes_list", nil); !strings.Contains(text, "- [x] Call the vendor") || !strings.Contains(text, "- [ ] Pack") {
 		t.Fatalf("list: %s", text)
 	}
-	if _, isErr := call(t, h, p.ID, "notes_add", map[string]any{"items": []any{"  "}}); !isErr {
+	if _, isErr := callIn(t, h, p.ID, chat.ID, "notes_add", map[string]any{"items": []any{"  "}}); !isErr {
 		t.Fatal("blank item accepted")
 	}
+	far := time.Now().AddDate(2, 0, 0).Format(time.RFC3339)
+	if _, isErr := callIn(t, h, p.ID, chat.ID, "notes_add", map[string]any{"items": []any{"later"}, "remind_at": far}); !isErr {
+		t.Fatal("reminder two years out accepted")
+	}
+	card := mustCard(t, a.store, p.ID, "check the site", "doing")
+	run, _ := a.store.CreateSession(p.ID, "run", "qa", &card.ID)
+	for _, tool := range []string{"notes_add", "notes_list"} {
+		if text, isErr := callIn(t, h, p.ID, run.ID, tool, map[string]any{"items": []any{"x"}}); !isErr {
+			t.Fatalf("%s worked in a card run: %s", tool, text)
+		}
+	}
+	if text, isErr := call(t, h, p.ID, "notes_list", nil); !isErr {
+		t.Fatalf("notes_list worked without a chat: %s", text)
+	}
 	if xs, _ := a.store.Sticky(); len(xs) != 2 {
-		t.Fatalf("partial add on error: %d", len(xs))
+		t.Fatalf("notes changed by rejected calls: %d", len(xs))
 	}
 }
 

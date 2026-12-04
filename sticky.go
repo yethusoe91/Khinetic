@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -15,6 +16,8 @@ const (
 	maxStickyItems = 200
 	remindEvery    = 15 * time.Second
 )
+
+var ErrPadFull = errors.New("the notepad is full; tear off done notes first")
 
 type StickyItem struct {
 	ID        int64  `json:"id"`
@@ -61,7 +64,7 @@ func (s *Store) AddSticky(text, remindAt string) (StickyItem, error) {
 		return x, err
 	}
 	if n >= maxStickyItems {
-		return x, ErrTooMany
+		return x, ErrPadFull
 	}
 	res, err := s.db.Exec(`INSERT INTO sticky(text,remind_at,created_at) VALUES(?,?,?)`, x.Text, x.RemindAt, x.CreatedAt)
 	if err != nil {
@@ -114,7 +117,7 @@ func remindTime(raw string) (string, bool) {
 		return "", true
 	}
 	t, err := time.Parse(time.RFC3339, raw)
-	if err != nil {
+	if err != nil || t.After(time.Now().AddDate(1, 0, 1)) {
 		return "", false
 	}
 	return t.UTC().Format(time.RFC3339), true
@@ -185,7 +188,7 @@ func (a *App) stickyRoutes(mux *http.ServeMux) {
 		}
 		at, ok := remindTime(in.RemindAt)
 		if !ok {
-			bad(w, "remind_at must be an RFC 3339 time")
+			bad(w, "remind_at must be an RFC 3339 time within a year")
 			return
 		}
 		x, err := a.store.AddSticky(text, at)
@@ -218,7 +221,7 @@ func (a *App) stickyRoutes(mux *http.ServeMux) {
 		if in.RemindAt != nil {
 			at, ok := remindTime(*in.RemindAt)
 			if !ok {
-				bad(w, "remind_at must be an RFC 3339 time")
+				bad(w, "remind_at must be an RFC 3339 time within a year")
 				return
 			}
 			in.RemindAt = &at
