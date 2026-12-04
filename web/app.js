@@ -1269,7 +1269,7 @@ async function homeView() {
     </header>
     <div class="home-split"><div class="home-main">
     <div class="home-grid"><section class="home-needs" id="homeNeeds"></section><section class="home-card" id="homeNow" aria-live="polite"></section></div>
-    <section class="home-sec" aria-labelledby="projHead"><h2 id="projHead">Projects <a class="home-sec-link" href="#/floor">Floor</a></h2><div class="proj-grid" id="homeProjects"></div></section>
+    <section class="home-sec" aria-labelledby="projHead"><h2 id="projHead">Projects <a class="home-sec-link" href="#/floor">Garden</a></h2><div class="proj-grid" id="homeProjects"></div></section>
     </div><aside class="pad" id="pad" aria-labelledby="padHead"></aside></div>`;
   stickyPad($("#pad"));
   const target = () => state.projects.find(p => p.id === +(sessionStorage.getItem("lastProject") || 0)) || state.projects[0];
@@ -1355,7 +1355,7 @@ async function floorView(filter = "") {
   const main = $("#main");
   const today = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
   main.innerHTML = `<header class="page-head hero">
-      <div><p class="kicker">${esc(today)}</p><h1>Floor</h1></div>
+      <div><p class="kicker">${esc(today)}</p><h1>Garden</h1></div>
       <div class="acts"><button type="button" id="askLead">Ask the Lead</button><button type="button" class="primary" id="newTask">New task</button></div>
     </header>
     <section class="stats" aria-label="Filter the floor" id="stats"></section>

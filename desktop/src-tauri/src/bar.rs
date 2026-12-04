@@ -287,7 +287,7 @@ pub fn menu(app: &AppHandle, st: &Status) -> tauri::Result<Menu<Wry>> {
     items.push(Box::new(PredefinedMenuItem::separator(app)?));
     items.push(plain(app, "tray-open", "Open Khinetic")?);
     items.push(plain(app, &format!("{GO}#/"), "Home")?);
-    items.push(plain(app, &format!("{GO}#/floor"), "Floor")?);
+    items.push(plain(app, &format!("{GO}#/floor"), "Garden")?);
     items.push(plain(app, &format!("{GO}#/summary"), "Today's Summary")?);
     items.push(Box::new(PredefinedMenuItem::separator(app)?));
     items.push(plain(app, "tray-quit", "Quit Khinetic")?);

@@ -558,6 +558,7 @@ fn boot(app: AppHandle) {
 fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let settings = MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
     let home = MenuItem::with_id(app, "home", "Home", true, Some("CmdOrCtrl+Shift+H"))?;
+    let garden = MenuItem::with_id(app, "garden", "Garden", true, Some("CmdOrCtrl+Shift+G"))?;
     let summary = MenuItem::with_id(app, "summary", "Summary", true, Some("CmdOrCtrl+Shift+S"))?;
     let metrics = MenuItem::with_id(app, "metrics", "Metrics", true, Some("CmdOrCtrl+Shift+M"))?;
     let search = MenuItem::with_id(app, "search", "Search…", true, Some("CmdOrCtrl+K"))?;
@@ -600,6 +601,7 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         true,
         &[
             &home,
+            &garden,
             &summary,
             &metrics,
             &search,
@@ -627,7 +629,8 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 fn on_menu(app: &AppHandle, id: &str) {
     match id {
         "settings" => go(app, "#/settings"),
-        "home" => go(app, "#/floor"),
+        "home" => go(app, "#/"),
+        "garden" => go(app, "#/floor"),
         "summary" => go(app, "#/summary"),
         "metrics" => go(app, "#/metrics"),
         "search" => {
