@@ -1249,7 +1249,7 @@ body.focus .pane-chat .sessions { display: none; }
 .home-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: start; }
 .home-main { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
 .home-split .home-grid { grid-template-columns: minmax(0, 1fr); }
-@media (max-width: 1000px) { .home-split { grid-template-columns: minmax(0, 1fr); } .pad { position: static; } .paper { min-height: 320px; } }
+@media (max-width: 1000px) { .home-split { grid-template-columns: minmax(0, 1fr); } .pad { position: static; } .pad .paper { height: auto; min-height: 320px; max-height: 70vh; } }
 .pad { position: sticky; top: 12px; min-width: 0; padding: 14px 6px 0; }
 .paper {
   --rule: 32px; --ink: #23395d; --pen: #1d4ed8;
@@ -1259,7 +1259,7 @@ body.focus .pane-chat .sessions { display: none; }
     repeating-linear-gradient(180deg, transparent 0 calc(var(--rule) - 1px), rgba(84, 128, 196, .32) calc(var(--rule) - 1px) var(--rule));
   background-position: 0 0, 0 66px; background-repeat: repeat-y, repeat; background-attachment: local;
   border-radius: 2px 2px 4px 3px; padding: 0 22px 28px 66px;
-  min-height: min(560px, calc(100vh - 80px)); max-height: calc(100vh - 56px); overflow-y: auto;
+  height: calc(100vh - 56px); min-height: 420px; overflow-y: auto;
   font: 18px/var(--rule) "Noteworthy", "Bradley Hand", "Marker Felt", cursive;
   box-shadow: 0 1px 1px rgba(0, 0, 0, .12), 0 6px 10px -4px rgba(0, 0, 0, .25), 0 22px 40px -12px rgba(0, 0, 0, .45);
 }
