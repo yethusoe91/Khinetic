@@ -87,6 +87,18 @@ func TestScheduleAPI(t *testing.T) {
 	if x.Paused || x.NextAt == "" {
 		t.Fatalf("resumed %+v", x)
 	}
+	other := mustProject(t, a.store, "Other")
+	theirs, _ := a.store.CreateSession(other.ID, "Theirs", "lead", nil)
+	mine, _ := a.store.CreateSession(p.ID, "Mine", "lead", nil)
+	if r := do(t, h, "POST", base, map[string]any{"agent": "lead", "prompt": "hi", "repeat": "daily", "at": "09:00", "session_id": theirs.ID}); r.Code != http.StatusBadRequest {
+		t.Fatalf("chat from another project: %d", r.Code)
+	}
+	var linked Schedule
+	do(t, h, "POST", base, map[string]any{"agent": "lead", "prompt": "hi", "repeat": "daily", "at": "09:00", "session_id": mine.ID}).json(t, &linked)
+	if linked.SessionID == nil || *linked.SessionID != mine.ID {
+		t.Fatalf("linked %+v", linked)
+	}
+	do(t, h, "DELETE", fmt.Sprintf("/api/schedules/%d", linked.ID), nil)
 	var list []Schedule
 	do(t, h, "GET", base, nil).json(t, &list)
 	if len(list) != 1 || list[0].ID != x.ID {

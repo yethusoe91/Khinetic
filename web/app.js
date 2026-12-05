@@ -29,6 +29,7 @@ const ICON = {
   puzzle: '<path d="M14 3l7 7-7 7"/><path d="M3 10h18"/>',
   floor: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   dots: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
@@ -1577,7 +1578,7 @@ async function projectView(pid, tab, sid) {
     if (location.hash.startsWith(`#/p/${pid}/`)) { toast("That project no longer exists"); location.hash = "#/floor"; }
   }, () => {});
   sessionStorage.setItem("lastProject", pid);
-  const tabs = [["overview", "Overview", ICON.floor], ["chat", "Chat", ICON.chat], ["board", "Board", ICON.board], ["artifacts", "Artifacts", ICON.doc], ["skills", "Skills", ICON.helper], ["memory", "Memory", ICON.brain], ["settings", "Settings", ICON.gear]];
+  const tabs = [["overview", "Overview", ICON.floor], ["chat", "Chat", ICON.chat], ["board", "Board", ICON.board], ["artifacts", "Artifacts", ICON.doc], ["schedules", "Schedules", ICON.clock], ["skills", "Skills", ICON.helper], ["memory", "Memory", ICON.brain], ["settings", "Settings", ICON.gear]];
   const main = $("#main");
   main.innerHTML = `<header class="page-head row">
       <h1>${esc(p.name)}</h1>
@@ -1588,6 +1589,7 @@ async function projectView(pid, tab, sid) {
   if (tab === "chat") return chatView(p, pane, sid);
   if (tab === "board") return boardView(p, pane, sid);
   if (tab === "artifacts") return artifactsView(p, pane, sid);
+  if (tab === "schedules") return schedulesView(p, pane);
   if (tab === "skills") return skillsView(sid, projectScope(p), pane);
   if (tab === "memory") return memoryView(p, pane, sessionStorage.getItem("memQ") || "").finally(() => sessionStorage.removeItem("memQ"));
   if (tab === "settings") return settingsView(p, pane);
@@ -1595,12 +1597,13 @@ async function projectView(pid, tab, sid) {
 
 async function overviewView(p, pane) {
   pane.innerHTML = `<div class="ov" id="ov" aria-busy="true"></div>`;
-  let cards = [], sessions = [], arts = [], sig = "";
+  let cards = [], sessions = [], arts = [], scheds = [], sig = "";
   const load = async () => {
-    [cards, sessions, arts] = await Promise.all([
+    [cards, sessions, arts, scheds] = await Promise.all([
       api("GET", `/api/projects/${p.id}/cards`),
       api("GET", `/api/projects/${p.id}/sessions`),
       api("GET", `/api/projects/${p.id}/artifacts`).catch(() => []),
+      api("GET", `/api/projects/${p.id}/schedules`).catch(() => []),
     ]);
   };
   const draw = () => {
@@ -1618,6 +1621,7 @@ async function overviewView(p, pane) {
       .sort((x, y) => (x.column === "qa" ? 0 : 1) - (y.column === "qa" ? 0 : 1) || y.id - x.id).map(x => ({ r: p, c: x }));
     const chats = [...sessions].sort((a, b) => (live.has(b.id) - live.has(a.id)) || b.updated_at.localeCompare(a.updated_at)).slice(0, 6);
     const def = p.default_agent && state.meta.personas.some(x => x.key === p.default_agent) ? p.default_agent : "";
+    const nextUp = scheds.filter(x => !x.paused && x.next_at).sort((a, b) => a.next_at.localeCompare(b.next_at))[0];
     el.innerHTML = `<section class="ov-head">
         <span class="ov-emoji" aria-hidden="true">${esc(noFlower(p.emoji || "🌱"))}</span>
         <div class="ov-info">
@@ -1626,6 +1630,7 @@ async function overviewView(p, pane) {
             <div><dt>Folder</dt><dd title="${esc(p.dir || "")}">${p.dir ? esc(p.dir) : "Private workspace"}</dd></div>
             <div><dt>Model</dt><dd>${esc(p.model || "Claude Code default")}</dd></div>
             <div><dt>New chats</dt><dd>${def ? esc(persona(def).name) : "Pick an agent"}</dd></div>
+            <div><dt>Next scheduled</dt><dd>${nextUp ? `<a href="#/p/${p.id}/schedules">${esc(nextUp.title)}</a> · ${esc(whenText(nextUp.next_at))}` : `<a href="#/p/${p.id}/schedules">None yet</a>`}</dd></div>
           </dl>
         </div>
         <div class="ov-acts">
@@ -1671,6 +1676,180 @@ async function overviewView(p, pane) {
     draw();
   }, () => $("#ov"));
   state.floorDraw?.();
+}
+
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const REPEATS = [["once", "Once"], ["daily", "Every day"], ["weekdays", "Weekdays"], ["weekly", "Weekly"], ["hourly", "Every few hours"]];
+const SCHED_STATUS = { running: ["Running now", "live"], ran: ["Ran", "ok"], failed: ["Failed", "bad"], skipped: ["Skipped", "warn"], missed: ["Missed", "warn"] };
+const SCHED_EXAMPLES = [
+  { title: "Morning board summary", agent: "lead", prompt: "Summarize what changed on the board since yesterday and list open bugs, newest first.", repeat: "weekdays", at: "09:00" },
+  { title: "Weekly release notes", agent: "pm", prompt: "Draft release notes from the cards moved to Done in the last 7 days.", repeat: "weekly", days: [1], at: "10:00" },
+  { title: "Nightly regression check", agent: "qa", prompt: "Run the regression checklist for the main flows and report any failure as a bug card.", repeat: "daily", at: "22:00" },
+];
+
+function clockLabel(hm) {
+  const [h, m] = (hm || "0:0").split(":").map(Number);
+  return new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function whenText(iso) {
+  const d = new Date(iso), today = new Date();
+  const days = Math.round((new Date(d.toDateString()) - new Date(today.toDateString())) / 864e5);
+  const day = days === 0 ? "Today" : days === 1 ? "Tomorrow" : days === -1 ? "Yesterday" : d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  return `${day}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+}
+
+function untilText(iso) {
+  const s = (new Date(iso) - Date.now()) / 1000;
+  if (s < 60) return "in under a minute";
+  if (s < 3600) return `in ${Math.round(s / 60)} min`;
+  if (s < 86400) return `in ${Math.round(s / 3600)} h`;
+  return `in ${Math.round(s / 86400)} days`;
+}
+
+function schedRule(x) {
+  const at = clockLabel(x.at);
+  if (x.repeat === "once") return x.start ? `Once, ${whenText(x.start)}` : "Once";
+  if (x.repeat === "daily") return `Every day at ${at}`;
+  if (x.repeat === "weekdays") return `Weekdays at ${at}`;
+  if (x.repeat === "weekly") return `${(x.days || []).map(d => DAY_NAMES[d]).join(", ")} at ${at}`;
+  return x.every === 1 ? `Every hour from ${at}` : `Every ${x.every} hours from ${at}`;
+}
+
+function nextLocal(f, from = new Date()) {
+  if (f.repeat === "once") { const t = new Date(f.start); return isNaN(t) || t <= from ? null : t; }
+  const [h, m] = (f.at || "").split(":").map(Number);
+  if (isNaN(h) || isNaN(m)) return null;
+  if (f.repeat === "hourly") {
+    const step = (+f.every || 0) * 3600e3;
+    if (!step) return null;
+    let t = new Date(from.getFullYear(), from.getMonth(), from.getDate(), h, m);
+    while (t > from) t = new Date(+t - step);
+    while (t <= from) t = new Date(+t + step);
+    return t;
+  }
+  for (let d = 0; d <= 8; d++) {
+    const t = new Date(from.getFullYear(), from.getMonth(), from.getDate() + d, h, m);
+    const wd = t.getDay();
+    const ok = f.repeat === "daily" || (f.repeat === "weekdays" && wd > 0 && wd < 6) || (f.repeat === "weekly" && (f.days || []).includes(wd));
+    if (t > from && ok) return t;
+  }
+  return null;
+}
+
+function schedBody(x) {
+  return { title: x.title, agent: x.agent, prompt: x.prompt, repeat: x.repeat, at: x.at, days: x.days || [], every: x.every || 0, start: x.start || "", fresh: !!x.fresh, paused: !!x.paused };
+}
+
+async function scheduleForm(p, x = {}, opts = {}) {
+  const isNew = !x.id;
+  const tpls = ((await api("GET", `/api/templates?project=${p.id}`).catch(() => [])) || []).filter(t => t.kind === "prompt");
+  const f = { repeat: "weekdays", at: "09:00", days: [new Date().getDay()], every: 3, fresh: false, agent: p.default_agent || "lead", ...x };
+  const startVal = f.start ? localInput(new Date(f.start)) : localInput(new Date(Date.now() + 3600e3));
+  modal(`<form class="form sched-form" id="schedForm"><h3>${isNew ? "New schedule" : "Edit schedule"}</h3>
+    ${opts.session ? `<p class="muted">Runs in the chat “${esc(opts.chatTitle || "this chat")}”.</p>` : ""}
+    <div class="row-name"><label class="grow">Name<input name="title" maxlength="80" placeholder="Morning board summary" value="${esc(f.title || "")}"></label>
+      <label>Agent<select name="agent">${state.meta.personas.map(a => `<option value="${esc(a.key)}" ${a.key === f.agent ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label></div>
+    <label>Prompt ${tpls.length ? `<select class="sched-tpl" aria-label="Start from a template"><option value="">Start from a template…</option>${tpls.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join("")}</select>` : ""}
+      <textarea name="prompt" rows="4" maxlength="4000" required placeholder="What should the agent do each time?">${esc(f.prompt || "")}</textarea></label>
+    <fieldset class="sched-when"><legend>When</legend>
+      <div class="seg-pick" role="radiogroup" aria-label="Repeat">${REPEATS.map(([k, l]) => `<label><input type="radio" name="repeat" value="${k}" ${f.repeat === k ? "checked" : ""}><span>${l}</span></label>`).join("")}</div>
+      <div class="sched-row">
+        <label data-show="once">Date and time<input type="datetime-local" name="start" value="${startVal}"></label>
+        <label data-show="daily weekdays weekly hourly">${f.repeat === "hourly" ? "Starting at" : "Time"}<input type="time" name="at" value="${esc(f.at || "09:00")}"></label>
+        <label data-show="hourly">Every<select name="every">${[1, 2, 3, 4, 6, 8, 12, 24].map(n => `<option value="${n}" ${+f.every === n ? "selected" : ""}>${n} hour${n > 1 ? "s" : ""}</option>`).join("")}</select></label>
+      </div>
+      <div class="day-pick" data-show="weekly" role="group" aria-label="Days">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label><input type="checkbox" name="day" value="${d}" ${(f.days || []).includes(d) ? "checked" : ""}><span>${DAY_NAMES[d]}</span></label>`).join("")}</div>
+      <p class="sched-next" id="schedNext" aria-live="polite"></p>
+    </fieldset>
+    ${opts.session ? "" : `<div class="sched-chat" role="radiogroup" aria-label="Each run">
+      <label class="pick"><input type="radio" name="fresh" value="0" ${f.fresh ? "" : "checked"}><span><b>Same chat</b><small>Every run continues one chat, so the agent remembers earlier runs.</small></span></label>
+      <label class="pick"><input type="radio" name="fresh" value="1" ${f.fresh ? "checked" : ""}><span><b>New chat each time</b><small>A fresh chat per run, dated in its title.</small></span></label></div>`}
+    <p class="muted small">Runs use this project's permissions and Claude tokens. You can pause a schedule any time.</p>
+    <div class="actions"><span class="grow"></span><button type="button" data-close>Cancel</button><button type="submit" class="primary">${isNew ? "Create schedule" : "Save changes"}</button></div>
+  </form>`, el => {
+    const form = $("#schedForm", el);
+    const read = () => {
+      const d = Object.fromEntries(new FormData(form));
+      return { ...d, days: [...form.querySelectorAll("[name=day]:checked")].map(b => +b.value), every: +d.every || 0, fresh: d.fresh === "1", start: d.start ? new Date(d.start).toISOString() : "" };
+    };
+    const sync = () => {
+      const v = read();
+      form.querySelectorAll("[data-show]").forEach(n => { n.hidden = !n.dataset.show.split(" ").includes(v.repeat); });
+      const atLabel = form.querySelector("[name=at]").parentElement.firstChild;
+      atLabel.textContent = v.repeat === "hourly" ? "Starting at" : "Time";
+      const t = nextLocal(v);
+      $("#schedNext", el).textContent = t ? `Next run: ${whenText(t.toISOString())} (${untilText(t.toISOString())})` : v.repeat === "weekly" ? "Pick at least one day." : "Pick a time in the future.";
+    };
+    form.addEventListener("input", sync);
+    form.addEventListener("change", sync);
+    sync();
+    const tplSel = $(".sched-tpl", form);
+    if (tplSel) tplSel.onchange = () => {
+      const t = tpls.find(y => y.id === +tplSel.value);
+      if (!t) return;
+      form.prompt.value = t.body;
+      if (!form.title.value) form.title.value = t.name;
+      if (t.agent) form.agent.value = t.agent;
+      tplSel.value = "";
+    };
+    (isNew && !f.prompt ? form.prompt : form.title).focus();
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const v = read();
+      const body = { ...schedBody({ ...f, ...v }), ...(isNew && opts.session ? { session_id: opts.session, fresh: false } : {}) };
+      const saved = await attempt(() => api(isNew ? "POST" : "PUT", isNew ? `/api/projects/${p.id}/schedules` : `/api/schedules/${x.id}`, body));
+      if (!saved) return;
+      closeModal();
+      toast(saved.next_at ? `Scheduled: ${saved.title} · ${whenText(saved.next_at)}` : `Saved ${saved.title}`, "ok", `#/p/${p.id}/schedules`);
+      if (location.hash.startsWith(`#/p/${p.id}/schedules`)) route();
+    };
+  }, { cls: "wide" });
+}
+
+function schedCardHTML(p, x) {
+  const st = x.last && SCHED_STATUS[x.last.status];
+  const next = x.paused ? "Paused" : x.next_at ? `Next: ${whenText(x.next_at)} <span class="muted">· ${untilText(x.next_at)}</span>` : "Finished";
+  const last = x.last ? `<span class="sched-last ${st ? st[1] : ""}" ${x.last.error ? `title="${esc(x.last.error)}"` : ""}><i aria-hidden="true"></i>${st ? st[0] : esc(x.last.status)} ${ago(x.last.fired_at)}${x.last.session_id ? ` · <a href="#/p/${p.id}/chat/${x.last.session_id}">Open chat</a>` : ""}</span>` : `<span class="sched-last">No runs yet</span>`;
+  return `<article class="sched-card ${x.paused ? "paused" : ""} ${pc(x.agent)}" data-id="${x.id}">
+    <div class="sched-top">${initials(x.agent, "sm")}
+      <div class="sched-txt"><b>${esc(x.title)}</b><span>${esc(persona(x.agent).name)} · ${esc(schedRule(x))} · ${x.fresh ? "new chat each run" : "same chat"}</span></div>
+      <span class="switch" title="${x.paused ? "Resume" : "Pause"}"><input type="checkbox" role="switch" data-pause aria-label="${x.paused ? "Resume" : "Pause"} ${esc(x.title)}" ${x.paused ? "" : "checked"}><span class="slider"></span></span>
+    </div>
+    <p class="sched-prompt">${esc(x.prompt)}</p>
+    <div class="sched-meta"><span class="sched-nextline">${next}</span>${last}<span class="sched-cost">${x.week_runs} run${x.week_runs === 1 ? "" : "s"} this week · $${(x.week_cost || 0).toFixed(2)}</span></div>
+    <div class="sched-acts"><button type="button" data-run ${x.last && x.last.status === "running" ? "disabled" : ""}>${svg(ICON.play, 14)}Run now</button><button type="button" data-edit>${svg(ICON.edit, 14)}Edit</button><button type="button" class="icon danger" data-del title="Delete schedule" aria-label="Delete ${esc(x.title)}">${svg(ICON.trash, 15)}</button></div>
+  </article>`;
+}
+
+async function schedulesView(p, pane) {
+  const list = await api("GET", `/api/projects/${p.id}/schedules`);
+  pane.innerHTML = `<div class="sched">
+    <header class="sched-head"><div><h2>Schedules</h2><p class="muted">Agents run these prompts on their own, in your Mac's time. Each run uses Claude tokens.</p></div>
+      <button type="button" class="primary" id="schedNew">${svg(ICON.plus, 15)}New schedule</button></header>
+    ${list.length ? `<div class="sched-list">${list.map(x => schedCardHTML(p, x)).join("")}</div>` : `<div class="sched-empty"><div class="empty-icon">${svg(ICON.clock, 26)}</div><h3>Nothing scheduled</h3><p>Pick an idea to start from, or make your own.</p>
+      <div class="sched-ideas">${SCHED_EXAMPLES.map((e, i) => `<button type="button" data-idea="${i}" class="${pc(e.agent)}">${initials(e.agent, "sm")}<span><b>${esc(e.title)}</b><small>${esc(persona(e.agent).name)} · ${esc(schedRule(e))}</small></span></button>`).join("")}</div></div>`}
+  </div>`;
+  $("#schedNew").onclick = () => scheduleForm(p);
+  $$("[data-idea]", pane).forEach(b => b.onclick = () => scheduleForm(p, { ...SCHED_EXAMPLES[+b.dataset.idea] }));
+  $$(".sched-card", pane).forEach(card => {
+    const x = list.find(y => y.id === +card.dataset.id);
+    $("[data-edit]", card).onclick = () => scheduleForm(p, x);
+    $("[data-run]", card).onclick = async e => {
+      e.currentTarget.disabled = true;
+      if (await attempt(() => api("POST", `/api/schedules/${x.id}/run`))) toast(`${persona(x.agent).name} started “${x.title}”`, "ok");
+      setTimeout(() => location.hash.startsWith(`#/p/${p.id}/schedules`) && route(), 700);
+    };
+    $("[data-pause]", card).onchange = async e => {
+      const paused = !e.target.checked;
+      if (await attempt(() => api("PUT", `/api/schedules/${x.id}`, schedBody({ ...x, paused })))) route();
+      else e.target.checked = !paused;
+    };
+    $("[data-del]", card).onclick = async () => {
+      if (!(await askConfirm({ title: `Delete “${x.title}”?`, body: "Past runs stay in their chats.", ok: "Delete", danger: true }))) return;
+      if (await attempt(() => api("DELETE", `/api/schedules/${x.id}`))) { toast("Schedule deleted", "ok"); route(); }
+    };
+  });
 }
 
 let hideTip = null;
@@ -1991,6 +2170,7 @@ async function renderChat(p, session) {
       <input type="file" id="fileInput" multiple hidden>
       <button type="button" class="attach" id="attachBtn" title="Attach files (or paste a screenshot)" aria-label="Attach files">${svg(ICON.clip, 18)}</button>
       <button type="button" class="attach" id="tplBtn" title="Use a chat prompt template" aria-label="Use a chat prompt template" aria-haspopup="menu">${svg(ICON.doc, 18)}</button>
+      <button type="button" class="attach" id="schedBtn" title="Schedule this message" aria-label="Schedule this message" aria-haspopup="dialog">${svg(ICON.clock, 18)}</button>
       <label class="sr-only" for="input">Message ${esc(per.name)}</label>
       <textarea id="input" rows="1" data-sid="${session.id}" placeholder="Message ${esc(per.name)}…"></textarea>
       <button type="button" id="stopBtn" class="stop" hidden aria-label="Stop ${esc(per.name)}">Stop</button>
@@ -2501,6 +2681,7 @@ function attachTray(chat, session) {
   draw();
   $("#attachBtn", chat).onclick = () => fileInput.click();
   $("#tplBtn", chat).onclick = e => promptTemplateMenu(session.project_id, $("#input", chat), e.currentTarget);
+  $("#schedBtn", chat).onclick = () => scheduleForm(state.projects.find(x => x.id === session.project_id) || { id: session.project_id }, { agent: session.agent, prompt: $("#input", chat).value.trim() }, { session: session.id, chatTitle: session.title });
   fileInput.onchange = () => { add([...fileInput.files]); fileInput.value = ""; };
   $("#input", chat).addEventListener("paste", e => {
     const files = [...(e.clipboardData?.files || [])];
@@ -3780,7 +3961,7 @@ function listen() {
     const { project } = JSON.parse(e.data);
     const drawer = $(".art-drawer");
     if (drawer && +drawer.dataset.pid === project) drawer._refresh();
-    const m = location.hash.match(/^#\/p\/(\d+)\/(board|memory|artifacts)/);
+    const m = location.hash.match(/^#\/p\/(\d+)\/(board|memory|artifacts|schedules)/);
     if (!m || +m[1] !== project || !$("#modal").hidden || $(".split details[open]")) return;
     if (m[2] !== "artifacts") return route();
     api("GET", `/api/projects/${project}/artifacts`).then(list => {

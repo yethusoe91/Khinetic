@@ -301,8 +301,8 @@ func (s *Store) CreateSchedule(x Schedule) (Schedule, error) {
 	if n >= maxSchedules {
 		return x, invalid("a project can have at most %d schedules", maxSchedules)
 	}
-	res, err := s.db.Exec(`INSERT INTO schedules(project_id,title,agent,prompt,repeat,days,every,at_time,start_at,next_at,fresh,paused,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		x.ProjectID, x.Title, x.Agent, x.Prompt, x.Repeat, daysMask(x.Days), x.Every, x.At, x.Start, x.NextAt, x.Fresh, x.Paused, now())
+	res, err := s.db.Exec(`INSERT INTO schedules(project_id,title,agent,prompt,repeat,days,every,at_time,start_at,next_at,fresh,paused,session_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		x.ProjectID, x.Title, x.Agent, x.Prompt, x.Repeat, daysMask(x.Days), x.Every, x.At, x.Start, x.NextAt, x.Fresh, x.Paused, x.SessionID, now())
 	if err != nil {
 		return x, err
 	}
@@ -499,6 +499,7 @@ func (a *App) scheduleRoutes(mux *http.ServeMux) {
 		Start  string `json:"start"`
 		Fresh  bool   `json:"fresh"`
 		Paused bool   `json:"paused"`
+		Chat   *int64 `json:"session_id"`
 	}
 	fromInput := func(in input) Schedule {
 		return Schedule{Title: in.Title, Agent: in.Agent, Prompt: in.Prompt, Repeat: in.Repeat, Days: in.Days, Every: in.Every, At: in.At, Start: in.Start, Fresh: in.Fresh, Paused: in.Paused}
@@ -533,6 +534,14 @@ func (a *App) scheduleRoutes(mux *http.ServeMux) {
 			return
 		}
 		x.ProjectID = pid
+		if in.Chat != nil && !x.Fresh {
+			s, err := a.store.Session(*in.Chat)
+			if err != nil || s.ProjectID != pid {
+				bad(w, "that chat is not in this project")
+				return
+			}
+			x.SessionID = &s.ID
+		}
 		x, err = a.store.CreateSchedule(x)
 		if err != nil {
 			fail(w, err)
