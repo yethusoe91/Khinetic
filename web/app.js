@@ -1610,8 +1610,8 @@ async function overviewView(p, pane) {
     ]);
   };
   const draw = () => {
-    const el = $("#ov");
-    if (!el) return;
+    const el = $("#ov", pane);
+    if (!el || !pane.isConnected) return;
     el.removeAttribute("aria-busy");
     const room = (state.floor || []).find(r => r.id === p.id) || { agents: [] };
     const working = room.agents.filter(a => a.state === "working");
@@ -1659,8 +1659,8 @@ async function overviewView(p, pane) {
           <div class="ov-list">${arts.slice(0, 6).map(x => `<a class="rc ov-art" href="#/p/${p.id}/artifacts/${x.id}"><span class="ov-art-ic" aria-hidden="true">${svg(ICON.doc, 16)}</span><span class="rc-txt"><span class="rc-t">${esc(x.title)}</span><span class="rc-p">${esc(x.kind)} · ${kb(x.size)}</span></span><time class="rc-when" datetime="${esc(x.updated_at)}" title="${esc(new Date(x.updated_at).toLocaleString())}">${ago(x.updated_at)}</time></a>`).join("") || `<p class="home-quiet">Nothing saved yet.</p>`}</div>
         </section>
       </div>`;
-    $("#ovChat").onclick = e => def ? newChat(p.id, def) : newChatMenu(e.currentTarget, p.id);
-    $("#ovCard").onclick = () => cardModal(p, { column: "todo", kind: "task", priority: "normal" });
+    $("#ovChat", el).onclick = e => def ? newChat(p.id, def) : newChatMenu(e.currentTarget, p.id);
+    $("#ovCard", el).onclick = () => cardModal(p, { column: "todo", kind: "task", priority: "normal" });
     $$(".ov-needs [data-cid]", el).forEach(b => b.onclick = () => { const x = cards.find(y => y.id === +b.dataset.cid); if (x) cardModal(p, x); });
   };
   await load();

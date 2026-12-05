@@ -187,3 +187,50 @@ echo '{"type":"result","session_id":"fake-s","result":"All quiet.","total_cost_u
 		t.Fatalf("fresh run reused the chat %+v", r2)
 	}
 }
+
+func TestScheduleSafety(t *testing.T) {
+	fakeClaude(t, `head -n 1 >/dev/null
+echo '{"type":"result","session_id":"fake-t","result":"ok","total_cost_usd":0.01}'
+`)
+	a := newTestApp(t)
+	h := a.routes()
+	p := mustProject(t, a.store, "P")
+	x, _ := cleanSchedule(Schedule{Agent: "lead", Prompt: "Check", Repeat: RepeatDaily, At: "09:00"}, time.Now())
+	x.ProjectID = p.ID
+	x, _ = a.store.CreateSchedule(x)
+	a.runSchedule(x, now())
+	r := waitScheduleRun(t, a.store, x.ID)
+	if r.Status != SchedRan {
+		t.Fatalf("first run %+v", r)
+	}
+	if err := a.store.DeleteSession(*r.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	x, _ = a.store.Schedule(x.ID)
+	a.runSchedule(x, now())
+	r = waitScheduleRun(t, a.store, x.ID)
+	got, _ := a.store.Schedule(x.ID)
+	if r.Status != SchedFailed || !got.Paused || got.NextAt != "" {
+		t.Fatalf("deleted chat should pause: run %+v schedule %+v", r, got)
+	}
+
+	y, _ := cleanSchedule(Schedule{Agent: "lead", Prompt: "Due", Repeat: RepeatDaily, At: "09:00"}, time.Now())
+	y.ProjectID = p.ID
+	y, _ = a.store.CreateSchedule(y)
+	due := time.Now().Add(-5 * time.Second).UTC().Format(time.RFC3339)
+	_, _ = a.store.db.Exec(`UPDATE schedules SET next_at=? WHERE id=?`, due, y.ID)
+	var saved Schedule
+	do(t, h, "PUT", fmt.Sprintf("/api/schedules/%d", y.ID), map[string]any{"title": "Renamed", "agent": "lead", "prompt": "Due", "repeat": "daily", "at": "09:00"}).json(t, &saved)
+	if saved.NextAt != due || saved.Title != "Renamed" {
+		t.Fatalf("edit dropped the due run: %+v", saved)
+	}
+
+	for i := 0; i < scheduleRunsKept+5; i++ {
+		_, _ = a.store.addScheduleRun(ScheduleRun{ScheduleID: y.ID, FiredAt: now(), Status: SchedMissed})
+	}
+	var n int
+	_ = a.store.db.QueryRow(`SELECT COUNT(*) FROM schedule_runs WHERE schedule_id=?`, y.ID).Scan(&n)
+	if n != scheduleRunsKept {
+		t.Fatalf("kept %d runs", n)
+	}
+}

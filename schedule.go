@@ -20,6 +20,7 @@ const (
 	maxSchedulePrompt  = 4000
 	maxScheduleTitle   = 80
 	scheduleRunsListed = 20
+	scheduleRunsKept   = 200
 )
 
 const scheduleSchema = `
@@ -355,7 +356,18 @@ func (s *Store) addScheduleRun(r ScheduleRun) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	_, _ = s.db.Exec(`DELETE FROM schedule_runs WHERE schedule_id=? AND id NOT IN (SELECT id FROM schedule_runs WHERE schedule_id=? ORDER BY id DESC LIMIT ?)`, r.ScheduleID, r.ScheduleID, scheduleRunsKept)
 	return res.LastInsertId()
+}
+
+func (s *Store) scheduleHasRuns(id int64) bool {
+	var n int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM schedule_runs WHERE schedule_id=? AND status='ran'`, id).Scan(&n)
+	return n > 0
+}
+
+func (s *Store) pauseSchedule(id int64) {
+	_, _ = s.db.Exec(`UPDATE schedules SET paused=1, next_at='' WHERE id=?`, id)
 }
 
 func (s *Store) finishScheduleRun(id int64, status, msg string, cost float64) {
@@ -391,6 +403,12 @@ func (s *Store) clearStaleScheduleRuns() {
 
 var schedBusy sync.Map
 
+func schedInFlight() int {
+	n := 0
+	schedBusy.Range(func(any, any) bool { n++; return true })
+	return n
+}
+
 func (a *App) scheduleLoop(ctx context.Context) {
 	a.store.clearStaleScheduleRuns()
 	t := time.NewTicker(scheduleEvery)
@@ -410,7 +428,13 @@ func (a *App) fireSchedules(at time.Time) {
 	if err != nil {
 		return
 	}
+	room := maxRuns - len(a.runner.Active()) - schedInFlight()
 	for _, x := range due {
+		fired, _ := time.Parse(time.RFC3339, x.NextAt)
+		late := at.Sub(fired) > scheduleCatchUp
+		if !late && room <= 0 {
+			continue
+		}
 		next := ""
 		if t, ok := nextRun(x, at, time.Local); ok {
 			next = t.UTC().Format(time.RFC3339)
@@ -418,21 +442,28 @@ func (a *App) fireSchedules(at time.Time) {
 		if !a.store.claimSchedule(x.ID, x.NextAt, next) {
 			continue
 		}
-		fired, _ := time.Parse(time.RFC3339, x.NextAt)
-		if at.Sub(fired) > scheduleCatchUp {
+		if late {
 			_, _ = a.store.addScheduleRun(ScheduleRun{ScheduleID: x.ID, FiredAt: x.NextAt, Status: SchedMissed, Error: "Khinetic was closed or the Mac was asleep"})
 			a.events.Publish(x.ProjectID)
 			continue
 		}
-		go a.runSchedule(x, x.NextAt)
+		room--
+		schedBusy.Store(x.ID, true)
+		go a.runClaimed(x, x.NextAt)
 	}
 }
+
+var errChatGone = errors.New("the chat this schedule posts to was deleted, so it is paused; edit it to pick a new chat or turn on new chat each time")
 
 func (a *App) scheduleSession(x Schedule, firedAt string) (Session, error) {
 	if !x.Fresh && x.SessionID != nil {
 		if s, err := a.store.Session(*x.SessionID); err == nil && s.ProjectID == x.ProjectID {
 			return s, nil
 		}
+	}
+	if !x.Fresh && a.store.scheduleHasRuns(x.ID) {
+		a.store.pauseSchedule(x.ID)
+		return Session{}, errChatGone
 	}
 	title := x.Title
 	if x.Fresh {
@@ -456,6 +487,10 @@ func (a *App) runSchedule(x Schedule, firedAt string) {
 		a.events.Publish(x.ProjectID)
 		return
 	}
+	a.runClaimed(x, firedAt)
+}
+
+func (a *App) runClaimed(x Schedule, firedAt string) {
 	defer schedBusy.Delete(x.ID)
 	defer a.events.Publish(x.ProjectID)
 	s, err := a.scheduleSession(x, firedAt)
@@ -568,6 +603,9 @@ func (a *App) scheduleRoutes(mux *http.ServeMux) {
 			return
 		}
 		x.ID, x.ProjectID = old.ID, old.ProjectID
+		if !x.Paused && !old.Paused && old.NextAt != "" && old.NextAt <= time.Now().UTC().Format(time.RFC3339) {
+			x.NextAt = old.NextAt
+		}
 		x, err = a.store.UpdateSchedule(x)
 		if err != nil {
 			fail(w, err)
@@ -598,6 +636,10 @@ func (a *App) scheduleRoutes(mux *http.ServeMux) {
 		}
 		if _, busy := schedBusy.Load(x.ID); busy {
 			fail(w, fmt.Errorf("%w: this schedule is already running", ErrBusy))
+			return
+		}
+		if len(a.runner.Active()) >= maxRuns {
+			fail(w, fmt.Errorf("%w: %d agents are already working; try again when one finishes", ErrTooMany, maxRuns))
 			return
 		}
 		go a.runSchedule(x, now())
