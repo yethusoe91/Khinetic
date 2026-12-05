@@ -429,6 +429,7 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 	a.runRoutes(mux)
 	a.notifyRoutes(mux)
 	a.stickyRoutes(mux)
+	a.scheduleRoutes(mux)
 	a.statusRoutes(mux)
 	mux.HandleFunc("GET /api/search", a.search)
 	mux.HandleFunc("POST /api/sessions/{id}/attachments", a.uploadAttachment)

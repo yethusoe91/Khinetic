@@ -184,7 +184,7 @@ func OpenStore(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema + runsSchema + attachSchema + depsSchema + templatesSchema + cardEventsSchema + agentNotesSchema); err != nil {
+	if _, err := db.Exec(schema + runsSchema + attachSchema + depsSchema + templatesSchema + cardEventsSchema + agentNotesSchema + scheduleSchema); err != nil {
 		return nil, err
 	}
 	for _, m := range []string{

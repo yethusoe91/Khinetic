@@ -1,0 +1,177 @@
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"testing"
+	"time"
+)
+
+func TestNextRun(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Skip("no tz data")
+	}
+	at := func(s string) time.Time {
+		v, err := time.ParseInLocation("2006-01-02 15:04", s, ny)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	cases := []struct {
+		name  string
+		x     Schedule
+		after string
+		want  string
+	}{
+		{"daily later today", Schedule{Repeat: RepeatDaily, At: "09:00"}, "2026-12-07 08:00", "2026-12-07 09:00"},
+		{"daily at the minute moves on", Schedule{Repeat: RepeatDaily, At: "09:00"}, "2026-12-07 09:00", "2026-12-08 09:00"},
+		{"weekdays skip the weekend", Schedule{Repeat: RepeatWeekdays, At: "09:00"}, "2026-12-04 10:00", "2026-12-07 09:00"},
+		{"weekly picks the next chosen day", Schedule{Repeat: RepeatWeekly, At: "18:30", Days: []int{2, 4}}, "2026-12-08 19:00", "2026-12-10 18:30"},
+		{"hourly from the anchor", Schedule{Repeat: RepeatHourly, At: "09:00", Every: 3}, "2026-12-07 10:30", "2026-12-07 12:00"},
+		{"hourly before the anchor", Schedule{Repeat: RepeatHourly, At: "09:00", Every: 3}, "2026-12-07 08:00", "2026-12-07 09:00"},
+		{"hourly past midnight", Schedule{Repeat: RepeatHourly, At: "09:00", Every: 3}, "2026-12-07 23:30", "2026-12-08 00:00"},
+		{"daily across spring forward", Schedule{Repeat: RepeatDaily, At: "09:00"}, "2026-03-07 10:00", "2026-03-08 09:00"},
+	}
+	for _, c := range cases {
+		got, ok := nextRun(c.x, at(c.after), ny)
+		if !ok || !got.Equal(at(c.want)) {
+			t.Errorf("%s: got %v %v, want %s", c.name, got.In(ny), ok, c.want)
+		}
+	}
+	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	if _, ok := nextRun(Schedule{Repeat: RepeatOnce, Start: future}, time.Now(), ny); !ok {
+		t.Error("once in the future should run")
+	}
+	if _, ok := nextRun(Schedule{Repeat: RepeatOnce, Start: future}, time.Now().Add(2*time.Hour), ny); ok {
+		t.Error("once in the past should not run again")
+	}
+}
+
+func TestScheduleAPI(t *testing.T) {
+	a := newTestApp(t)
+	h := a.routes()
+	p := mustProject(t, a.store, "P")
+	base := fmt.Sprintf("/api/projects/%d/schedules", p.ID)
+	for name, body := range map[string]map[string]any{
+		"no prompt":   {"agent": "lead", "repeat": "daily", "at": "09:00"},
+		"bad agent":   {"agent": "ghost", "prompt": "hi", "repeat": "daily", "at": "09:00"},
+		"bad time":    {"agent": "lead", "prompt": "hi", "repeat": "daily", "at": "25:00"},
+		"no days":     {"agent": "lead", "prompt": "hi", "repeat": "weekly", "at": "09:00"},
+		"past once":   {"agent": "lead", "prompt": "hi", "repeat": "once", "start": time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)},
+		"bad repeat":  {"agent": "lead", "prompt": "hi", "repeat": "monthly", "at": "09:00"},
+		"zero hourly": {"agent": "lead", "prompt": "hi", "repeat": "hourly", "at": "09:00", "every": 0},
+		"far future":  {"agent": "lead", "prompt": "hi", "repeat": "once", "start": time.Now().AddDate(2, 0, 0).UTC().Format(time.RFC3339)},
+	} {
+		if r := do(t, h, "POST", base, body); r.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", name, r.Code, r.Body)
+		}
+	}
+	var x Schedule
+	do(t, h, "POST", base, map[string]any{"agent": "lead", "prompt": "  Summarize   the board  ", "repeat": "weekdays", "at": "09:00"}).json(t, &x)
+	if x.ID == 0 || x.Title != "Summarize the board" || x.Prompt != "Summarize   the board" || x.NextAt == "" {
+		t.Fatalf("created %+v", x)
+	}
+	next, _ := time.Parse(time.RFC3339, x.NextAt)
+	if !next.After(time.Now()) {
+		t.Fatalf("next run in the past: %s", x.NextAt)
+	}
+	body := map[string]any{"title": "Morning summary", "agent": "pm", "prompt": "Summarize", "repeat": "weekly", "at": "08:15", "days": []int{1, 1, 3, 9}, "paused": true}
+	do(t, h, "PUT", fmt.Sprintf("/api/schedules/%d", x.ID), body).json(t, &x)
+	if x.Title != "Morning summary" || x.Agent != "pm" || !x.Paused || x.NextAt != "" || fmt.Sprint(x.Days) != "[1 3]" {
+		t.Fatalf("paused %+v", x)
+	}
+	body["paused"] = false
+	do(t, h, "PUT", fmt.Sprintf("/api/schedules/%d", x.ID), body).json(t, &x)
+	if x.Paused || x.NextAt == "" {
+		t.Fatalf("resumed %+v", x)
+	}
+	var list []Schedule
+	do(t, h, "GET", base, nil).json(t, &list)
+	if len(list) != 1 || list[0].ID != x.ID {
+		t.Fatalf("list %+v", list)
+	}
+	if r := do(t, h, "GET", "/api/projects/999/schedules", nil); r.Code != http.StatusNotFound {
+		t.Fatalf("missing project: %d", r.Code)
+	}
+	if err := a.store.DeleteProject(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.store.Schedule(x.ID); err != ErrNotFound {
+		t.Fatalf("schedule kept after project delete: %v", err)
+	}
+}
+
+func waitScheduleRun(t *testing.T, s *Store, id int64) ScheduleRun {
+	t.Helper()
+	for i := 0; i < 100; i++ {
+		runs, _ := s.ScheduleRuns(id, 1)
+		if len(runs) == 1 && runs[0].Status != SchedRunning {
+			return runs[0]
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("schedule run did not finish")
+	return ScheduleRun{}
+}
+
+func TestFireSchedules(t *testing.T) {
+	fakeClaude(t, `head -n 1 >/dev/null
+echo '{"type":"system","session_id":"fake-s"}'
+echo '{"type":"result","session_id":"fake-s","result":"All quiet.","total_cost_usd":0.25}'
+`)
+	a := newTestApp(t)
+	p := mustProject(t, a.store, "P")
+	x, err := cleanSchedule(Schedule{Agent: "lead", Prompt: "Check the board", Repeat: RepeatDaily, At: "09:00"}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.ProjectID = p.ID
+	x, _ = a.store.CreateSchedule(x)
+	due := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+	_, _ = a.store.db.Exec(`UPDATE schedules SET next_at=? WHERE id=?`, due, x.ID)
+
+	a.fireSchedules(time.Now())
+	r := waitScheduleRun(t, a.store, x.ID)
+	if r.Status != SchedRan || r.SessionID == nil || r.CostUSD != 0.25 {
+		t.Fatalf("run %+v", r)
+	}
+	got, _ := a.store.Schedule(x.ID)
+	if got.SessionID == nil || *got.SessionID != *r.SessionID || got.NextAt == due || got.WeekRuns != 1 || got.WeekCost != 0.25 {
+		t.Fatalf("after run %+v", got)
+	}
+	ms, _ := a.store.Messages(*r.SessionID)
+	if len(ms) < 2 || ms[0].Content != "Check the board" {
+		t.Fatalf("messages %+v", ms)
+	}
+
+	a.fireSchedules(time.Now())
+	if runs, _ := a.store.ScheduleRuns(x.ID, 10); len(runs) != 1 {
+		t.Fatalf("fired twice: %+v", runs)
+	}
+
+	late := time.Now().Add(-13 * time.Hour).UTC().Format(time.RFC3339)
+	_, _ = a.store.db.Exec(`UPDATE schedules SET next_at=? WHERE id=?`, late, x.ID)
+	a.fireSchedules(time.Now())
+	runs, _ := a.store.ScheduleRuns(x.ID, 10)
+	if len(runs) != 2 || runs[0].Status != SchedMissed {
+		t.Fatalf("missed %+v", runs)
+	}
+
+	schedBusy.Store(x.ID, true)
+	a.runSchedule(got, now())
+	schedBusy.Delete(x.ID)
+	runs, _ = a.store.ScheduleRuns(x.ID, 1)
+	if runs[0].Status != SchedSkipped {
+		t.Fatalf("overlap not skipped %+v", runs[0])
+	}
+
+	fresh := got
+	fresh.Fresh = true
+	a.runSchedule(fresh, now())
+	r2 := waitScheduleRun(t, a.store, x.ID)
+	if r2.SessionID == nil || *r2.SessionID == *r.SessionID {
+		t.Fatalf("fresh run reused the chat %+v", r2)
+	}
+}

@@ -156,6 +156,7 @@ func run(ctx context.Context, cfg config) error {
 	app.loadUpdateFailure(cfg.dataDir)
 	go app.checkUpdates(ctx)
 	go app.remindLoop(ctx)
+	go app.scheduleLoop(ctx)
 	go app.statusLoop(ctx)
 	if findClaude() == "" {
 		log.Printf("warning: claude CLI not found, chat will not work until Claude Code is installed")
