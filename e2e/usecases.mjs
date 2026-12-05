@@ -69,7 +69,7 @@ await uc("4 Run card with QA from the board, get notified", async () => {
   await ev(`document.querySelector('[data-run="${ctx.plan.id}"][data-agent=qa]').click()`);
   await waitFor(`[...document.querySelectorAll('.toast')].some(t => t.textContent.includes('QA finished #${ctx.plan.id}'))`, "finished toast", 15000);
   const t = await toasts();
-  await waitFor(`document.querySelector('#projectList a[href="#/p/${ctx.pid}/chat"] .unseen-n')?.textContent === '1'`, "unseen badge");
+  await waitFor(`document.querySelector('#projectList a[href="#/p/${ctx.pid}/overview"] .unseen-n')?.textContent === '1'`, "unseen badge");
   const c = (await api(`/api/projects/${ctx.pid}/cards`)).find(x => x.id === ctx.plan.id);
   check(c.column === "qa", "card column " + c.column);
   await shot("04-notified");
@@ -80,7 +80,7 @@ await uc("5 Review: send back, agent fixes, approve", async () => {
   await go(`#/p/${ctx.pid}/board/${ctx.plan.id}`);
   await waitFor("document.querySelector('#reviewResult')?.textContent.includes('test cases')", "review result");
   await waitFor("document.querySelector('#timeline .tl.run .run-status')?.textContent === 'Finished'", "timeline run");
-  check(!(await ev(`document.querySelector('#projectList a[href="#/p/${ctx.pid}/chat"] .unseen-n')`)), "badge not cleared");
+  check(!(await ev(`document.querySelector('#projectList a[href="#/p/${ctx.pid}/overview"] .unseen-n')`)), "badge not cleared");
   await shot("05a-review");
   await ev("document.querySelector('#sendBack').click()");
   await type("#backNote", "Also test the lockout after 5 wrong tries");
@@ -357,7 +357,7 @@ await uc("15 QA + PM: default agent, pin a chat, chat-only layout", async () => 
   await ev(`document.querySelector('#pinnedList a.rc[href$="/chat/${sid}"]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
   const sideTip = await waitFor("document.querySelector('.sess-tip')?.textContent", "hover card in collapsed sidebar");
   check(sideTip.includes("New chat") && sideTip.includes("pinned"), "sidebar card " + sideTip);
-  await ev(`document.querySelector('#projectList a[href="#/p/${ctx.pid}/chat"]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
+  await ev(`document.querySelector('#projectList a[href="#/p/${ctx.pid}/overview"]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
   await waitFor("document.querySelector('.sess-tip')?.textContent.includes('Shop')", "project hover card");
   await sleep(250); await shot("15-sidebar-hover");
   await ev("document.querySelector('#side').dispatchEvent(new MouseEvent('mouseleave'))");

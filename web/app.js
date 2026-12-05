@@ -254,7 +254,7 @@ function drawProjectList() {
     const n = liveCount(p.id);
     const u = state.unseen.filter(r => r.project_id === p.id).length;
     const tip = [p.name, n ? `${n} live` : "", u ? `${u} update${u > 1 ? "s" : ""} to check` : ""].filter(Boolean).join(" · ");
-    return `<a href="#/p/${p.id}/chat" class="${cur == p.id ? "on" : ""}" data-pid="${p.id}" title="${esc(tip)}"><span class="p-emo" aria-hidden="true">${esc(noFlower(p.emoji || "🌱"))}<span class="dot ${n ? "live" : ""}"></span></span><span class="name">${esc(p.name)}</span>${n ? `<span class="live-n">${n} live</span>` : ""}${u ? `<span class="unseen-n" aria-label="${u} unseen">${u}</span>` : ""}</a>`;
+    return `<a href="#/p/${p.id}/overview" class="${cur == p.id ? "on" : ""}" data-pid="${p.id}" title="${esc(tip)}"><span class="p-emo" aria-hidden="true">${esc(noFlower(p.emoji || "🌱"))}<span class="dot ${n ? "live" : ""}"></span></span><span class="name">${esc(p.name)}</span>${n ? `<span class="live-n">${n} live</span>` : ""}${u ? `<span class="unseen-n" aria-label="${u} unseen">${u}</span>` : ""}</a>`;
   }).join(""));
   drawRecent();
   markUnseenChats();
@@ -268,9 +268,6 @@ function markUnseenChats() {
   $$("#sessionList .sess").forEach(a => a.classList.toggle("unseen", unseenChat(a.dataset.sid)));
 }
 
-const wide = matchMedia("(min-width: 901px)");
-const oneSidebar = () => isCalm() && wide.matches;
-wide.addEventListener("change", () => drawRecent());
 
 function newChatMenu(anchor, pid) {
   const old = $("#agentMenu");
@@ -308,25 +305,16 @@ function drawRecent() {
   const live = new Set(state.floor.flatMap(r => r.agents.filter(a => a.state === "working").map(a => a.session_id)));
   const cur = location.hash.match(/^#\/p\/\d+\/chat\/(\d+)/)?.[1];
   const here = location.hash.match(/^#\/p\/(\d+)\/chat/)?.[1];
-  const single = !!here && oneSidebar();
   const chats = state.chats || [];
-  if (single) {
-    state.pinned = chats.filter(s => s.pinned);
-    state.recent = chats.filter(s => !s.pinned && s.project_id == here).slice(0, 40);
-  } else {
-    const all = chats.filter(s => !here || s.project_id != here);
-    state.pinned = all.filter(s => s.pinned);
-    state.recent = all.filter(s => !s.pinned).slice(0, 6);
-  }
-  $("#recentLabel").textContent = single ? "Chats" : "Recent chats";
-  $("#newChatSide").hidden = !single;
+  state.pinned = chats.filter(s => s.pinned);
+  state.recent = chats.filter(s => !s.pinned && (!here || s.project_id != here)).slice(0, 8);
   const draw = (box, head, list) => {
-    $(head).hidden = box.hidden = !list.length && !(single && head === "#recentHead");
-    setHTML(box, list.map(s => recentRow(s, live, cur, single && s.project_id == here)).join(""));
+    $(head).hidden = box.hidden = !list.length;
+    setHTML(box, list.map(s => recentRow(s, live, cur)).join(""));
   };
-  draw($("#pinnedList"), "#pinnedHead", state.pinned || []);
-  draw($("#recentList"), "#recentHead", state.recent || []);
-  state.recentCtx = { live, cur, here, single };
+  draw($("#pinnedList"), "#pinnedHead", state.pinned);
+  draw($("#recentList"), "#recentHead", state.recent);
+  state.recentCtx = { live, cur };
   const shown = [...(state.pinned || []), ...(state.recent || [])];
   const dock = $("#chatsDock");
   dock.classList.toggle("on", !!cur);
@@ -338,11 +326,12 @@ function drawRecent() {
 const fly = { el: null, t: 0, byClick: false };
 
 function fillChatFly() {
-  const { live, cur, here, single } = state.recentCtx || { live: new Set() };
-  const row = s => recentRow(s, live, cur, single && s.project_id == here);
+  const { live, cur } = state.recentCtx || { live: new Set() };
+  const here = location.hash.match(/^#\/p\/(\d+)/)?.[1];
+  const row = s => recentRow(s, live, cur);
   const sec = (label, list) => list.length ? `<div class="fly-label">${label}</div>${list.map(row).join("")}` : "";
   const pin = state.pinned || [], rec = state.recent || [];
-  const body = sec("Pinned", pin) + sec(single ? "In this project" : "Recent", rec);
+  const body = sec("Pinned", pin) + sec("Recent", rec);
   fly.el.innerHTML = `<div class="fly-head"><b>Chats</b>${here ? `<button type="button" class="fly-new" id="flyNew">${svg(ICON.plus, 14)}New chat</button>` : ""}</div>
     <div class="fly-list">${body || `<p class="fly-empty">No chats yet. Open a project to start one.</p>`}</div>`;
   const nb = $("#flyNew", fly.el);
@@ -427,6 +416,7 @@ async function route() {
   const h = location.hash || "#/floor";
   let m;
   try {
+    if ((m = h.match(/^#\/p\/(\d+)\/?$/))) return await projectView(+m[1], "overview", null);
     if ((m = h.match(/^#\/p\/(\d+)\/(\w+)(?:\/([^/]+))?/))) return await projectView(+m[1], m[2], m[2] === "skills" ? decodeURIComponent(m[3] || "") : m[3] ? +m[3] : null);
     if (h.startsWith("#/summary")) return await summaryView(h.split("/")[2] || "");
     if (h.startsWith("#/metrics")) return await metricsView();
@@ -604,7 +594,7 @@ function projectMenu(link, x, y) {
     closeCtx();
     if (b.dataset.emoji) {
       if (await attempt(() => api("PUT", `/api/projects/${p.id}`, { ...p, emoji: b.dataset.emoji }))) { await loadProjects(); route(); }
-    } else if (b.dataset.do === "open") location.hash = `#/p/${p.id}/chat`;
+    } else if (b.dataset.do === "open") location.hash = `#/p/${p.id}/overview`;
     else if (b.dataset.do === "edit") location.hash = `#/p/${p.id}/settings`;
     else if (b.dataset.do === "delete") {
       if (!(await askConfirm({ title: `Delete “${p.name}”?`, body: "Every chat, card and memory in this project is removed. This cannot be undone.", ok: "Delete project", danger: true }))) return;
@@ -676,7 +666,7 @@ function roomHTML(r, onlyWorking) {
   const c = r.counts;
   const agents = onlyWorking ? r.agents.filter(a => a.state === "working") : r.agents;
   return `<article class="room">
-    <div class="room-head"><a href="#/p/${r.id}/chat">${esc(r.name)}</a>
+    <div class="room-head"><a href="#/p/${r.id}/overview">${esc(r.name)}</a>
       <span class="room-pills">${n ? `<span class="pill live"><span class="live-dot"></span>${n} working</span>` : `<span class="pill">quiet</span>`}</span></div>
     <div class="room-floor">${agents.map(a => deskHTML(r, a)).join("") || `<div class="room-empty">${svg(ICON.sprout, 36, 1.6)}<p>No one at their desk yet.</p><a href="#/p/${r.id}/chat">Start a chat</a></div>`}</div>
     <a class="room-stats" href="#/p/${r.id}/board" aria-label="Open the ${esc(r.name)} board">
@@ -1153,7 +1143,7 @@ function homeProjectHTML(r, i) {
   const c = r.counts, n = r.agents.filter(a => a.state === "working").length;
   const total = PROJ_STAGES.reduce((t, [k]) => t + (c[k] || 0), 0);
   const pct = total ? Math.round((c.done || 0) * 100 / total) : 0;
-  return `<a class="proj-tile" href="#/p/${r.id}/chat" style="--tint:${TINTS[i % TINTS.length]}">
+  return `<a class="proj-tile" href="#/p/${r.id}/overview" style="--tint:${TINTS[i % TINTS.length]}">
     <span class="proj-top"><span class="proj-emoji" aria-hidden="true">${esc(noFlower(r.emoji || "🌱"))}</span><span class="proj-name"><b>${esc(r.name)}</b><small>${total ? `${pct}% done · ${total} card${total > 1 ? "s" : ""}` : "No cards yet"}</small></span><span class="pill ${n ? "live" : ""}">${n ? `${n} busy` : "resting"}</span></span>
     <span class="proj-bar" role="img" aria-label="${PROJ_STAGES.map(([k, l]) => `${c[k] || 0} ${l}`).join(", ")}">${total ? PROJ_STAGES.filter(([k]) => c[k]).map(([k]) => `<i class="st-${k}" style="flex:${c[k]}"></i>`).join("") : ""}</span>
     <span class="proj-legend">${PROJ_STAGES.map(([k, l]) => `<span class="${c[k] ? "" : "zero"}"><i class="st-${k}"></i><b>${c[k] || 0}</b>${l}</span>`).join("")}</span>
@@ -1556,19 +1546,100 @@ async function projectView(pid, tab, sid) {
     if (location.hash.startsWith(`#/p/${pid}/`)) { toast("That project no longer exists"); location.hash = "#/floor"; }
   }, () => {});
   sessionStorage.setItem("lastProject", pid);
-  const tabs = [["chat", "Chat", ICON.chat], ["board", "Board", ICON.board], ["artifacts", "Artifacts", ICON.doc], ["skills", "Skills", ICON.helper], ["memory", "Memory", ICON.brain], ["settings", "Settings", ICON.gear]];
+  const tabs = [["overview", "Overview", ICON.floor], ["chat", "Chat", ICON.chat], ["board", "Board", ICON.board], ["artifacts", "Artifacts", ICON.doc], ["skills", "Skills", ICON.helper], ["memory", "Memory", ICON.brain], ["settings", "Settings", ICON.gear]];
   const main = $("#main");
   main.innerHTML = `<header class="page-head row">
       <h1>${esc(p.name)}</h1>
     </header><div class="proj-body"><div id="pane" class="pane pane-${tab}"></div>
     <nav class="rail" aria-label="Project views">${tabs.map(([k, l, icon]) => `<a href="#/p/${pid}/${k}" data-tab="${k}" class="${tab === k ? "on" : ""}" ${tab === k ? 'aria-current="page"' : ""} aria-label="${l}">${svg(icon, 18, 1.8)}<span class="rail-tip" aria-hidden="true">${l}</span></a>`).join("")}</nav></div>`;
   const pane = $("#pane");
+  if (tab === "overview") return overviewView(p, pane);
   if (tab === "chat") return chatView(p, pane, sid);
   if (tab === "board") return boardView(p, pane, sid);
   if (tab === "artifacts") return artifactsView(p, pane, sid);
   if (tab === "skills") return skillsView(sid, projectScope(p), pane);
   if (tab === "memory") return memoryView(p, pane, sessionStorage.getItem("memQ") || "").finally(() => sessionStorage.removeItem("memQ"));
   if (tab === "settings") return settingsView(p, pane);
+}
+
+async function overviewView(p, pane) {
+  pane.innerHTML = `<div class="ov" id="ov" aria-busy="true"></div>`;
+  let cards = [], sessions = [], arts = [], sig = "";
+  const load = async () => {
+    [cards, sessions, arts] = await Promise.all([
+      api("GET", `/api/projects/${p.id}/cards`),
+      api("GET", `/api/projects/${p.id}/sessions`),
+      api("GET", `/api/projects/${p.id}/artifacts`).catch(() => []),
+    ]);
+  };
+  const draw = () => {
+    const el = $("#ov");
+    if (!el) return;
+    el.removeAttribute("aria-busy");
+    const room = (state.floor || []).find(r => r.id === p.id) || { agents: [] };
+    const working = room.agents.filter(a => a.state === "working");
+    const live = new Set(working.map(a => a.session_id));
+    const count = k => cards.filter(c => c.column === k).length;
+    const c = Object.fromEntries(PROJ_STAGES.map(([k]) => [k, count(k)]));
+    const total = cards.length, bugs = cards.filter(x => x.kind === "bug" && x.column !== "done").length;
+    const pct = total ? Math.round(c.done * 100 / total) : 0;
+    const needs = cards.filter(x => x.column === "qa" || (x.kind === "bug" && x.column !== "done"))
+      .sort((x, y) => (x.column === "qa" ? 0 : 1) - (y.column === "qa" ? 0 : 1) || y.id - x.id).map(x => ({ r: p, c: x }));
+    const chats = [...sessions].sort((a, b) => (live.has(b.id) - live.has(a.id)) || b.updated_at.localeCompare(a.updated_at)).slice(0, 6);
+    const def = p.default_agent && state.meta.personas.some(x => x.key === p.default_agent) ? p.default_agent : "";
+    el.innerHTML = `<section class="ov-head">
+        <span class="ov-emoji" aria-hidden="true">${esc(noFlower(p.emoji || "🌱"))}</span>
+        <div class="ov-info">
+          <p class="ov-status ${working.length ? "live" : ""}">${working.length ? `<i class="live-dot"></i>${working.length} agent${working.length > 1 ? "s" : ""} working` : "Resting"}</p>
+          <dl class="ov-meta">
+            <div><dt>Folder</dt><dd title="${esc(p.dir || "")}">${p.dir ? esc(p.dir) : "Private workspace"}</dd></div>
+            <div><dt>Model</dt><dd>${esc(p.model || "Claude Code default")}</dd></div>
+            <div><dt>New chats</dt><dd>${def ? esc(persona(def).name) : "Pick an agent"}</dd></div>
+          </dl>
+        </div>
+        <div class="ov-acts">
+          <button type="button" class="primary" id="ovChat">${svg(ICON.chat, 15)}New chat</button>
+          <button type="button" id="ovCard">${svg(ICON.plus, 15)}New card</button>
+        </div>
+      </section>
+      <div class="ov-grid">
+        <section class="ov-card ov-needs">${needs.length ? homeNeedsHTML(needs) : `<h2>Needs you</h2><p class="home-clear">${svg(ICON.check, 15)}Nothing in this project needs you.</p>`}</section>
+        <section class="ov-card">
+          <h2>Board <a class="home-sec-link" href="#/p/${p.id}/board">Open board</a></h2>
+          <p class="ov-big"><b>${pct}%</b> done${total ? ` · ${total} card${total > 1 ? "s" : ""}` : ""}</p>
+          <span class="proj-bar" role="img" aria-label="${PROJ_STAGES.map(([k, l]) => `${c[k]} ${l}`).join(", ")}">${PROJ_STAGES.filter(([k]) => c[k]).map(([k]) => `<i class="st-${k}" style="flex:${c[k]}"></i>`).join("")}</span>
+          <span class="proj-legend">${PROJ_STAGES.map(([k, l]) => `<span class="${c[k] ? "" : "zero"}"><i class="st-${k}"></i><b>${c[k]}</b>${l}</span>`).join("")}</span>
+          ${bugs ? `<span class="proj-bugs">${svg(ICON.warn, 13)}${bugs} open bug${bugs > 1 ? "s" : ""}</span>` : ""}
+        </section>
+        <section class="ov-card">
+          <h2>Chats <a class="home-sec-link" href="#/p/${p.id}/chat">All chats</a></h2>
+          <div class="ov-list">${chats.map(s => recentRow({ ...s, pname: p.name }, live, null, true)).join("") || `<p class="home-quiet">No chats yet.</p>`}</div>
+        </section>
+        <section class="ov-card">
+          <h2>Artifacts <a class="home-sec-link" href="#/p/${p.id}/artifacts">All artifacts</a></h2>
+          <div class="ov-list">${arts.slice(0, 6).map(x => `<a class="rc ov-art" href="#/p/${p.id}/artifacts/${x.id}"><span class="ov-art-ic" aria-hidden="true">${svg(ICON.doc, 16)}</span><span class="rc-txt"><span class="rc-t">${esc(x.title)}</span><span class="rc-p">${esc(x.kind)} · ${ago(x.updated_at)}</span></span></a>`).join("") || `<p class="home-quiet">Nothing saved yet.</p>`}</div>
+        </section>
+      </div>`;
+    $("#ovChat").onclick = e => def ? newChat(p.id, def) : newChatMenu(e.currentTarget, p.id);
+    $("#ovCard").onclick = () => cardModal(p, { column: "todo", kind: "task", priority: "normal" });
+    $$(".ov-needs [data-cid]", el).forEach(b => b.onclick = () => { const x = cards.find(y => y.id === +b.dataset.cid); if (x) cardModal(p, x); });
+  };
+  await load();
+  draw();
+  pollFloor(async () => {
+    const rooms = await api("GET", "/api/floor").catch(() => null);
+    if (!rooms || !$("#ov")) return;
+    state.floor = rooms;
+    const r = rooms.find(x => x.id === p.id);
+    const next = JSON.stringify(r ? [r.counts, r.agents.map(a => [a.session_id, a.state, a.title])] : []);
+    if (next === sig) return;
+    const first = !sig;
+    sig = next;
+    if (first) return;
+    await load().catch(() => {});
+    draw();
+  }, () => $("#ov"));
+  state.floorDraw?.();
 }
 
 let hideTip = null;
@@ -3702,7 +3773,6 @@ function listen() {
   dock.addEventListener("mouseleave", closeChatFlySoon);
   addEventListener("hashchange", closeChatFly);
   addEventListener("resize", () => fly.el && placeChatFly());
-  $("#newChatSide").onclick = e => { const pid = location.hash.match(/^#\/p\/(\d+)\//)?.[1]; if (pid) newChatMenu(e.currentTarget, +pid); };
   $("#menuBtn").onclick = () => setSide(!document.body.classList.contains("side-open"));
   $("#sideScrim").onclick = () => setSide(false);
   const setCollapsed = on => {
