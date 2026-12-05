@@ -424,6 +424,7 @@ func (s *Store) UpdateSession(id int64, title, claudeID string) error {
 }
 
 func (s *Store) DeleteSession(id int64) error {
+	s.pauseSchedulesForChat(id)
 	_, err := s.db.Exec(`DELETE FROM sessions WHERE id=?`, id)
 	return err
 }

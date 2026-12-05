@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 )
@@ -360,14 +362,26 @@ func (s *Store) addScheduleRun(r ScheduleRun) (int64, error) {
 	return res.LastInsertId()
 }
 
-func (s *Store) scheduleHasRuns(id int64) bool {
-	var n int
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM schedule_runs WHERE schedule_id=? AND status='ran'`, id).Scan(&n)
-	return n > 0
-}
+const chatGoneMsg = "the chat this schedule posts to was deleted, so it is paused; resume it to post to a new chat"
 
-func (s *Store) pauseSchedule(id int64) {
-	_, _ = s.db.Exec(`UPDATE schedules SET paused=1, next_at='' WHERE id=?`, id)
+func (s *Store) pauseSchedulesForChat(sessionID int64) []int64 {
+	rows, err := s.db.Query(`SELECT id,project_id FROM schedules WHERE session_id=? AND fresh=0 AND paused=0`, sessionID)
+	if err != nil {
+		return nil
+	}
+	var ids, projects []int64
+	for rows.Next() {
+		var id, pid int64
+		if rows.Scan(&id, &pid) == nil {
+			ids, projects = append(ids, id), append(projects, pid)
+		}
+	}
+	rows.Close()
+	for _, id := range ids {
+		_, _ = s.db.Exec(`UPDATE schedules SET paused=1, next_at='' WHERE id=?`, id)
+		_, _ = s.addScheduleRun(ScheduleRun{ScheduleID: id, FiredAt: now(), Status: SchedFailed, Error: chatGoneMsg})
+	}
+	return projects
 }
 
 func (s *Store) finishScheduleRun(id int64, status, msg string, cost float64) {
@@ -403,9 +417,18 @@ func (s *Store) clearStaleScheduleRuns() {
 
 var schedBusy sync.Map
 
-func schedInFlight() int {
+func (a *App) schedPending() int {
+	active := map[int64]bool{}
+	for _, r := range a.runner.Active() {
+		active[r.SessionID] = true
+	}
 	n := 0
-	schedBusy.Range(func(any, any) bool { n++; return true })
+	schedBusy.Range(func(_, v any) bool {
+		if sid := v.(*atomic.Int64).Load(); sid == 0 || !active[sid] {
+			n++
+		}
+		return true
+	})
 	return n
 }
 
@@ -428,42 +451,54 @@ func (a *App) fireSchedules(at time.Time) {
 	if err != nil {
 		return
 	}
-	room := maxRuns - len(a.runner.Active()) - schedInFlight()
+	room := maxRuns - len(a.runner.Active()) - a.schedPending()
 	for _, x := range due {
 		fired, _ := time.Parse(time.RFC3339, x.NextAt)
 		late := at.Sub(fired) > scheduleCatchUp
-		if !late && room <= 0 {
-			continue
-		}
 		next := ""
 		if t, ok := nextRun(x, at, time.Local); ok {
 			next = t.UTC().Format(time.RFC3339)
 		}
-		if !a.store.claimSchedule(x.ID, x.NextAt, next) {
+		if late {
+			if a.store.claimSchedule(x.ID, x.NextAt, next) {
+				_, _ = a.store.addScheduleRun(ScheduleRun{ScheduleID: x.ID, FiredAt: x.NextAt, Status: SchedMissed, Error: "Khinetic was closed or the Mac was asleep"})
+				a.events.Publish(x.ProjectID)
+			}
 			continue
 		}
-		if late {
-			_, _ = a.store.addScheduleRun(ScheduleRun{ScheduleID: x.ID, FiredAt: x.NextAt, Status: SchedMissed, Error: "Khinetic was closed or the Mac was asleep"})
-			a.events.Publish(x.ProjectID)
+		if room <= 0 {
+			continue
+		}
+		slot := new(atomic.Int64)
+		if _, busy := schedBusy.LoadOrStore(x.ID, slot); busy {
+			if a.store.claimSchedule(x.ID, x.NextAt, next) {
+				_, _ = a.store.addScheduleRun(ScheduleRun{ScheduleID: x.ID, FiredAt: x.NextAt, Status: SchedSkipped, Error: "the previous run was still going"})
+				a.events.Publish(x.ProjectID)
+			}
+			continue
+		}
+		if !a.store.claimSchedule(x.ID, x.NextAt, next) {
+			schedBusy.Delete(x.ID)
 			continue
 		}
 		room--
-		schedBusy.Store(x.ID, true)
-		go a.runClaimed(x, x.NextAt)
+		go a.runClaimed(x, x.NextAt, slot)
 	}
 }
 
-var errChatGone = errors.New("the chat this schedule posts to was deleted, so it is paused; edit it to pick a new chat or turn on new chat each time")
+func sameTiming(x, y Schedule) bool {
+	return x.Repeat == y.Repeat && daysMask(x.Days) == daysMask(y.Days) && x.Every == y.Every && x.At == y.At && x.Start == y.Start
+}
 
 func (a *App) scheduleSession(x Schedule, firedAt string) (Session, error) {
 	if !x.Fresh && x.SessionID != nil {
-		if s, err := a.store.Session(*x.SessionID); err == nil && s.ProjectID == x.ProjectID {
+		s, err := a.store.Session(*x.SessionID)
+		if err == nil && s.ProjectID == x.ProjectID {
 			return s, nil
 		}
-	}
-	if !x.Fresh && a.store.scheduleHasRuns(x.ID) {
-		a.store.pauseSchedule(x.ID)
-		return Session{}, errChatGone
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return s, err
+		}
 	}
 	title := x.Title
 	if x.Fresh {
@@ -482,15 +517,16 @@ func (a *App) scheduleSession(x Schedule, firedAt string) (Session, error) {
 }
 
 func (a *App) runSchedule(x Schedule, firedAt string) {
-	if _, loaded := schedBusy.LoadOrStore(x.ID, true); loaded {
+	slot := new(atomic.Int64)
+	if _, loaded := schedBusy.LoadOrStore(x.ID, slot); loaded {
 		_, _ = a.store.addScheduleRun(ScheduleRun{ScheduleID: x.ID, FiredAt: firedAt, Status: SchedSkipped, Error: "the previous run was still going"})
 		a.events.Publish(x.ProjectID)
 		return
 	}
-	a.runClaimed(x, firedAt)
+	a.runClaimed(x, firedAt, slot)
 }
 
-func (a *App) runClaimed(x Schedule, firedAt string) {
+func (a *App) runClaimed(x Schedule, firedAt string, slot *atomic.Int64) {
 	defer schedBusy.Delete(x.ID)
 	defer a.events.Publish(x.ProjectID)
 	s, err := a.scheduleSession(x, firedAt)
@@ -498,6 +534,7 @@ func (a *App) runClaimed(x Schedule, firedAt string) {
 		_, _ = a.store.addScheduleRun(ScheduleRun{ScheduleID: x.ID, FiredAt: firedAt, Status: SchedFailed, Error: err.Error()})
 		return
 	}
+	slot.Store(s.ID)
 	if a.runner.Running(s.ID) {
 		_, _ = a.store.addScheduleRun(ScheduleRun{ScheduleID: x.ID, SessionID: &s.ID, FiredAt: firedAt, Status: SchedSkipped, Error: "the agent was still busy in this chat"})
 		return
@@ -505,6 +542,7 @@ func (a *App) runClaimed(x Schedule, firedAt string) {
 	started := now()
 	id, err := a.store.addScheduleRun(ScheduleRun{ScheduleID: x.ID, SessionID: &s.ID, FiredAt: firedAt, Status: SchedRunning})
 	if err != nil {
+		log.Printf("schedule %d: could not record run: %v", x.ID, err)
 		return
 	}
 	a.events.Publish(x.ProjectID)
@@ -603,7 +641,7 @@ func (a *App) scheduleRoutes(mux *http.ServeMux) {
 			return
 		}
 		x.ID, x.ProjectID = old.ID, old.ProjectID
-		if !x.Paused && !old.Paused && old.NextAt != "" && old.NextAt <= time.Now().UTC().Format(time.RFC3339) {
+		if !x.Paused && !old.Paused && sameTiming(x, old) && old.NextAt != "" && old.NextAt <= time.Now().UTC().Format(time.RFC3339) {
 			x.NextAt = old.NextAt
 		}
 		x, err = a.store.UpdateSchedule(x)

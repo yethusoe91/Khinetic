@@ -1697,7 +1697,11 @@ async function overviewView(p, pane) {
     state.floor = rooms;
     const r = rooms.find(x => x.id === p.id);
     const next = JSON.stringify(r ? [r.counts, r.agents.map(a => [a.session_id, a.state, a.title])] : []);
-    if (next === sig) return;
+    if (next === sig) {
+      const fresh = await api("GET", `/api/projects/${p.id}/activity?limit=12`).catch(() => null);
+      if (fresh && JSON.stringify(fresh) !== JSON.stringify(acts)) { acts = fresh; await load().catch(() => {}); draw(); }
+      return;
+    }
     const first = !sig;
     sig = next;
     if (first) return;
