@@ -1383,17 +1383,6 @@ function onReminder(x) {
   window.padReload?.();
 }
 
-function actionProject() {
-  const here = +(location.hash.match(/^#\/p\/(\d+)/) || [])[1];
-  const last = +(sessionStorage.getItem("lastProject") || 0);
-  return state.projects.find(p => p.id === here) || state.projects.find(p => p.id === last) || state.projects[0];
-}
-
-function bindSideActions() {
-  $("#askLead").onclick = () => { const p = actionProject(); if (p) newChat(p.id, "lead"); else newProject(); };
-  $("#newTask").onclick = () => { const p = actionProject(); if (p) cardModal(p, { column: "todo", kind: "task", priority: "normal" }); else newProject(); };
-}
-
 async function homeView() {
   const main = $("#main");
   const today = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
@@ -3799,7 +3788,6 @@ function listen() {
   localStorage.removeItem("layout");
   localStorage.removeItem("railPref");
   setupBreaks();
-  bindSideActions();
   loadUpdate();
   await loadProjects();
   loadUnseen();
