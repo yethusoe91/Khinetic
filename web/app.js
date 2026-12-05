@@ -326,6 +326,76 @@ function drawRecent() {
   };
   draw($("#pinnedList"), "#pinnedHead", state.pinned || []);
   draw($("#recentList"), "#recentHead", state.recent || []);
+  state.recentCtx = { live, cur, here, single };
+  const shown = [...(state.pinned || []), ...(state.recent || [])];
+  const dock = $("#chatsDock");
+  dock.classList.toggle("on", !!cur);
+  dock.classList.toggle("live", shown.some(s => live.has(s.id)));
+  dock.classList.toggle("unseen", shown.some(s => unseenChat(s.id)));
+  if (fly.el) fillChatFly();
+}
+
+const fly = { el: null, t: 0, byClick: false };
+
+function fillChatFly() {
+  const { live, cur, here, single } = state.recentCtx || { live: new Set() };
+  const row = s => recentRow(s, live, cur, single && s.project_id == here);
+  const sec = (label, list) => list.length ? `<div class="fly-label">${label}</div>${list.map(row).join("")}` : "";
+  const pin = state.pinned || [], rec = state.recent || [];
+  const body = sec("Pinned", pin) + sec(single ? "In this project" : "Recent", rec);
+  fly.el.innerHTML = `<div class="fly-head"><b>Chats</b>${here ? `<button type="button" class="fly-new" id="flyNew">${svg(ICON.plus, 14)}New chat</button>` : ""}</div>
+    <div class="fly-list">${body || `<p class="fly-empty">No chats yet. Open a project to start one.</p>`}</div>`;
+  const nb = $("#flyNew", fly.el);
+  if (nb) nb.onclick = e => newChatMenu(e.currentTarget, +here);
+  placeChatFly();
+}
+
+function placeChatFly() {
+  const d = $("#chatsDock").getBoundingClientRect(), side = $("#side").getBoundingClientRect(), el = fly.el;
+  el.style.left = `${side.right + 10}px`;
+  const h = el.offsetHeight;
+  el.style.top = `${Math.max(12, Math.min(d.top + d.height / 2 - h / 2, innerHeight - h - 12))}px`;
+}
+
+const flyOut = e => { if (fly.el && !fly.el.contains(e.target) && !e.target.closest("#chatsDock, .ctx-menu, #agentMenu")) closeChatFly(); };
+
+function openChatFly(byClick) {
+  clearTimeout(fly.t);
+  if (byClick) fly.byClick = true;
+  if (fly.el) return;
+  const el = document.createElement("div");
+  el.id = "chatFly";
+  el.className = "chat-fly";
+  el.setAttribute("role", "dialog");
+  el.setAttribute("aria-label", "Chats");
+  document.body.append(el);
+  fly.el = el;
+  fillChatFly();
+  const dock = $("#chatsDock");
+  dock.setAttribute("aria-expanded", "true");
+  dock.classList.add("open");
+  el.addEventListener("mouseenter", () => clearTimeout(fly.t));
+  el.addEventListener("mouseleave", closeChatFlySoon);
+  el.addEventListener("click", e => { if (e.target.closest("a.rc")) closeChatFly(); });
+  el.addEventListener("keydown", e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeChatFly(); dock.focus(); } });
+  document.addEventListener("pointerdown", flyOut, true);
+}
+
+function closeChatFly() {
+  clearTimeout(fly.t);
+  fly.el?.remove();
+  fly.el = null;
+  fly.byClick = false;
+  document.removeEventListener("pointerdown", flyOut, true);
+  const dock = $("#chatsDock");
+  dock?.setAttribute("aria-expanded", "false");
+  dock?.classList.remove("open");
+}
+
+function closeChatFlySoon() {
+  clearTimeout(fly.t);
+  if (fly.byClick || $("#agentMenu")) return;
+  fly.t = setTimeout(closeChatFly, 280);
 }
 
 function recentRow(s, live, cur, local = false) {
@@ -3621,11 +3691,23 @@ function listen() {
   state.meta = await api("GET", "/api/meta");
   $("#claudeWarn").hidden = state.meta.claude;
   $("#newProject").onclick = newProject;
+  const dock = $("#chatsDock");
+  dock.innerHTML = `${svg(ICON.chat, 18)}<i class="dock-dot" aria-hidden="true"></i>`;
+  dock.onclick = e => {
+    if (fly.el && fly.byClick) return closeChatFly();
+    openChatFly(true);
+    if (e.detail === 0) $("a, button", fly.el)?.focus();
+  };
+  dock.addEventListener("mouseenter", () => { clearTimeout(fly.t); if (!fly.el) fly.t = setTimeout(() => openChatFly(false), 120); });
+  dock.addEventListener("mouseleave", closeChatFlySoon);
+  addEventListener("hashchange", closeChatFly);
+  addEventListener("resize", () => fly.el && placeChatFly());
   $("#newChatSide").onclick = e => { const pid = location.hash.match(/^#\/p\/(\d+)\//)?.[1]; if (pid) newChatMenu(e.currentTarget, +pid); };
   $("#menuBtn").onclick = () => setSide(!document.body.classList.contains("side-open"));
   $("#sideScrim").onclick = () => setSide(false);
   const setCollapsed = on => {
     document.body.classList.toggle("side-mini", on);
+    if (!on) closeChatFly();
     const btn = $("#collapseBtn");
     btn.setAttribute("aria-label", on ? "Expand sidebar" : "Collapse sidebar");
     btn.title = on ? "Expand sidebar" : "Collapse sidebar";
@@ -3675,6 +3757,7 @@ function listen() {
     if (!$("#modal").hidden) { e.preventDefault(); closeModal(); return; }
     const menu = $(".split details[open]");
     if (menu) { e.preventDefault(); menu.open = false; $("summary", menu).focus(); return; }
+    if (fly.el) { e.preventDefault(); closeChatFly(); $("#chatsDock").focus(); return; }
     const artFull = $(".art-view.art-full");
     if (artFull) { e.preventDefault(); setArtFull(artFull, false); $("#artFull")?.focus(); return; }
     const drawer = $(".art-drawer");

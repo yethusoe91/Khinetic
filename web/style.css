@@ -1646,3 +1646,25 @@ body.art-full-on :has(.art-full) { -webkit-backdrop-filter: none !important; bac
 .art-view.art-full { z-index: 1000; background: var(--bg) !important; }
 .art-view.art-full .art-head { background: var(--panel); }
 body.art-full-on #side, body.art-full-on #menuBtn { visibility: hidden; }
+#chatsDock { display: none; }
+body.side-mini #side :is(#pinnedHead, #pinnedList, #recentHead, #recentList) { display: none !important; }
+body.side-mini #chatsDock { position: relative; display: flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; margin: 12px auto 0; padding: 0; border: 0; border-radius: 12px; background: transparent; color: var(--ink-2); box-shadow: 0 -12px 0 -11px var(--line); }
+body.side-mini #chatsDock:hover, body.side-mini #chatsDock.open { background: var(--chip); color: var(--ink); }
+body.side-mini #chatsDock.on { background: var(--accent-soft); color: var(--accent-ink, var(--accent)); box-shadow: inset 0 0 0 1.5px var(--accent); }
+#chatsDock .dock-dot { display: none; position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--side-solid, var(--panel)); }
+#chatsDock.unseen .dock-dot { display: block; }
+#chatsDock.live .dock-dot { display: block; background: var(--ok); }
+.chat-fly { position: fixed; z-index: 70; width: 300px; max-height: min(560px, calc(100vh - 24px)); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow-2, 0 18px 48px rgba(0,0,0,.18)); overflow: hidden; animation: fly-in .14s ease-out; }
+@keyframes fly-in { from { opacity: 0; transform: translateX(-6px); } }
+@media (prefers-reduced-motion: reduce) { .chat-fly { animation: none; } }
+html[data-theme="calm"] .chat-fly { background: var(--grain), var(--glass-2); -webkit-backdrop-filter: blur(22px) saturate(150%); backdrop-filter: blur(22px) saturate(150%); }
+.fly-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 12px 10px 16px; border-bottom: 1px solid var(--line-2); }
+.fly-head b { font-size: 14px; }
+.fly-new { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; font-size: 12.5px; border-radius: 9px; }
+.fly-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.fly-label { padding: 10px 10px 4px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.fly-empty { margin: 0; padding: 14px 10px; font-size: 13px; color: var(--muted); }
+.chat-fly a.rc { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 10px; color: var(--ink-2); text-decoration: none; min-width: 0; }
+.chat-fly a.rc:hover, .chat-fly a.rc:focus-visible { background: var(--chip); color: var(--ink); }
+.chat-fly a.rc.on { background: var(--accent-soft); }
+.chat-fly .rc .initials.xs { background: transparent; }
