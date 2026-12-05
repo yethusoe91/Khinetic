@@ -3,12 +3,12 @@
   const dark = matchMedia("(prefers-color-scheme: dark)");
   const themes = ["rose", "dusk", "sage", "mist", "calm"];
   const apply = () => {
-    let theme = "calm", mode = "dark";
+    let theme = "sage", mode = "dark";
     try {
       theme = localStorage.getItem("theme") || theme;
       mode = localStorage.getItem("mode") || mode;
     } catch {}
-    if (!themes.includes(theme)) theme = "calm";
+    if (!themes.includes(theme)) theme = "sage";
     if (!["system", "light", "dark"].includes(mode)) mode = "dark";
     root.dataset.theme = theme;
     root.dataset.mode = mode;

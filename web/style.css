@@ -1831,3 +1831,15 @@ button.link:hover { text-decoration-color: currentColor; background: none; }
 .sp-legend i { width: 9px; height: 9px; border-radius: 3px; }
 .sp-legend a { margin-left: auto; }
 .form label.sched-trial { display: flex; flex-direction: row; align-items: flex-start; }
+html[data-scheme="dark"]:not([data-theme="calm"]) .paper {
+  --ink: var(--text); --pen: var(--accent);
+  background-color: var(--panel);
+  background-image:
+    linear-gradient(90deg, transparent 52px, color-mix(in srgb, var(--accent) 40%, transparent) 52px, color-mix(in srgb, var(--accent) 40%, transparent) 53px, transparent 53px),
+    repeating-linear-gradient(180deg, transparent 0 calc(var(--rule) - 1px), var(--line-2) calc(var(--rule) - 1px) var(--rule));
+  background-position: 0 0, 0 72px;
+  border: 1px solid var(--line); border-radius: 16px; box-shadow: none;
+}
+html[data-scheme="dark"]:not([data-theme="calm"]) .pad-head { background: linear-gradient(var(--panel) 0 71px, var(--line) 71px 72px); border-radius: 16px 16px 0 0; }
+html[data-scheme="dark"]:not([data-theme="calm"]) .paper > .pad-foot { background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 16px 16px; }
+html[data-scheme="dark"]:not([data-theme="calm"]) .pad-all { color: var(--accent); }

@@ -2262,7 +2262,7 @@ async function chatView(p, pane, sid) {
   const roles = { lead: "Plans and hands out work", pm: "Stories, notes, updates", qa: "Tests and bug reports", qapm: "Tests, stories and updates", helper: "Anything else" };
   localStorage.removeItem("chatsMini");
   const listPref = localStorage.getItem("chatList");
-  const mini = listPref ? listPref !== "open" : !isCalm();
+  const mini = listPref === "mini";
   const def = p.default_agent && state.meta.personas.some(x => x.key === p.default_agent) ? p.default_agent : "";
   pane.classList.toggle("chats-mini", mini);
   pane.innerHTML = `<aside class="sessions" aria-label="Chats">
