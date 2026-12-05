@@ -71,6 +71,7 @@ type Card struct {
 	SessionID *int64  `json:"session_id,omitempty"`
 	Agent     string  `json:"agent,omitempty"`
 	Running   bool    `json:"running,omitempty"`
+	Origin    string  `json:"origin,omitempty"`
 	By        string  `json:"-"`
 }
 
@@ -200,6 +201,7 @@ func OpenStore(path string) (*Store, error) {
 		`ALTER TABLE schedule_runs ADD COLUMN card_id INTEGER REFERENCES cards(id) ON DELETE SET NULL`,
 		`ALTER TABLE schedule_runs ADD COLUMN tokens INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE schedule_budgets ADD COLUMN monthly_tokens INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE cards ADD COLUMN origin TEXT NOT NULL DEFAULT ''`,
 		`CREATE TABLE IF NOT EXISTS queued (
   id INTEGER PRIMARY KEY,
   session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
@@ -499,7 +501,7 @@ func (s *Store) UpdateMessage(id int64, content string) error {
 }
 
 func (s *Store) Cards(projectID int64) ([]Card, error) {
-	rows, err := s.db.Query(`SELECT id,project_id,title,body,col,kind,priority,position,created_at,updated_at,run_agent FROM cards WHERE project_id=? ORDER BY col, position, id`, projectID)
+	rows, err := s.db.Query(`SELECT id,project_id,title,body,col,kind,priority,position,created_at,updated_at,run_agent,origin FROM cards WHERE project_id=? ORDER BY col, position, id`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -507,7 +509,7 @@ func (s *Store) Cards(projectID int64) ([]Card, error) {
 	out := []Card{}
 	for rows.Next() {
 		var c Card
-		if err := rows.Scan(&c.ID, &c.ProjectID, &c.Title, &c.Body, &c.Column, &c.Kind, &c.Priority, &c.Position, &c.CreatedAt, &c.UpdatedAt, &c.RunAgent); err != nil {
+		if err := rows.Scan(&c.ID, &c.ProjectID, &c.Title, &c.Body, &c.Column, &c.Kind, &c.Priority, &c.Position, &c.CreatedAt, &c.UpdatedAt, &c.RunAgent, &c.Origin); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -521,8 +523,8 @@ func (s *Store) Cards(projectID int64) ([]Card, error) {
 
 func (s *Store) Card(id int64) (Card, error) {
 	var c Card
-	err := s.db.QueryRow(`SELECT id,project_id,title,body,col,kind,priority,position,created_at,updated_at,run_agent FROM cards WHERE id=?`, id).
-		Scan(&c.ID, &c.ProjectID, &c.Title, &c.Body, &c.Column, &c.Kind, &c.Priority, &c.Position, &c.CreatedAt, &c.UpdatedAt, &c.RunAgent)
+	err := s.db.QueryRow(`SELECT id,project_id,title,body,col,kind,priority,position,created_at,updated_at,run_agent,origin FROM cards WHERE id=?`, id).
+		Scan(&c.ID, &c.ProjectID, &c.Title, &c.Body, &c.Column, &c.Kind, &c.Priority, &c.Position, &c.CreatedAt, &c.UpdatedAt, &c.RunAgent, &c.Origin)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNotFound
 	}
@@ -603,8 +605,8 @@ func (s *Store) writeCard(c Card, t string, deps []int64) (int64, error) {
 	id := c.ID
 	if id == 0 {
 		_ = tx.QueryRow(`SELECT COALESCE(MAX(position),0)+1 FROM cards WHERE project_id=? AND col=?`, c.ProjectID, c.Column).Scan(&c.Position)
-		res, err := tx.Exec(`INSERT INTO cards(project_id,title,body,col,kind,priority,position,created_at,updated_at,run_agent) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-			c.ProjectID, c.Title, c.Body, c.Column, c.Kind, c.Priority, c.Position, t, t, c.RunAgent)
+		res, err := tx.Exec(`INSERT INTO cards(project_id,title,body,col,kind,priority,position,created_at,updated_at,run_agent,origin) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+			c.ProjectID, c.Title, c.Body, c.Column, c.Kind, c.Priority, c.Position, t, t, c.RunAgent, c.Origin)
 		if err != nil {
 			return 0, err
 		}

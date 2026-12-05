@@ -455,7 +455,7 @@ echo '{"type":"result","session_id":"fake-c","result":"All 12 checks passed.","t
 		t.Fatalf("run did not post a card: %+v", runs)
 	}
 	c, err := a.store.Card(*runs[0].CardID)
-	if err != nil || c.Column != "todo" || !strings.HasPrefix(c.Title, "Nightly check · ") || !strings.Contains(c.Body, "All 12 checks passed.") {
+	if err != nil || c.Column != "todo" || c.Origin != CardFromSchedule || !strings.HasPrefix(c.Title, "Nightly check · ") || !strings.Contains(c.Body, "All 12 checks passed.") {
 		t.Fatalf("card %+v %v", c, err)
 	}
 	evs, _ := a.store.CardEvents(c.ID)

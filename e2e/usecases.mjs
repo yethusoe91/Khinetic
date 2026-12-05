@@ -591,8 +591,14 @@ await uc("22b Schedule posts its result as a card; keyboard shortcuts", async ()
   await waitFor("document.querySelector('#modal').hidden", "sheet closed");
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "3", code: "Digit3", modifiers: 1, windowsVirtualKeyCode: 51 });
   await waitFor("location.hash.endsWith('/board')", "alt+3 opens board");
+  await waitFor(`document.querySelector('.card[data-id="${run.card_id}"] .from-sched')`, "scheduled tag on card");
+  await ev("document.querySelector('[data-filter=sched]').click()");
+  await waitFor(`[...document.querySelectorAll('.board .card')].every(c => c.querySelector('.from-sched')) && document.querySelector('.card[data-id="${run.card_id}"]')`, "from-schedules filter");
+  await ev("document.querySelector('[data-filter=mine]').click()");
+  await waitFor(`!document.querySelector('.card[data-id="${run.card_id}"]') && document.querySelector('.board .card')`, "hide-scheduled filter");
+  await ev("document.querySelector('[data-filter=all]').click()");
   await api(`/api/schedules/${x.id}`, { method: "DELETE" }).catch(() => {});
-  return `card #${run.card_id} posted and opened; ? sheet, ⌥3 board`;
+  return `card #${run.card_id} posted, tagged and filtered; ? sheet, ⌥3 board`;
 });
 
 await uc("23 Delete the project", async () => {

@@ -3111,7 +3111,7 @@ function waitHTML(c) {
 
 function cardHTML(p, c) {
   return `<div class="card${c.blocked && c.column === "todo" ? " is-blocked" : ""}${c.running ? " is-running " + pc(c.agent) : ""}" role="listitem" draggable="true" tabindex="0" data-id="${c.id}" aria-label="Card #${c.id}: ${esc(c.title)}, ${c.kind}, ${c.priority} priority${c.running ? ", agent running" : ""}. Press Enter to open.">
-    <div class="card-top"><span class="tag kind-${c.kind}">${c.kind}</span>${c.priority !== "normal" ? `<span class="tag prio-${c.priority}">${c.priority}</span>` : ""}</div>
+    <div class="card-top"><span class="tag kind-${c.kind}">${c.kind}</span>${c.priority !== "normal" ? `<span class="tag prio-${c.priority}">${c.priority}</span>` : ""}${c.origin === "schedule" ? `<span class="tag from-sched" title="Posted by a schedule">${svg(ICON.clock, 12)}Scheduled</span>` : ""}</div>
     <div class="card-title">${esc(c.title)}</div>
     ${c.body ? `<div class="card-body">${esc(c.body.slice(0, 240))}</div>` : ""}
     ${waitHTML(c)}
@@ -3129,9 +3129,12 @@ async function boardView(p, pane, openId) {
     else toast("That card no longer exists");
   }
   const f = state.boardFilter;
-  const shown = cards.filter(c => f === "all" || c.kind === "bug");
+  const hasSched = cards.some(c => c.origin === "schedule");
+  const fl = !hasSched && (f === "sched" || f === "mine") ? "all" : f;
+  const shown = cards.filter(c => fl === "all" || (fl === "bug" && c.kind === "bug") || (fl === "sched" && c.origin === "schedule") || (fl === "mine" && c.origin !== "schedule"));
+  const chip = (k, l) => `<button type="button" data-filter="${k}" aria-pressed="${fl === k}">${l}</button>`;
   pane.innerHTML = `<div class="board-tools">
-      <div class="seg" role="group" aria-label="Filter cards"><button type="button" data-filter="all" aria-pressed="${f === "all"}">All kinds</button><button type="button" data-filter="bug" aria-pressed="${f === "bug"}">Bugs only</button></div>
+      <div class="seg" role="group" aria-label="Filter cards">${chip("all", "All kinds")}${chip("bug", "Bugs only")}${hasSched ? chip("sched", "From schedules") + chip("mine", "Hide scheduled") : ""}</div>
       <span class="grow"></span><button type="button" class="primary" id="newCard">New card</button>
     </div>
     <div class="board-wrap"><div class="board">${state.meta.columns.map(col => {
@@ -3279,7 +3282,7 @@ function cardDetail(p, c) {
   modal(`<div class="card-detail">
       <div class="cd-head">
         <span class="cd-id">#${c.id}</span><h3>${esc(c.title)}</h3>
-        <div class="cd-tags"><span class="tag col-tag col-${esc(c.column)}">${esc(COLNAME[c.column] || c.column)}</span><span class="tag kind-${esc(c.kind)}">${esc(c.kind)}</span>${c.priority !== "normal" ? `<span class="tag prio-${esc(c.priority)}">${esc(c.priority)}</span>` : ""}${c.blocked ? `<span class="tag wait-tag">${svg(ICON.wait, 12)}waiting</span>` : ""}${c.running ? `<span class="pill live"><span class="live-dot"></span>${esc(persona(c.agent).name)} working</span>` : ""}</div>
+        <div class="cd-tags"><span class="tag col-tag col-${esc(c.column)}">${esc(COLNAME[c.column] || c.column)}</span><span class="tag kind-${esc(c.kind)}">${esc(c.kind)}</span>${c.origin === "schedule" ? `<span class="tag from-sched">${svg(ICON.clock, 12)}Scheduled</span>` : ""}${c.priority !== "normal" ? `<span class="tag prio-${esc(c.priority)}">${esc(c.priority)}</span>` : ""}${c.blocked ? `<span class="tag wait-tag">${svg(ICON.wait, 12)}waiting</span>` : ""}${c.running ? `<span class="pill live"><span class="live-dot"></span>${esc(persona(c.agent).name)} working</span>` : ""}</div>
       </div>
       <div class="cd-grid">
         <div class="cd-main">

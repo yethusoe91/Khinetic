@@ -647,6 +647,8 @@ func (a *App) runClaimed(x Schedule, firedAt string, slot *atomic.Int64) {
 
 const maxCardBody = 20000
 
+const CardFromSchedule = "schedule"
+
 func (a *App) postScheduleCard(x Schedule, s Session, runID int64, firedAt string) {
 	reply := strings.TrimSpace(a.store.LastAssistant(s.ID))
 	if reply == "" {
@@ -659,7 +661,7 @@ func (a *App) postScheduleCard(x Schedule, s Session, runID int64, firedAt strin
 	if t, err := time.Parse(time.RFC3339, firedAt); err == nil {
 		day = t.Local()
 	}
-	c, err := a.store.SaveCard(Card{ProjectID: x.ProjectID, Title: x.Title + " · " + day.Format("Mon Jan 2"), Body: reply, Column: "todo", Kind: "task", By: x.Agent})
+	c, err := a.store.SaveCard(Card{ProjectID: x.ProjectID, Title: x.Title + " · " + day.Format("Mon Jan 2"), Body: reply, Column: "todo", Kind: "task", Origin: CardFromSchedule, By: x.Agent})
 	if err != nil {
 		log.Printf("schedule %d: could not post card: %v", x.ID, err)
 		return

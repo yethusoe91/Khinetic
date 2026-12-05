@@ -1868,3 +1868,5 @@ html[data-scheme="dark"]:not([data-theme="calm"]) .modal-card { border-color: co
 .keys-sheet .actions { margin-top: 16px; }
 .sp-total small { font-size: inherit; opacity: .75; }
 .stat b.quiet { color: var(--muted); font-weight: 500; }
+.tag.from-sched { display: inline-flex; align-items: center; gap: 4px; background: color-mix(in srgb, #C9963A 18%, transparent); color: color-mix(in srgb, #C9963A 75%, var(--ink)); text-transform: none; }
+.tag.from-sched svg { flex: none; }
