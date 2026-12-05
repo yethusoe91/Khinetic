@@ -43,6 +43,8 @@ type Backups struct {
 	db     *sql.DB
 	mu     sync.Mutex
 	err    string
+	copyMu sync.Mutex
+	copy   CopyStatus
 }
 
 func newBackups(dataDir, dbPath string) *Backups {
@@ -107,7 +109,11 @@ func (b *Backups) snapshot(kind string, at time.Time) (Backup, error) {
 		return Backup{}, b.fail(err)
 	}
 	b.err = ""
+	if err := b.backupFiles(at); err != nil {
+		_ = b.fail(fmt.Errorf("the database was saved, but attached files were not: %w", err))
+	}
 	b.prune(at)
+	go b.copyOut(at)
 	fi, _ := os.Stat(dest)
 	x := Backup{Name: name, Kind: kind, At: at.UTC().Format(time.RFC3339)}
 	if fi != nil {
@@ -248,6 +254,11 @@ func (b *Backups) applyPendingRestore() error {
 		return err
 	}
 	log.Printf("restored the database from %s", filepath.Base(target))
+	if n, err := restoreFiles(b.filesDir(), b.attachDir()); err != nil {
+		log.Printf("restore: attached files: %v", err)
+	} else if n > 0 {
+		log.Printf("restore: put back %d attached files", n)
+	}
 	return nil
 }
 
@@ -288,7 +299,11 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 		b.mu.Lock()
 		lastErr := b.err
 		b.mu.Unlock()
+		b.mu.Lock()
+		cs := b.copy
+		b.mu.Unlock()
 		writeJSON(w, map[string]any{"dir": b.dir, "items": b.list(), "pending_restore": b.pendingRestore(), "error": lastErr,
+			"copy_to": b.settings().CopyTo, "copy_folder": copyFolderName, "copy": cs, "icloud": iCloudDir(),
 			"keep": map[string]int{"daily": backupKeepDaily, "weekly": backupKeepWeekly, "manual": backupKeepManual}})
 	})
 	mux.HandleFunc("POST /api/backups", func(w http.ResponseWriter, r *http.Request) {

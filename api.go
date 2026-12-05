@@ -433,6 +433,7 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 	a.scheduleRoutes(mux)
 	a.backupRoutes(mux)
 	a.exportRoutes(mux)
+	a.backupSettingsRoutes(mux)
 	a.statusRoutes(mux)
 	mux.HandleFunc("GET /api/search", a.search)
 	mux.HandleFunc("POST /api/sessions/{id}/attachments", a.uploadAttachment)

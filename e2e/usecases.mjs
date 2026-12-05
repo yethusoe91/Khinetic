@@ -566,7 +566,18 @@ await uc("22 Back up now, ask for a restore, cancel it", async () => {
   await ev("document.querySelector('#restoreCancel').click()");
   await waitFor("!document.querySelector('.data-pending')", "restore cancelled");
   check((await api("/api/backups")).pending_restore === "", "restore still queued");
-  return `backup ${top.name} saved and listed; restore queued for next start, then cancelled`;
+  const extra = `${files}/extra`;
+  fs.mkdirSync(extra, { recursive: true });
+  const set = await api("/api/backups/settings", { method: "PUT", body: JSON.stringify({ copy_to: extra }) });
+  check(set.copy_to && set.copy_to.endsWith("/files/extra"), "extra copy not saved " + JSON.stringify(set));
+  let copied = false;
+  for (let i = 0; i < 40 && !copied; i++) { await sleep(150); copied = fs.existsSync(`${extra}/Khinetic Backups/${top.name}`); }
+  check(copied, "backup not copied to the extra folder");
+  await go("#/floor"); await go("#/settings");
+  await waitFor("document.querySelector('.copy-row.on')", "extra copy shown");
+  await ev("document.querySelector('#copyOff').click()");
+  await waitFor("document.querySelector('#copyPick') && !document.querySelector('.copy-row.on')", "extra copy turned off");
+  return `backup ${top.name} saved and listed; restore queued then cancelled; extra copy written and turned off`;
 });
 
 await uc("22b Schedule posts its result as a card; keyboard shortcuts", async () => {

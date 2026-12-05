@@ -1273,7 +1273,7 @@ async function dataSection(box) {
   const pending = d.pending_restore;
   const when = x => new Date(x.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
   box.innerHTML = `<section class="set-sec data-sec"><h3>Data</h3>
-    <p class="muted">Khinetic copies your projects, chats, cards and settings when it starts and once a day. It keeps a copy for each of the last ${d.keep.daily} days and ${d.keep.weekly} weeks, plus your last ${d.keep.manual} manual copies. Files you attached are not in these copies yet.</p>
+    <p class="muted">Khinetic copies your projects, chats, cards and settings when it starts and once a day. It keeps a copy for each of the last ${d.keep.daily} days and ${d.keep.weekly} weeks, plus your last ${d.keep.manual} manual copies. Files you attached to chats are kept with them.</p>
     ${d.error ? `<p class="data-err">${svg(ICON.warn, 14)}The last backup failed: ${esc(d.error)}</p>` : ""}
     ${pending ? `<div class="data-pending">${svg(ICON.retry, 15)}<span><b>Restore waiting.</b> Quit and reopen Khinetic to restore the copy from ${esc(when(d.items.find(x => x.name === pending) || { at: "" }))}. Your current data is saved first.</span><button type="button" id="restoreCancel">Cancel</button></div>` : ""}
     <div class="data-head"><span>${latest ? `Last copy <b>${esc(ago(latest.at))}</b> · ${d.items.length} kept` : "No copies yet"}</span>
@@ -1284,6 +1284,7 @@ async function dataSection(box) {
       <span class="bk-when"><b>${esc(when(x))}</b><small>${esc(BACKUP_KIND[x.kind] || x.kind)} · ${esc(sizeText(x.size))}</small></span>
       <button type="button" data-restore="${esc(x.name)}" ${x.name === pending ? "disabled" : ""}>${x.name === pending ? "Waiting" : "Restore"}</button></li>`).join("")}</ol>` : ""}
     <p class="muted data-dir">Saved in <code>${esc(d.dir)}</code></p>
+    ${copyRowHTML(d)}
   </section>`;
   $("#backupNow", box).onclick = async e => {
     e.currentTarget.disabled = true;
@@ -1292,6 +1293,21 @@ async function dataSection(box) {
   };
   const rv = $("#backupReveal", box);
   if (rv) rv.onclick = () => attempt(() => api("POST", "/api/backups/reveal"));
+  const setCopy = async dir => {
+    const r = await attempt(() => api("PUT", "/api/backups/settings", { copy_to: dir }));
+    if (r) { toast(dir ? "Extra copy turned on. Copying now…" : "Extra copy turned off", "ok"); setTimeout(() => box.isConnected && dataSection(box), dir ? 1500 : 0); }
+  };
+  const ci = $("#copyICloud", box);
+  if (ci) ci.onclick = () => setCopy(d.icloud);
+  const cp = $("#copyPick", box);
+  if (cp) cp.onclick = async () => {
+    cp.disabled = true;
+    const r = await attempt(() => api("POST", "/api/pick-folder", { start: d.copy_to || "", prompt: "Choose where to keep an extra copy of your backups" }));
+    cp.disabled = false;
+    if (r && r.path) setCopy(r.path);
+  };
+  const co = $("#copyOff", box);
+  if (co) co.onclick = () => setCopy("");
   const rc = $("#restoreCancel", box);
   if (rc) rc.onclick = async () => { if (await attempt(() => api("DELETE", "/api/backups/restore"))) { toast("Restore cancelled", "ok"); dataSection(box); } };
   $$("[data-restore]", box).forEach(b => b.onclick = async () => {
@@ -1304,6 +1320,20 @@ async function dataSection(box) {
     if (!ok) return;
     if (await attempt(() => api("POST", `/api/backups/${encodeURIComponent(x.name)}/restore`))) { toast("Quit and reopen Khinetic to finish restoring", "ok"); dataSection(box); }
   });
+}
+
+function copyRowHTML(d) {
+  if (!d.copy_to) return `<div class="copy-row">
+      <span>${svg(ICON.folder, 16)}<span><b>Extra copy</b><small>Keep a second set somewhere else, like iCloud Drive, in case this Mac is lost or its disk fails.</small></span></span>
+      <span class="copy-acts">${d.icloud ? `<button type="button" id="copyICloud">Use iCloud Drive</button>` : ""}<button type="button" id="copyPick">Choose folder…</button></span>
+    </div>`;
+  const where = `${d.copy_to.replace(/^\/Users\/[^/]+/, "~")}/${d.copy_folder}`;
+  const pretty = d.icloud && d.copy_to === d.icloud ? `iCloud Drive/${d.copy_folder}` : where;
+  const st = d.copy.error ? `<span class="copy-err">${svg(ICON.warn, 13)}The last copy failed: ${esc(d.copy.error)}</span>` : d.copy.at ? `Copied ${esc(ago(d.copy.at))}` : "Copied with each new backup";
+  return `<div class="copy-row on">
+      <span>${svg(ICON.folder, 16)}<span><b>Extra copy in <code>${esc(pretty)}</code></b><small>${st}</small></span></span>
+      <span class="copy-acts"><button type="button" id="copyPick">Change…</button><button type="button" id="copyOff">Turn off</button></span>
+    </div>`;
 }
 
 const TINTS = ["var(--accent-soft)", "var(--lead-soft)", "var(--qa-soft)", "var(--pm-soft)", "var(--helper-soft)", "var(--qapm-soft)"];
