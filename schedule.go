@@ -396,8 +396,8 @@ func (s *Store) setScheduleRunCard(runID, cardID int64) {
 	_, _ = s.db.Exec(`UPDATE schedule_runs SET card_id=? WHERE id=?`, cardID, runID)
 }
 
-func (s *Store) finishScheduleRun(id int64, status, msg string, cost float64) {
-	_, _ = s.db.Exec(`UPDATE schedule_runs SET status=?, error=?, cost_usd=? WHERE id=?`, status, msg, cost, id)
+func (s *Store) finishScheduleRun(id int64, status, msg string, cost float64, tokens int64) {
+	_, _ = s.db.Exec(`UPDATE schedule_runs SET status=?, error=?, cost_usd=?, tokens=? WHERE id=?`, status, msg, cost, tokens, id)
 }
 
 func (s *Store) ScheduleRuns(scheduleID int64, limit int) ([]ScheduleRun, error) {
@@ -417,10 +417,11 @@ func (s *Store) ScheduleRuns(scheduleID int64, limit int) ([]ScheduleRun, error)
 	return out, rows.Err()
 }
 
-func (s *Store) runCostSince(sessionID int64, since string) float64 {
+func (s *Store) runUsageSince(sessionID int64, since string) (float64, int64) {
 	var c float64
-	_ = s.db.QueryRow(`SELECT COALESCE(SUM(cost_usd),0) FROM runs WHERE session_id=? AND started_at>=?`, sessionID, since).Scan(&c)
-	return c
+	var t int64
+	_ = s.db.QueryRow(`SELECT COALESCE(SUM(cost_usd),0), COALESCE(SUM(`+runTokensSQL+`),0) FROM runs WHERE session_id=? AND started_at>=?`, sessionID, since).Scan(&c, &t)
+	return c, t
 }
 
 const maxScheduleBudget = 10000
@@ -624,7 +625,8 @@ func (a *App) runClaimed(x Schedule, firedAt string, slot *atomic.Int64) {
 	case err != nil:
 		status, msg = SchedFailed, err.Error()
 	}
-	a.store.finishScheduleRun(id, status, msg, a.store.runCostSince(s.ID, started))
+	cost, tokens := a.store.runUsageSince(s.ID, started)
+	a.store.finishScheduleRun(id, status, msg, cost, tokens)
 	if status == SchedRan && x.PostCard {
 		a.postScheduleCard(x, s, id, firedAt)
 	}

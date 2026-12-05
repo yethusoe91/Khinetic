@@ -1855,22 +1855,24 @@ async function overviewView(p, pane) {
 
 function spendHTML(u) {
   const days = u.days, money = v => `$${v.toFixed(2)}`;
-  const top = Math.max(...days.map(d => d.chat_usd + d.sched_usd), 0.01);
-  const week = days.reduce((s, d) => s + d.chat_usd + d.sched_usd, 0);
-  const sched = days.reduce((s, d) => s + d.sched_usd, 0);
+  const tot = d => d.chat_tokens + d.sched_tokens;
+  const top = Math.max(...days.map(tot), 1);
+  const week = days.reduce((n, d) => n + tot(d), 0);
+  const sched = days.reduce((n, d) => n + d.sched_tokens, 0);
+  const usd = days.reduce((n, d) => n + d.chat_usd + d.sched_usd, 0);
   const label = d => new Date(d.day + "T12:00:00").toLocaleDateString([], { weekday: "short" });
   const bars = days.map((d, i) => {
-    const tot = d.chat_usd + d.sched_usd;
-    const tip = `${new Date(d.day + "T12:00:00").toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" })}: ${money(tot)}${d.sched_usd ? ` (${money(d.sched_usd)} scheduled)` : ""}`;
+    const t = tot(d), cost = d.chat_usd + d.sched_usd;
+    const tip = `${new Date(d.day + "T12:00:00").toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" })}: ${tokens(t)} tokens${d.sched_tokens ? `, ${tokens(d.sched_tokens)} scheduled` : ""}${cost ? ` · about ${money(cost)}` : ""}`;
     return `<li class="${i === days.length - 1 ? "today" : ""}" title="${esc(tip)}" aria-label="${esc(tip)}">
-      <span class="sp-val">${tot ? money(tot) : ""}</span>
-      <span class="sp-bar"><i class="sp-sched" style="height:${(d.sched_usd / top) * 100}%"></i><i class="sp-chat" style="height:${(d.chat_usd / top) * 100}%"></i></span>
+      <span class="sp-val">${t ? tokens(t) : ""}</span>
+      <span class="sp-bar"><i class="sp-sched" style="height:${(d.sched_tokens / top) * 100}%"></i><i class="sp-chat" style="height:${(d.chat_tokens / top) * 100}%"></i></span>
       <span class="sp-day">${i === days.length - 1 ? "Today" : esc(label(d))}</span></li>`;
   }).join("");
   return `<section class="ov-card ov-spend">
-    <h2>Spending <span class="sp-total">${money(week)} in 7 days</span></h2>
+    <h2>Usage <span class="sp-total">${tokens(week)} tokens in 7 days${usd ? `<small> · about ${money(usd)}</small>` : ""}</span></h2>
     ${week ? `<ol class="spend">${bars}</ol>
-    <span class="sp-legend"><span><i class="sp-chat"></i>Chats and cards</span><span><i class="sp-sched"></i>Scheduled${sched ? ` · ${money(sched)}` : ""}</span><a href="#/metrics">All usage</a></span>` : `<p class="home-quiet">No Claude usage in the last 7 days.</p>`}
+    <span class="sp-legend"><span><i class="sp-chat"></i>Chats and cards</span><span><i class="sp-sched"></i>Scheduled${sched ? ` · ${tokens(sched)}` : ""}</span><a href="#/metrics">All usage</a></span>` : `<p class="home-quiet">No Claude usage in the last 7 days.</p>`}
   </section>`;
 }
 

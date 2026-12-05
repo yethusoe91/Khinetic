@@ -198,6 +198,7 @@ func OpenStore(path string) (*Store, error) {
 		`ALTER TABLE schedules ADD COLUMN trial INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE schedules ADD COLUMN post_card INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE schedule_runs ADD COLUMN card_id INTEGER REFERENCES cards(id) ON DELETE SET NULL`,
+		`ALTER TABLE schedule_runs ADD COLUMN tokens INTEGER NOT NULL DEFAULT 0`,
 		`CREATE TABLE IF NOT EXISTS queued (
   id INTEGER PRIMARY KEY,
   session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
