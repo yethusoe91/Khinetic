@@ -521,7 +521,20 @@ await uc("21 Schedule an agent run", async () => {
   await waitFor("document.querySelector('.modal-card button.danger')", "confirm delete");
   await ev("document.querySelector('.modal-card button.danger').click()");
   await waitFor(`!document.querySelector('.sched-card[data-id="${sc.id}"]')`, "deleted");
-  return `weekly schedule saved, Run now ran in chat ${last.session_id}, paused, deleted`;
+  await go(`#/p/${ctx.pid}/chat/${ctx.pmChat}`);
+  await waitFor("document.querySelector('#schedBtn') && document.querySelector('#input')", "chat composer");
+  await type("#input", "Summarise today's changes.");
+  await ev("document.querySelector('#schedBtn').click()");
+  await waitFor("document.querySelector('#schedForm')", "form from chat");
+  check(await ev("document.querySelector('#schedForm [name=prompt]').value === \"Summarise today's changes.\""), "prompt not carried over");
+  check(!(await ev("document.querySelector('#schedForm .sched-chat')")), "same/new chat choice shown for a chat schedule");
+  await type("#schedForm [name=title]", "From chat");
+  await ev("document.querySelector('#schedForm').requestSubmit()");
+  let fromChat;
+  for (let i = 0; i < 30; i++) { fromChat = (await api(`/api/projects/${ctx.pid}/schedules`)).find(x => x.title === "From chat"); if (fromChat) break; await sleep(100); }
+  check(fromChat?.session_id === ctx.pmChat && !fromChat.fresh, "chat link " + JSON.stringify(fromChat));
+  await fetch(`${base}/api/schedules/${fromChat.id}`, { method: "DELETE", headers: { Origin: base } });
+  return `weekly schedule saved, Run now ran in chat ${last.session_id}, paused, deleted; scheduled from a chat into chat ${ctx.pmChat}`;
 });
 
 await uc("22 Delete the project", async () => {

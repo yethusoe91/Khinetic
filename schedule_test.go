@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -206,12 +207,29 @@ echo '{"type":"result","session_id":"fake-t","result":"ok","total_cost_usd":0.01
 	if err := a.store.DeleteSession(*r.SessionID); err != nil {
 		t.Fatal(err)
 	}
-	x, _ = a.store.Schedule(x.ID)
-	a.runSchedule(x, now())
-	r = waitScheduleRun(t, a.store, x.ID)
 	got, _ := a.store.Schedule(x.ID)
-	if r.Status != SchedFailed || !got.Paused || got.NextAt != "" {
-		t.Fatalf("deleted chat should pause: run %+v schedule %+v", r, got)
+	runs, _ := a.store.ScheduleRuns(x.ID, 1)
+	if !got.Paused || got.NextAt != "" || len(runs) != 1 || runs[0].Status != SchedFailed || runs[0].Error != chatGoneMsg {
+		t.Fatalf("deleted chat should pause: runs %+v schedule %+v", runs, got)
+	}
+	var resumed Schedule
+	do(t, h, "PUT", fmt.Sprintf("/api/schedules/%d", x.ID), map[string]any{"title": "Check", "agent": "lead", "prompt": "Check", "repeat": "daily", "at": "09:00"}).json(t, &resumed)
+	a.runSchedule(resumed, now())
+	r = waitScheduleRun(t, a.store, x.ID)
+	if r.Status != SchedRan || r.SessionID == nil {
+		t.Fatalf("resume should post to a new chat: %+v", r)
+	}
+
+	fr, _ := cleanSchedule(Schedule{Agent: "lead", Prompt: "Fresh", Repeat: RepeatDaily, At: "09:00", Fresh: true}, time.Now())
+	fr.ProjectID = p.ID
+	fr, _ = a.store.CreateSchedule(fr)
+	a.runSchedule(fr, now())
+	waitScheduleRun(t, a.store, fr.ID)
+	var linked Schedule
+	do(t, h, "PUT", fmt.Sprintf("/api/schedules/%d", fr.ID), map[string]any{"title": "Fresh", "agent": "lead", "prompt": "Fresh", "repeat": "daily", "at": "09:00", "fresh": false}).json(t, &linked)
+	a.runSchedule(linked, now())
+	if r := waitScheduleRun(t, a.store, fr.ID); r.Status != SchedRan {
+		t.Fatalf("fresh to same-chat switch should run, got %+v", r)
 	}
 
 	y, _ := cleanSchedule(Schedule{Agent: "lead", Prompt: "Due", Repeat: RepeatDaily, At: "09:00"}, time.Now())
@@ -224,6 +242,10 @@ echo '{"type":"result","session_id":"fake-t","result":"ok","total_cost_usd":0.01
 	if saved.NextAt != due || saved.Title != "Renamed" {
 		t.Fatalf("edit dropped the due run: %+v", saved)
 	}
+	do(t, h, "PUT", fmt.Sprintf("/api/schedules/%d", y.ID), map[string]any{"title": "Renamed", "agent": "lead", "prompt": "Due", "repeat": "daily", "at": "18:00"}).json(t, &saved)
+	if saved.NextAt == due {
+		t.Fatalf("a new time should replace the due run: %+v", saved)
+	}
 
 	for i := 0; i < scheduleRunsKept+5; i++ {
 		_, _ = a.store.addScheduleRun(ScheduleRun{ScheduleID: y.ID, FiredAt: now(), Status: SchedMissed})
@@ -232,5 +254,73 @@ echo '{"type":"result","session_id":"fake-t","result":"ok","total_cost_usd":0.01
 	_ = a.store.db.QueryRow(`SELECT COUNT(*) FROM schedule_runs WHERE schedule_id=?`, y.ID).Scan(&n)
 	if n != scheduleRunsKept {
 		t.Fatalf("kept %d runs", n)
+	}
+}
+
+func TestScheduleRunCap(t *testing.T) {
+	fakeClaude(t, `head -n 1 >/dev/null
+echo '{"type":"result","session_id":"fake-c","result":"ok","total_cost_usd":0.01}'
+`)
+	a := newTestApp(t)
+	p := mustProject(t, a.store, "P")
+	mk := func(late time.Duration) Schedule {
+		x, _ := cleanSchedule(Schedule{Agent: "lead", Prompt: "Go", Repeat: RepeatDaily, At: "09:00"}, time.Now())
+		x.ProjectID = p.ID
+		x, _ = a.store.CreateSchedule(x)
+		_, _ = a.store.db.Exec(`UPDATE schedules SET next_at=? WHERE id=?`, time.Now().Add(-late).UTC().Format(time.RFC3339), x.ID)
+		x, _ = a.store.Schedule(x.ID)
+		return x
+	}
+	due, old := mk(time.Minute), mk(13*time.Hour)
+	for i := int64(0); i < maxRuns; i++ {
+		schedBusy.Store(-1-i, new(atomic.Int64))
+	}
+	t.Cleanup(func() {
+		for i := int64(0); i < maxRuns; i++ {
+			schedBusy.Delete(-1 - i)
+		}
+	})
+
+	a.fireSchedules(time.Now())
+	if r := waitScheduleRun(t, a.store, old.ID); r.Status != SchedMissed {
+		t.Fatalf("late run should be recorded as missed even when full: %+v", r)
+	}
+	if runs, _ := a.store.ScheduleRuns(due.ID, 10); len(runs) != 0 {
+		t.Fatalf("started while full: %+v", runs)
+	}
+	if got, _ := a.store.Schedule(due.ID); got.NextAt != due.NextAt {
+		t.Fatalf("due run lost while full: %q -> %q", due.NextAt, got.NextAt)
+	}
+
+	for i := int64(0); i < maxRuns; i++ {
+		schedBusy.Delete(-1 - i)
+	}
+	a.fireSchedules(time.Now())
+	if r := waitScheduleRun(t, a.store, due.ID); r.Status != SchedRan {
+		t.Fatalf("did not run once a slot freed: %+v", r)
+	}
+
+	slow := mk(time.Minute)
+	schedBusy.Store(slow.ID, new(atomic.Int64))
+	a.fireSchedules(time.Now())
+	schedBusy.Delete(slow.ID)
+	if r := waitScheduleRun(t, a.store, slow.ID); r.Status != SchedSkipped {
+		t.Fatalf("overlapping fire should be skipped: %+v", r)
+	}
+
+	busy := new(atomic.Int64)
+	busy.Store(12345)
+	schedBusy.Store(int64(-99), busy)
+	a.runner.mu.Lock()
+	a.runner.runs[12345] = &RunState{SessionID: 12345}
+	a.runner.mu.Unlock()
+	t.Cleanup(func() {
+		schedBusy.Delete(int64(-99))
+		a.runner.mu.Lock()
+		delete(a.runner.runs, 12345)
+		a.runner.mu.Unlock()
+	})
+	if n := a.schedPending(); n != 0 {
+		t.Fatalf("a started scheduled run is counted twice: pending %d", n)
 	}
 }
