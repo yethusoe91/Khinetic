@@ -116,7 +116,7 @@ func (a *App) runFinished(runID int64) {
 		return
 	}
 	b, _ := json.Marshal(n)
-	if a.desktop != nil && a.events.Len() == 0 {
+	if a.desktop != nil && a.events.Len() == 0 && !(scheduledSession(n.SessionID) && inQuietHours(time.Now())) {
 		title, body := n.text()
 		go a.desktop(title, body)
 	}

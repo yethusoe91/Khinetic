@@ -1935,7 +1935,7 @@ async function schedulesView(p, pane) {
   ]);
   if (!pane.isConnected) return;
   pane.innerHTML = `<div class="sched">
-    <header class="sched-head"><div><h2>Schedules</h2><p class="muted">Agents run these prompts on their own, in your Mac's time. Each run uses Claude tokens.</p>${budget && list.length ? `<p class="sched-budget">${budgetLine(budget)}</p>` : ""}</div>
+    <header class="sched-head"><div><h2>Schedules</h2><p class="muted">Agents run these prompts on their own, in your Mac's time. Each run uses Claude tokens. Runs between 8 PM and 8 AM are summed up in one notification at 8 AM.</p>${budget && list.length ? `<p class="sched-budget">${budgetLine(budget)}</p>` : ""}</div>
       <button type="button" class="primary" id="schedNew">${svg(ICON.plus, 15)}New schedule</button></header>
     ${list.length ? `<div class="sched-list">${list.map(x => schedCardHTML(p, x)).join("")}</div>` : `<div class="sched-empty"><div class="empty-icon">${svg(ICON.clock, 26)}</div><h3>Nothing scheduled</h3><p>Pick an idea to start from, or make your own.</p>
       <div class="sched-ideas">${SCHED_EXAMPLES.map((e, i) => `<button type="button" data-idea="${i}" class="${pc(e.agent)}">${initials(e.agent, "sm")}<span><b>${esc(e.title)}</b><small>${esc(persona(e.agent).name)} · ${esc(schedRule(e))}</small></span></button>`).join("")}</div></div>`}
@@ -4081,6 +4081,11 @@ function openSearch() {
 function listen() {
   const es = new EventSource("/api/events");
   es.addEventListener("run", e => onRunFinished(JSON.parse(e.data)));
+  es.addEventListener("digest", e => {
+    const d = JSON.parse(e.data);
+    const bits = [d.ran && `${d.ran} ran`, d.failed && `${d.failed} failed`, d.skipped && `${d.skipped} skipped`, d.cost_usd && `$${d.cost_usd.toFixed(2)}`].filter(Boolean).join(" · ");
+    toast(`Overnight: ${bits}`, d.failed ? "err" : "ok");
+  });
   es.addEventListener("reminder", e => onReminder(JSON.parse(e.data)));
   es.addEventListener("notes", () => window.padReload?.());
   es.addEventListener("update", () => loadUpdate());

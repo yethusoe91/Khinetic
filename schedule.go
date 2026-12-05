@@ -470,8 +470,10 @@ func (a *App) scheduleLoop(ctx context.Context) {
 	a.store.clearStaleScheduleRuns()
 	t := time.NewTicker(scheduleEvery)
 	defer t.Stop()
+	nn := &nightNotes{last: time.Now()}
 	for {
 		a.fireSchedules(time.Now())
+		a.maybeNightDigest(nn, time.Now())
 		select {
 		case <-ctx.Done():
 			return
