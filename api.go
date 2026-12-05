@@ -432,6 +432,7 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 	a.stickyRoutes(mux)
 	a.scheduleRoutes(mux)
 	a.backupRoutes(mux)
+	a.exportRoutes(mux)
 	a.statusRoutes(mux)
 	mux.HandleFunc("GET /api/search", a.search)
 	mux.HandleFunc("POST /api/sessions/{id}/attachments", a.uploadAttachment)
@@ -796,13 +797,7 @@ func (a *App) artifactRaw(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
 	if r.URL.Query().Has("download") || x.Kind == "markdown" {
-		name := strings.Map(func(c rune) rune {
-			if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' {
-				return c
-			}
-			return '-'
-		}, x.Title)
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.%s"`, strings.Trim(name, "-"), t.ext))
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.%s"`, fileSlug(x.Title, "artifact"), t.ext))
 	}
 	_, _ = io.WriteString(w, x.Content)
 }

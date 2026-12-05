@@ -90,6 +90,7 @@ type Schedule struct {
 	Fresh     bool         `json:"fresh"`
 	Paused    bool         `json:"paused"`
 	Trial     bool         `json:"trial"`
+	PostCard  bool         `json:"post_card"`
 	SessionID *int64       `json:"session_id"`
 	CreatedAt string       `json:"created_at"`
 	Last      *ScheduleRun `json:"last"`
@@ -105,14 +106,15 @@ type ScheduleRun struct {
 	Status     string  `json:"status"`
 	Error      string  `json:"error"`
 	CostUSD    float64 `json:"cost_usd"`
+	CardID     *int64  `json:"card_id"`
 }
 
-const scheduleCols = `id,project_id,title,agent,prompt,repeat,days,every,at_time,start_at,next_at,fresh,paused,trial,session_id,created_at`
+const scheduleCols = `id,project_id,title,agent,prompt,repeat,days,every,at_time,start_at,next_at,fresh,paused,trial,post_card,session_id,created_at`
 
 func scanSchedule(row interface{ Scan(...any) error }) (Schedule, error) {
 	var x Schedule
 	var days int
-	err := row.Scan(&x.ID, &x.ProjectID, &x.Title, &x.Agent, &x.Prompt, &x.Repeat, &days, &x.Every, &x.At, &x.Start, &x.NextAt, &x.Fresh, &x.Paused, &x.Trial, &x.SessionID, &x.CreatedAt)
+	err := row.Scan(&x.ID, &x.ProjectID, &x.Title, &x.Agent, &x.Prompt, &x.Repeat, &days, &x.Every, &x.At, &x.Start, &x.NextAt, &x.Fresh, &x.Paused, &x.Trial, &x.PostCard, &x.SessionID, &x.CreatedAt)
 	x.Days = maskDays(days)
 	return x, err
 }
@@ -310,8 +312,8 @@ func (s *Store) CreateSchedule(x Schedule) (Schedule, error) {
 	if n >= maxSchedules {
 		return x, invalid("a project can have at most %d schedules", maxSchedules)
 	}
-	res, err := s.db.Exec(`INSERT INTO schedules(project_id,title,agent,prompt,repeat,days,every,at_time,start_at,next_at,fresh,paused,trial,session_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		x.ProjectID, x.Title, x.Agent, x.Prompt, x.Repeat, daysMask(x.Days), x.Every, x.At, x.Start, x.NextAt, x.Fresh, x.Paused, x.Trial, x.SessionID, now())
+	res, err := s.db.Exec(`INSERT INTO schedules(project_id,title,agent,prompt,repeat,days,every,at_time,start_at,next_at,fresh,paused,trial,post_card,session_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		x.ProjectID, x.Title, x.Agent, x.Prompt, x.Repeat, daysMask(x.Days), x.Every, x.At, x.Start, x.NextAt, x.Fresh, x.Paused, x.Trial, x.PostCard, x.SessionID, now())
 	if err != nil {
 		return x, err
 	}
@@ -320,8 +322,8 @@ func (s *Store) CreateSchedule(x Schedule) (Schedule, error) {
 }
 
 func (s *Store) UpdateSchedule(x Schedule) (Schedule, error) {
-	res, err := s.db.Exec(`UPDATE schedules SET title=?,agent=?,prompt=?,repeat=?,days=?,every=?,at_time=?,start_at=?,next_at=?,fresh=?,paused=?,trial=? WHERE id=?`,
-		x.Title, x.Agent, x.Prompt, x.Repeat, daysMask(x.Days), x.Every, x.At, x.Start, x.NextAt, x.Fresh, x.Paused, x.Trial, x.ID)
+	res, err := s.db.Exec(`UPDATE schedules SET title=?,agent=?,prompt=?,repeat=?,days=?,every=?,at_time=?,start_at=?,next_at=?,fresh=?,paused=?,trial=?,post_card=? WHERE id=?`,
+		x.Title, x.Agent, x.Prompt, x.Repeat, daysMask(x.Days), x.Every, x.At, x.Start, x.NextAt, x.Fresh, x.Paused, x.Trial, x.PostCard, x.ID)
 	if err != nil {
 		return x, err
 	}
@@ -390,12 +392,16 @@ func (s *Store) pauseSchedulesForChat(sessionID int64) []int64 {
 	return projects
 }
 
+func (s *Store) setScheduleRunCard(runID, cardID int64) {
+	_, _ = s.db.Exec(`UPDATE schedule_runs SET card_id=? WHERE id=?`, cardID, runID)
+}
+
 func (s *Store) finishScheduleRun(id int64, status, msg string, cost float64) {
 	_, _ = s.db.Exec(`UPDATE schedule_runs SET status=?, error=?, cost_usd=? WHERE id=?`, status, msg, cost, id)
 }
 
 func (s *Store) ScheduleRuns(scheduleID int64, limit int) ([]ScheduleRun, error) {
-	rows, err := s.db.Query(`SELECT id,schedule_id,session_id,fired_at,status,error,cost_usd FROM schedule_runs WHERE schedule_id=? ORDER BY id DESC LIMIT ?`, scheduleID, limit)
+	rows, err := s.db.Query(`SELECT id,schedule_id,session_id,fired_at,status,error,cost_usd,card_id FROM schedule_runs WHERE schedule_id=? ORDER BY id DESC LIMIT ?`, scheduleID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -403,7 +409,7 @@ func (s *Store) ScheduleRuns(scheduleID int64, limit int) ([]ScheduleRun, error)
 	out := []ScheduleRun{}
 	for rows.Next() {
 		var r ScheduleRun
-		if err := rows.Scan(&r.ID, &r.ScheduleID, &r.SessionID, &r.FiredAt, &r.Status, &r.Error, &r.CostUSD); err != nil {
+		if err := rows.Scan(&r.ID, &r.ScheduleID, &r.SessionID, &r.FiredAt, &r.Status, &r.Error, &r.CostUSD, &r.CardID); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -619,6 +625,32 @@ func (a *App) runClaimed(x Schedule, firedAt string, slot *atomic.Int64) {
 		status, msg = SchedFailed, err.Error()
 	}
 	a.store.finishScheduleRun(id, status, msg, a.store.runCostSince(s.ID, started))
+	if status == SchedRan && x.PostCard {
+		a.postScheduleCard(x, s, id, firedAt)
+	}
+}
+
+const maxCardBody = 20000
+
+func (a *App) postScheduleCard(x Schedule, s Session, runID int64, firedAt string) {
+	reply := strings.TrimSpace(a.store.LastAssistant(s.ID))
+	if reply == "" {
+		return
+	}
+	if len(reply) > maxCardBody {
+		reply = strings.ToValidUTF8(reply[:maxCardBody], "") + "\n\n…"
+	}
+	day := time.Now()
+	if t, err := time.Parse(time.RFC3339, firedAt); err == nil {
+		day = t.Local()
+	}
+	c, err := a.store.SaveCard(Card{ProjectID: x.ProjectID, Title: x.Title + " · " + day.Format("Mon Jan 2"), Body: reply, Column: "todo", Kind: "task", By: x.Agent})
+	if err != nil {
+		log.Printf("schedule %d: could not post card: %v", x.ID, err)
+		return
+	}
+	a.store.setScheduleRunCard(runID, c.ID)
+	a.events.Publish(x.ProjectID)
 }
 
 func (a *App) scheduleRoutes(mux *http.ServeMux) {
@@ -634,10 +666,11 @@ func (a *App) scheduleRoutes(mux *http.ServeMux) {
 		Fresh  bool   `json:"fresh"`
 		Paused bool   `json:"paused"`
 		Trial  bool   `json:"trial"`
+		Card   bool   `json:"post_card"`
 		Chat   *int64 `json:"session_id"`
 	}
 	fromInput := func(in input) Schedule {
-		return Schedule{Title: in.Title, Agent: in.Agent, Prompt: in.Prompt, Repeat: in.Repeat, Days: in.Days, Every: in.Every, At: in.At, Start: in.Start, Fresh: in.Fresh, Paused: in.Paused, Trial: in.Trial}
+		return Schedule{Title: in.Title, Agent: in.Agent, Prompt: in.Prompt, Repeat: in.Repeat, Days: in.Days, Every: in.Every, At: in.At, Start: in.Start, Fresh: in.Fresh, Paused: in.Paused, Trial: in.Trial, PostCard: in.Card}
 	}
 	mux.HandleFunc("GET /api/projects/{id}/schedules", func(w http.ResponseWriter, r *http.Request) {
 		pid, _ := pathID(r, "id")
@@ -775,7 +808,9 @@ func (a *App) scheduleRoutes(mux *http.ServeMux) {
 			return
 		}
 		go a.runSchedule(x, now())
+		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"ok":true}`))
 	})
 	mux.HandleFunc("GET /api/schedules/{id}/runs", func(w http.ResponseWriter, r *http.Request) {
 		id, _ := pathID(r, "id")

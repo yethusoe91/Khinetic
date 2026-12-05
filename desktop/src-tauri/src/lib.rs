@@ -564,6 +564,10 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let search = MenuItem::with_id(app, "search", "Search…", true, Some("CmdOrCtrl+K"))?;
     let reload = MenuItem::with_id(app, "reload", "Reload", true, Some("CmdOrCtrl+R"))?;
     let data = MenuItem::with_id(app, "data", "Show Data Folder", true, None::<&str>)?;
+    let new_chat = MenuItem::with_id(app, "new-chat", "New Chat", true, Some("CmdOrCtrl+N"))?;
+    let new_card = MenuItem::with_id(app, "new-card", "New Card", true, Some("CmdOrCtrl+Shift+N"))?;
+    let keys = MenuItem::with_id(app, "shortcuts", "Keyboard Shortcuts", true, Some("CmdOrCtrl+/"))?;
+    let file = Submenu::with_items(app, "File", true, &[&new_chat, &new_card])?;
     let app_menu = Submenu::with_items(
         app,
         "Khinetic",
@@ -622,8 +626,8 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &PredefinedMenuItem::close_window(app, None)?,
         ],
     )?;
-    let help = Submenu::with_items(app, "Help", true, &[&data])?;
-    Menu::with_items(app, &[&app_menu, &edit, &view, &window, &help])
+    let help = Submenu::with_items(app, "Help", true, &[&keys, &data])?;
+    Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window, &help])
 }
 
 fn on_menu(app: &AppHandle, id: &str) {
@@ -637,6 +641,12 @@ fn on_menu(app: &AppHandle, id: &str) {
             show(app);
             if let Some(w) = app.get_webview_window(MAIN) {
                 let _ = w.eval("document.querySelector('#searchBtn') && document.querySelector('#searchBtn').click()");
+            }
+        }
+        "new-chat" | "new-card" | "shortcuts" => {
+            show(app);
+            if let Some(w) = app.get_webview_window(MAIN) {
+                let _ = w.eval(&format!("window.khShortcut && window.khShortcut({:?})", id));
             }
         }
         "reload" => {

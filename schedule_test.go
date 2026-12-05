@@ -428,3 +428,47 @@ echo '{"type":"result","session_id":"fake-t","result":"ok","total_cost_usd":0.05
 		t.Fatal("trial chat became the schedule's chat")
 	}
 }
+
+func TestSchedulePostCard(t *testing.T) {
+	fakeClaude(t, `head -n 1 >/dev/null
+echo '{"type":"assistant","session_id":"fake-c","message":{"content":[{"type":"text","text":"All 12 checks passed."}]}}'
+echo '{"type":"result","session_id":"fake-c","result":"All 12 checks passed.","total_cost_usd":0.02}'
+`)
+	a := newTestApp(t)
+	h := a.routes()
+	p := mustProject(t, a.store, "P")
+	var x Schedule
+	do(t, h, "POST", fmt.Sprintf("/api/projects/%d/schedules", p.ID), map[string]any{"title": "Nightly check", "agent": "qa", "prompt": "Check", "repeat": "daily", "at": "22:00", "post_card": true}).json(t, &x)
+	if !x.PostCard {
+		t.Fatalf("created %+v", x)
+	}
+	a.runSchedule(x, now())
+	var runs []ScheduleRun
+	for i := 0; i < 100; i++ {
+		runs, _ = a.store.ScheduleRuns(x.ID, 1)
+		if len(runs) == 1 && runs[0].CardID != nil {
+			break
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	if len(runs) != 1 || runs[0].CardID == nil {
+		t.Fatalf("run did not post a card: %+v", runs)
+	}
+	c, err := a.store.Card(*runs[0].CardID)
+	if err != nil || c.Column != "todo" || !strings.HasPrefix(c.Title, "Nightly check · ") || !strings.Contains(c.Body, "All 12 checks passed.") {
+		t.Fatalf("card %+v %v", c, err)
+	}
+	evs, _ := a.store.CardEvents(c.ID)
+	if len(evs) == 0 || evs[0].Actor != "qa" {
+		t.Fatalf("card events %+v", evs)
+	}
+
+	do(t, h, "PUT", fmt.Sprintf("/api/schedules/%d", x.ID), map[string]any{"title": "Nightly check", "agent": "qa", "prompt": "Check", "repeat": "daily", "at": "22:00", "post_card": false})
+	x, _ = a.store.Schedule(x.ID)
+	a.runSchedule(x, now())
+	waitScheduleRun(t, a.store, x.ID)
+	cards, _ := a.store.Cards(p.ID)
+	if len(cards) != 1 {
+		t.Fatalf("turned off, still posted: %d cards", len(cards))
+	}
+}

@@ -567,6 +567,32 @@ await uc("22 Back up now, ask for a restore, cancel it", async () => {
   return `backup ${top.name} saved and listed; restore queued for next start, then cancelled`;
 });
 
+await uc("22b Schedule posts its result as a card; keyboard shortcuts", async () => {
+  const x = await api(`/api/projects/${ctx.pid}/schedules`, { method: "POST", body: JSON.stringify({ title: "Morning notes", agent: "pm", prompt: "Summarize the board", repeat: "daily", at: "07:00", post_card: true }) });
+  check(x.post_card, "post_card not saved");
+  const started = await api(`/api/schedules/${x.id}/run`, { method: "POST" });
+  check(started.ok, "run now did not answer with JSON");
+  let run = null;
+  for (let i = 0; i < 60 && !run; i++) { await sleep(250); const rs = await api(`/api/schedules/${x.id}/runs`); if (rs[0]?.card_id) run = rs[0]; }
+  check(run, "no card posted");
+  await go(`#/p/${ctx.pid}/schedules`);
+  await waitFor(`document.querySelector('[data-run-card="${run.card_id}"]')`, "card link");
+  await ev(`document.querySelector('[data-run-card="${run.card_id}"]').click()`);
+  await waitFor("document.querySelector('.modal-card h3')?.textContent.includes('Morning notes')", "posted card opens");
+  await esc();
+  await waitFor("document.querySelector('#modal').hidden", "card closed");
+  await ev("document.activeElement.blur()");
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "?", code: "Slash", modifiers: 8, windowsVirtualKeyCode: 191 });
+  await waitFor("document.querySelector('.keys-card')", "shortcut sheet");
+  await shot("22b-shortcuts");
+  await esc();
+  await waitFor("document.querySelector('#modal').hidden", "sheet closed");
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "3", code: "Digit3", modifiers: 1, windowsVirtualKeyCode: 51 });
+  await waitFor("location.hash.endsWith('/board')", "alt+3 opens board");
+  await api(`/api/schedules/${x.id}`, { method: "DELETE" }).catch(() => {});
+  return `card #${run.card_id} posted and opened; ? sheet, ⌥3 board`;
+});
+
 await uc("23 Delete the project", async () => {
   await go(`#/p/${ctx.pid}/settings`);
   await ev("document.querySelector('#delProj').click()");

@@ -59,7 +59,8 @@ async function api(method, path, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!r.ok) throw new Error((await r.text()).trim() || r.statusText);
-  return r.json();
+  const text = await r.text();
+  return text ? JSON.parse(text) : {};
 }
 
 function toast(msg, kind = "err", href = "") {
@@ -702,6 +703,72 @@ async function setPinned(id, on) {
   const ok = await attempt(() => api("PATCH", `/api/sessions/${id}`, { pinned: on }));
   if (ok) toast(on ? "Chat pinned" : "Chat unpinned", "ok");
   return ok;
+}
+
+const PROJECT_TABS = ["overview", "chat", "board", "artifacts", "schedules", "skills", "memory", "settings"];
+const TAB_INFO = { overview: ["Overview", ICON.floor], chat: ["Chat", ICON.chat], board: ["Board", ICON.board], artifacts: ["Artifacts", ICON.doc], schedules: ["Schedules", ICON.clock], skills: ["Skills", ICON.helper], memory: ["Memory", ICON.brain], settings: ["Settings", ICON.gear] };
+const NATIVE = document.documentElement.classList.contains("native-mac");
+const MAC = NATIVE || /Mac|iPhone|iPad/.test(navigator.platform);
+const KEY = NATIVE ? { mod: "⌘", shift: "⇧", aria: "Meta" } : MAC ? { mod: "⌥", shift: "⇧", aria: "Alt" } : { mod: "Alt+", shift: "Shift+", aria: "Alt" };
+
+function shortcutProject() {
+  const here = +(location.hash.match(/^#\/p\/(\d+)/)?.[1] || 0);
+  const pid = here || +(sessionStorage.getItem("lastProject") || 0) || state.projects[0]?.id;
+  return state.projects.find(p => p.id === pid);
+}
+
+const SHORTCUTS = {
+  "new-chat": () => {
+    const p = shortcutProject();
+    if (!p) return toast("Create a project first", "err");
+    if (p.default_agent) return newChat(p.id, p.default_agent);
+    newChatMenu($("#main h1") || $("#main"), p.id);
+  },
+  "new-card": () => {
+    const p = shortcutProject();
+    if (!p) return toast("Create a project first", "err");
+    cardModal(p, { column: "todo", kind: "task", priority: "normal" });
+  },
+  "shortcuts": () => shortcutSheet(),
+};
+window.khShortcut = name => { if (SHORTCUTS[name]) SHORTCUTS[name](); };
+
+function shortcutSheet() {
+  const m = KEY.mod, s = KEY.shift, cmd = MAC ? "⌘" : "Ctrl+";
+  const k = keys => keys.map(x => `<kbd>${esc(x)}</kbd>`).join("");
+  const rows = [
+    ["Search everything", k([`${cmd}K`]) + " or " + k(["/"])],
+    ["New chat", k([`${m}N`])],
+    ["New card", k([`${s}${m}N`])],
+    ["Project views, Overview to Settings", k([`${m}1`]) + " … " + k([`${m}8`])],
+    ["Show or hide the sidebar", k([`${m}B`])],
+    ["Focus mode in a chat", k([`${cmd}.`])],
+    ["Send a message", k(["Enter"]) + " · new line " + k([`${s}Enter`])],
+    ["Close a dialog or menu", k(["Esc"])],
+    ...(NATIVE ? [["Settings", k(["⌘,"])], ["Home · Garden · Summary · Metrics", k(["⇧⌘H"]) + k(["⇧⌘G"]) + k(["⇧⌘S"]) + k(["⇧⌘M"])]] : []),
+    ["This list", k(["?"])],
+  ];
+  modal(`<div class="keys-sheet"><h3>Keyboard shortcuts</h3>
+    <dl>${rows.map(([what, how]) => `<div><dt>${what}</dt><dd>${how}</dd></div>`).join("")}</dl>
+    <div class="actions"><span class="grow"></span><button type="button" class="primary" data-close>Done</button></div></div>`, el => $("[data-close]", el).focus(), { cls: "dialog keys-card" });
+}
+
+function handleShortcut(e, typing) {
+  const mod = NATIVE ? e.metaKey && !e.ctrlKey && !e.altKey : e.altKey && !e.metaKey && !e.ctrlKey;
+  if (e.key === "?" && !typing && !mod && $("#modal").hidden) return SHORTCUTS.shortcuts(), true;
+  if (!mod || (typing && !NATIVE)) return false;
+  const code = e.code;
+  if (code === "Slash") return SHORTCUTS.shortcuts(), true;
+  if (code === "KeyN") return SHORTCUTS[e.shiftKey ? "new-card" : "new-chat"](), true;
+  if (code === "KeyB" && !e.shiftKey) return $("#collapseBtn").click(), true;
+  const n = /^Digit([1-8])$/.exec(code);
+  if (n && !e.shiftKey) {
+    const here = location.hash.match(/^#\/p\/(\d+)/)?.[1];
+    const p = here ? { id: +here } : shortcutProject();
+    if (p) location.hash = `#/p/${p.id}/${PROJECT_TABS[+n[1] - 1]}`;
+    return true;
+  }
+  return false;
 }
 
 async function newChat(pid, agent) {
@@ -1675,12 +1742,12 @@ async function projectView(pid, tab, sid) {
     if (location.hash.startsWith(`#/p/${pid}/`)) { toast("That project no longer exists"); location.hash = "#/floor"; }
   }, () => {});
   sessionStorage.setItem("lastProject", pid);
-  const tabs = [["overview", "Overview", ICON.floor], ["chat", "Chat", ICON.chat], ["board", "Board", ICON.board], ["artifacts", "Artifacts", ICON.doc], ["schedules", "Schedules", ICON.clock], ["skills", "Skills", ICON.helper], ["memory", "Memory", ICON.brain], ["settings", "Settings", ICON.gear]];
+  const tabs = PROJECT_TABS.map(k => [k, ...TAB_INFO[k]]);
   const main = $("#main");
   main.innerHTML = `<header class="page-head row">
       <h1>${esc(p.name)}</h1>
     </header><div class="proj-body"><div id="pane" class="pane pane-${tab}"></div>
-    <nav class="rail" aria-label="Project views">${tabs.map(([k, l, icon]) => `<a href="#/p/${pid}/${k}" data-tab="${k}" class="${tab === k ? "on" : ""}" ${tab === k ? 'aria-current="page"' : ""} aria-label="${l}">${svg(icon, 18, 1.8)}<span class="rail-tip" aria-hidden="true">${l}</span></a>`).join("")}</nav></div>`;
+    <nav class="rail" aria-label="Project views">${tabs.map(([k, l, icon]) => `<a href="#/p/${pid}/${k}" data-tab="${k}" class="${tab === k ? "on" : ""}" ${tab === k ? 'aria-current="page"' : ""} aria-label="${l}" aria-keyshortcuts="${KEY.aria}+${PROJECT_TABS.indexOf(k) + 1}">${svg(icon, 18, 1.8)}<span class="rail-tip" aria-hidden="true">${l}<kbd>${KEY.mod}${PROJECT_TABS.indexOf(k) + 1}</kbd></span></a>`).join("")}</nav></div>`;
   const pane = $("#pane");
   if (tab === "overview") return overviewView(p, pane);
   if (tab === "chat") return chatView(p, pane, sid);
@@ -1900,7 +1967,7 @@ function nextLocal(f, from = new Date()) {
 }
 
 function schedBody(x) {
-  return { title: x.title, agent: x.agent, prompt: x.prompt, repeat: x.repeat, at: x.at, days: x.days || [], every: x.every || 0, start: x.start || "", fresh: !!x.fresh, paused: !!x.paused, trial: !!x.trial };
+  return { title: x.title, agent: x.agent, prompt: x.prompt, repeat: x.repeat, at: x.at, days: x.days || [], every: x.every || 0, start: x.start || "", fresh: !!x.fresh, paused: !!x.paused, trial: !!x.trial, post_card: !!x.post_card };
 }
 
 async function scheduleForm(p, x = {}, opts = {}) {
@@ -1929,6 +1996,7 @@ async function scheduleForm(p, x = {}, opts = {}) {
     ${opts.session ? "" : `<div class="sched-chat" role="radiogroup" aria-label="Each run">
       <label class="pick"><input type="radio" name="fresh" value="0" ${f.fresh ? "" : "checked"}><span><b>Same chat</b><small>Every run continues one chat, so the agent remembers earlier runs.</small></span></label>
       <label class="pick"><input type="radio" name="fresh" value="1" ${f.fresh ? "checked" : ""}><span><b>New chat each time</b><small>A fresh chat per run, dated in its title.</small></span></label></div>`}
+    <label class="check sched-trial"><input type="checkbox" name="post_card" ${f.post_card ? "checked" : ""}><span><b>Post the result as a card</b><small>After each run, the agent's final reply becomes a card in To do, so it shows up on the board.</small></span></label>
     <label class="check sched-trial" data-show="daily weekdays weekly hourly"><input type="checkbox" name="trial" ${f.trial ? "checked" : ""}><span><b>Try once first</b><small>Run only the next time, in a new chat, then pause so you can check the result before it repeats.</small></span></label>
     <p class="muted small">Runs use this project's permissions and Claude tokens. You can pause a schedule any time.</p>
     <div class="actions"><span class="grow"></span><button type="button" data-close>Cancel</button><button type="submit" class="primary">${isNew ? "Create schedule" : "Save changes"}</button></div>
@@ -1936,7 +2004,7 @@ async function scheduleForm(p, x = {}, opts = {}) {
     const form = $("#schedForm", el);
     const read = () => {
       const d = Object.fromEntries(new FormData(form));
-      return { ...d, days: [...form.querySelectorAll("[name=day]:checked")].map(b => +b.value), every: +d.every || 0, fresh: d.fresh === "1", trial: d.trial === "on", start: d.start ? new Date(d.start).toISOString() : "" };
+      return { ...d, days: [...form.querySelectorAll("[name=day]:checked")].map(b => +b.value), every: +d.every || 0, fresh: d.fresh === "1", trial: d.trial === "on", post_card: d.post_card === "on", start: d.start ? new Date(d.start).toISOString() : "" };
     };
     const sync = () => {
       const v = read();
@@ -1990,10 +2058,10 @@ async function scheduleForm(p, x = {}, opts = {}) {
 function schedCardHTML(p, x) {
   const st = x.last && SCHED_STATUS[x.last.status];
   const next = x.paused ? "Paused" : x.next_at ? `${x.trial ? "Trial run" : "Next"}: ${whenText(x.next_at)} <span class="muted">· ${untilText(x.next_at)}${x.trial ? " · then pauses for you to check" : ""}</span>` : "Finished";
-  const last = x.last ? `<span class="sched-last ${st ? st[1] : ""}" ${x.last.error ? `title="${esc(x.last.error)}"` : ""}><i aria-hidden="true"></i>${st ? st[0] : esc(x.last.status)} ${ago(x.last.fired_at)}${x.last.session_id ? ` · <a href="#/p/${p.id}/chat/${x.last.session_id}">Open chat</a>` : ""}</span>` : `<span class="sched-last">No runs yet</span>`;
+  const last = x.last ? `<span class="sched-last ${st ? st[1] : ""}" ${x.last.error ? `title="${esc(x.last.error)}"` : ""}><i aria-hidden="true"></i>${st ? st[0] : esc(x.last.status)} ${ago(x.last.fired_at)}${x.last.session_id ? ` · <a href="#/p/${p.id}/chat/${x.last.session_id}">Open chat</a>` : ""}${x.last.card_id ? ` · <button type="button" class="link" data-run-card="${x.last.card_id}">Card #${x.last.card_id}</button>` : ""}</span>` : `<span class="sched-last">No runs yet</span>`;
   return `<article class="sched-card ${x.paused ? "paused" : ""} ${pc(x.agent)}" data-id="${x.id}">
     <div class="sched-top">${initials(x.agent, "sm")}
-      <div class="sched-txt"><b>${esc(x.title)}</b><span>${esc(persona(x.agent).name)} · ${esc(schedRule(x))} · ${x.fresh ? "new chat each run" : "same chat"}</span></div>
+      <div class="sched-txt"><b>${esc(x.title)}</b><span>${esc(persona(x.agent).name)} · ${esc(schedRule(x))} · ${x.fresh ? "new chat each run" : "same chat"}${x.post_card ? " · posts a card" : ""}</span></div>
       <span class="switch" title="${x.paused ? "Resume" : "Pause"}"><input type="checkbox" role="switch" data-pause aria-label="${x.paused ? "Resume" : "Pause"} ${esc(x.title)}" ${x.paused ? "" : "checked"}><span class="slider"></span></span>
     </div>
     <p class="sched-prompt">${esc(x.prompt)}</p>
@@ -2011,8 +2079,16 @@ function schedRunsHTML(p, runs) {
     return `<li class="sched-run"><span class="sched-last ${st ? st[1] : ""}"><i aria-hidden="true"></i>${st ? st[0] : esc(r.status)}</span>
       <time datetime="${esc(r.fired_at)}" title="${esc(new Date(r.fired_at).toLocaleString())}">${esc(whenText(r.fired_at))}</time>
       <span class="sched-run-cost">${r.cost_usd ? `$${r.cost_usd.toFixed(2)}` : ""}</span>
-      ${r.session_id ? `<a href="#/p/${p.id}/chat/${r.session_id}">Open chat</a>` : "<span></span>"}${why}</li>`;
+      <span class="sched-run-links">${r.session_id ? `<a href="#/p/${p.id}/chat/${r.session_id}">Open chat</a>` : ""}${r.card_id ? `<button type="button" class="link" data-run-card="${r.card_id}">Card #${r.card_id}</button>` : ""}</span>${why}</li>`;
   }).join("")}</ol>`;
+}
+
+function bindRunCards(p, root) {
+  $$("[data-run-card]", root).forEach(b => b.onclick = async () => {
+    const cards = await attempt(() => api("GET", `/api/projects/${p.id}/cards`));
+    const c = cards && cards.find(y => y.id === +b.dataset.runCard);
+    if (c) cardModal(p, c); else if (cards) toast("That card was deleted", "err");
+  });
 }
 
 function budgetLine(b) {
@@ -2058,6 +2134,7 @@ async function schedulesView(p, pane) {
   const bs = $("#budgetSet", pane);
   if (bs) bs.onclick = () => budgetForm(p, budget);
   $$("[data-idea]", pane).forEach(b => b.onclick = () => scheduleForm(p, { ...SCHED_EXAMPLES[+b.dataset.idea] }));
+  bindRunCards(p, pane);
   $$(".sched-card", pane).forEach(card => {
     const x = list.find(y => y.id === +card.dataset.id);
     $("[data-edit]", card).onclick = () => scheduleForm(p, x);
@@ -2069,6 +2146,7 @@ async function schedulesView(p, pane) {
       const runs = await api("GET", `/api/schedules/${x.id}/runs`).catch(() => null);
       if (!hist.isConnected) return;
       hist.innerHTML = runs ? schedRunsHTML(p, runs) : `<p class="muted">Could not load the history.</p>`;
+      bindRunCards(p, hist);
     };
     hb.onclick = () => {
       const open = hb.getAttribute("aria-expanded") !== "true";
@@ -2401,6 +2479,7 @@ async function renderChat(p, session) {
             <button type="button" role="menuitem" data-act="icon">${svg(ICON.sprout, 15)}Change icon</button>
             <button type="button" role="menuitem" data-act="pin">${svg(ICON.pin, 15)}${session.pinned ? "Unpin" : "Pin to top"}</button>
             <button type="button" role="menuitem" data-act="copy">${svg(ICON.copy, 15)}Copy as Markdown</button>
+            <button type="button" role="menuitem" data-act="save">${svg(ICON.download, 15)}Save as Markdown file</button>
             ${session.card_id ? `<button type="button" role="menuitem" data-act="card">${svg(ICON.plusbox, 15)}Open card #${session.card_id}</button>` : ""}
             <button type="button" role="menuitem" class="danger-item" data-act="delete">${svg(ICON.x, 15)}Delete chat</button>
           </div></details></div></div></div>
@@ -2443,6 +2522,14 @@ async function renderChat(p, session) {
       if (await setPinned(session.id, !session.pinned)) route();
     } else if (a === "copy") {
       navigator.clipboard.writeText(chatMarkdown($(".chat-head .title", chat).textContent, per, data.messages)).then(() => toast("Copied as Markdown", "ok"), () => toast("Copy failed"));
+    } else if (a === "save") {
+      const link = document.createElement("a");
+      link.href = `/api/sessions/${session.id}/markdown`;
+      link.download = "";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      if (NATIVE) toast("Saved to your Downloads folder", "ok");
     } else if (a === "card") {
       const c = (await loadCards()).find(x => x.id === session.card_id);
       if (c) cardModal(p, c); else toast("This card no longer exists.", "err");
@@ -4280,6 +4367,7 @@ function listen() {
   document.addEventListener("keydown", e => {
     trapFocus(e);
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
+    if (handleShortcut(e, typing)) { e.preventDefault(); return; }
     if ((e.key === "k" && (e.metaKey || e.ctrlKey)) || (e.key === "/" && !typing && $("#modal").hidden)) { e.preventDefault(); openSearch(); return; }
     if (e.key === "." && (e.metaKey || e.ctrlKey) && $(".focus-btn")) { e.preventDefault(); $(".focus-btn").click(); return; }
     if (e.key !== "Escape") return;
