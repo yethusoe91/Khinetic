@@ -1669,14 +1669,15 @@ async function projectView(pid, tab, sid) {
 
 async function overviewView(p, pane) {
   pane.innerHTML = `<div class="ov" id="ov" aria-busy="true"></div>`;
-  let cards = [], sessions = [], arts = [], scheds = [], acts = [], sig = "";
+  let cards = [], sessions = [], arts = [], scheds = [], acts = [], usage = null, sig = "";
   const load = async () => {
-    [cards, sessions, arts, scheds, acts] = await Promise.all([
+    [cards, sessions, arts, scheds, acts, usage] = await Promise.all([
       api("GET", `/api/projects/${p.id}/cards`),
       api("GET", `/api/projects/${p.id}/sessions`),
       api("GET", `/api/projects/${p.id}/artifacts`).catch(() => []),
       api("GET", `/api/projects/${p.id}/schedules`).catch(() => []),
       api("GET", `/api/projects/${p.id}/activity?limit=12`).catch(() => []),
+      api("GET", `/api/projects/${p.id}/usage`).catch(() => null),
     ]);
   };
   const draw = () => {
@@ -1728,6 +1729,7 @@ async function overviewView(p, pane) {
           <h2>Artifacts <a class="home-sec-link" href="#/p/${p.id}/artifacts">All artifacts</a></h2>
           <div class="ov-list">${arts.slice(0, 6).map(x => `<a class="rc ov-art" href="#/p/${p.id}/artifacts/${x.id}"><span class="ov-art-ic" aria-hidden="true">${svg(ICON.doc, 16)}</span><span class="rc-txt"><span class="rc-t">${esc(x.title)}</span><span class="rc-p">${esc(x.kind)} · ${kb(x.size)}</span></span><time class="rc-when" datetime="${esc(x.updated_at)}" title="${esc(new Date(x.updated_at).toLocaleString())}">${ago(x.updated_at)}</time></a>`).join("") || `<p class="home-quiet">Nothing saved yet.</p>`}</div>
         </section>
+        ${usage?.days ? spendHTML(usage) : ""}
         <section class="ov-card ov-feed">
           <h2>Activity</h2>
           ${acts.length ? `<ol class="feed">${acts.map(x => activityHTML(p, x)).join("")}</ol>` : `<p class="home-quiet">Nothing has happened yet.</p>`}
@@ -1757,6 +1759,27 @@ async function overviewView(p, pane) {
     draw();
   }, () => $("#ov"));
   state.floorDraw?.();
+}
+
+function spendHTML(u) {
+  const days = u.days, money = v => `$${v.toFixed(2)}`;
+  const top = Math.max(...days.map(d => d.chat_usd + d.sched_usd), 0.01);
+  const week = days.reduce((s, d) => s + d.chat_usd + d.sched_usd, 0);
+  const sched = days.reduce((s, d) => s + d.sched_usd, 0);
+  const label = d => new Date(d.day + "T12:00:00").toLocaleDateString([], { weekday: "short" });
+  const bars = days.map((d, i) => {
+    const tot = d.chat_usd + d.sched_usd;
+    const tip = `${new Date(d.day + "T12:00:00").toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" })}: ${money(tot)}${d.sched_usd ? ` (${money(d.sched_usd)} scheduled)` : ""}`;
+    return `<li class="${i === days.length - 1 ? "today" : ""}" title="${esc(tip)}" aria-label="${esc(tip)}">
+      <span class="sp-val">${tot ? money(tot) : ""}</span>
+      <span class="sp-bar"><i class="sp-sched" style="height:${(d.sched_usd / top) * 100}%"></i><i class="sp-chat" style="height:${(d.chat_usd / top) * 100}%"></i></span>
+      <span class="sp-day">${i === days.length - 1 ? "Today" : esc(label(d))}</span></li>`;
+  }).join("");
+  return `<section class="ov-card ov-spend">
+    <h2>Spending <span class="sp-total">${money(week)} in 7 days</span></h2>
+    ${week ? `<ol class="spend">${bars}</ol>
+    <span class="sp-legend"><span><i class="sp-chat"></i>Chats and cards</span><span><i class="sp-sched"></i>Scheduled${sched ? ` · ${money(sched)}` : ""}</span><a href="#/metrics">All usage</a></span>` : `<p class="home-quiet">No Claude usage in the last 7 days.</p>`}
+  </section>`;
 }
 
 const RUN_DONE = { ok: ["finished", "ok"], error: ["hit an error in", "bad"], stopped: ["was stopped in", "warn"] };
@@ -1852,7 +1875,7 @@ function nextLocal(f, from = new Date()) {
 }
 
 function schedBody(x) {
-  return { title: x.title, agent: x.agent, prompt: x.prompt, repeat: x.repeat, at: x.at, days: x.days || [], every: x.every || 0, start: x.start || "", fresh: !!x.fresh, paused: !!x.paused };
+  return { title: x.title, agent: x.agent, prompt: x.prompt, repeat: x.repeat, at: x.at, days: x.days || [], every: x.every || 0, start: x.start || "", fresh: !!x.fresh, paused: !!x.paused, trial: !!x.trial };
 }
 
 async function scheduleForm(p, x = {}, opts = {}) {
@@ -1866,6 +1889,8 @@ async function scheduleForm(p, x = {}, opts = {}) {
       <label>Agent<select name="agent">${state.meta.personas.map(a => `<option value="${esc(a.key)}" ${a.key === f.agent ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label></div>
     <label>Prompt ${tpls.length ? `<select class="sched-tpl" aria-label="Start from a template"><option value="">Start from a template…</option>${tpls.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join("")}</select>` : ""}
       <textarea name="prompt" rows="4" maxlength="4000" required placeholder="What should the agent do each time?">${esc(f.prompt || "")}</textarea></label>
+    <div class="sched-blanks" hidden></div>
+    <div class="sched-tpl-save"><button type="button" class="link" id="schedSaveTpl">Save this prompt as a template</button></div>
     <fieldset class="sched-when"><legend>When</legend>
       <div class="seg-pick" role="radiogroup" aria-label="Repeat">${REPEATS.map(([k, l]) => `<label><input type="radio" name="repeat" value="${k}" ${f.repeat === k ? "checked" : ""}><span>${l}</span></label>`).join("")}</div>
       <div class="sched-row">
@@ -1879,13 +1904,14 @@ async function scheduleForm(p, x = {}, opts = {}) {
     ${opts.session ? "" : `<div class="sched-chat" role="radiogroup" aria-label="Each run">
       <label class="pick"><input type="radio" name="fresh" value="0" ${f.fresh ? "" : "checked"}><span><b>Same chat</b><small>Every run continues one chat, so the agent remembers earlier runs.</small></span></label>
       <label class="pick"><input type="radio" name="fresh" value="1" ${f.fresh ? "checked" : ""}><span><b>New chat each time</b><small>A fresh chat per run, dated in its title.</small></span></label></div>`}
+    <label class="check sched-trial" data-show="daily weekdays weekly hourly"><input type="checkbox" name="trial" ${f.trial ? "checked" : ""}><span><b>Try once first</b><small>Run only the next time, in a new chat, then pause so you can check the result before it repeats.</small></span></label>
     <p class="muted small">Runs use this project's permissions and Claude tokens. You can pause a schedule any time.</p>
     <div class="actions"><span class="grow"></span><button type="button" data-close>Cancel</button><button type="submit" class="primary">${isNew ? "Create schedule" : "Save changes"}</button></div>
   </form>`, el => {
     const form = $("#schedForm", el);
     const read = () => {
       const d = Object.fromEntries(new FormData(form));
-      return { ...d, days: [...form.querySelectorAll("[name=day]:checked")].map(b => +b.value), every: +d.every || 0, fresh: d.fresh === "1", start: d.start ? new Date(d.start).toISOString() : "" };
+      return { ...d, days: [...form.querySelectorAll("[name=day]:checked")].map(b => +b.value), every: +d.every || 0, fresh: d.fresh === "1", trial: d.trial === "on", start: d.start ? new Date(d.start).toISOString() : "" };
     };
     const sync = () => {
       const v = read();
@@ -1899,13 +1925,28 @@ async function scheduleForm(p, x = {}, opts = {}) {
     form.addEventListener("change", sync);
     sync();
     const tplSel = $(".sched-tpl", form);
+    const blanks = $(".sched-blanks", form);
     if (tplSel) tplSel.onchange = () => {
       const t = tpls.find(y => y.id === +tplSel.value);
+      tplSel.value = "";
       if (!t) return;
       form.prompt.value = t.body;
       if (!form.title.value) form.title.value = t.name;
       if (t.agent) form.agent.value = t.agent;
-      tplSel.value = "";
+      blanks.hidden = !t.fields.length;
+      blanks.innerHTML = t.fields.length ? `<p class="muted small">Fill in the blanks for “${esc(t.name)}”:</p>${tplFieldsHTML(t)}` : "";
+      $$("[data-field]", blanks).forEach(i => i.removeAttribute("autofocus"));
+      blanks.oninput = () => { form.prompt.value = fillTemplate(t.body, tplValues(blanks)); };
+      form.prompt.oninput = () => { blanks.hidden = true; blanks.innerHTML = ""; form.prompt.oninput = null; };
+      ($("[data-field]", blanks) || form.prompt).focus();
+      sync();
+    };
+    $("#schedSaveTpl", form).onclick = async () => {
+      const body = form.prompt.value.trim();
+      if (!body) { form.prompt.focus(); return toast("Write a prompt first", "err"); }
+      const name = (form.title.value.trim() || body.split("\n")[0]).slice(0, 80);
+      const t = await attempt(() => api("POST", "/api/templates", { kind: "prompt", name, body, project_id: p.id }));
+      if (t) { tpls.push(t); toast(`Saved “${t.name}” as a template`, "ok"); }
     };
     (isNew && !f.prompt ? form.prompt : form.title).focus();
     form.onsubmit = async e => {
@@ -1923,7 +1964,7 @@ async function scheduleForm(p, x = {}, opts = {}) {
 
 function schedCardHTML(p, x) {
   const st = x.last && SCHED_STATUS[x.last.status];
-  const next = x.paused ? "Paused" : x.next_at ? `Next: ${whenText(x.next_at)} <span class="muted">· ${untilText(x.next_at)}</span>` : "Finished";
+  const next = x.paused ? "Paused" : x.next_at ? `${x.trial ? "Trial run" : "Next"}: ${whenText(x.next_at)} <span class="muted">· ${untilText(x.next_at)}${x.trial ? " · then pauses for you to check" : ""}</span>` : "Finished";
   const last = x.last ? `<span class="sched-last ${st ? st[1] : ""}" ${x.last.error ? `title="${esc(x.last.error)}"` : ""}><i aria-hidden="true"></i>${st ? st[0] : esc(x.last.status)} ${ago(x.last.fired_at)}${x.last.session_id ? ` · <a href="#/p/${p.id}/chat/${x.last.session_id}">Open chat</a>` : ""}</span>` : `<span class="sched-last">No runs yet</span>`;
   return `<article class="sched-card ${x.paused ? "paused" : ""} ${pc(x.agent)}" data-id="${x.id}">
     <div class="sched-top">${initials(x.agent, "sm")}

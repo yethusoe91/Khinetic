@@ -418,6 +418,7 @@ await uc("17 Project overview", async () => {
   await waitFor("document.querySelector('#modal').hidden", "card form closed");
   check(await ev(`document.querySelector('#projectList a[href="#/p/${ctx.pid}/overview"]').classList.contains('on')`), "sidebar project not marked");
   check(await ev("document.querySelectorAll('.ov-feed .feed-row').length > 0"), "activity feed empty");
+  check(await ev("document.querySelectorAll('.ov-spend .spend li').length === 7"), "spending chart missing");
   await shot("17-overview");
   return `${cards.length} cards, chats and artifacts listed with times; New card opens the card form`;
 });
@@ -495,6 +496,7 @@ await uc("21 Schedule an agent run", async () => {
   await type("#schedForm [name=title]", "Daily check");
   await type("#schedForm [name=prompt]", "List the open bugs.");
   await ev("document.querySelector('#schedForm input[name=repeat][value=weekly]').click()");
+  await ev("document.querySelector('#schedForm [name=trial]').click()");
   await waitFor("document.querySelector('#schedForm .day-pick') && !document.querySelector('#schedForm .day-pick').hidden", "day picker");
   const next = await ev("document.querySelector('#schedNext').textContent");
   check(next.startsWith("Next run:"), "preview " + next);
@@ -502,7 +504,7 @@ await uc("21 Schedule an agent run", async () => {
   await ev("document.querySelector('#schedForm').requestSubmit()");
   await waitFor("[...document.querySelectorAll('.sched-card b')].some(b => b.textContent === 'Daily check')", "schedule card");
   const sc = (await api(`/api/projects/${ctx.pid}/schedules`)).find(x => x.title === "Daily check");
-  check(sc && sc.repeat === "weekly" && sc.next_at && !sc.paused, "saved " + JSON.stringify(sc));
+  check(sc && sc.repeat === "weekly" && sc.next_at && !sc.paused && sc.trial, "saved " + JSON.stringify(sc));
   await ev(`document.querySelector('.sched-card[data-id="${sc.id}"] [data-run]').click()`);
   let last;
   for (let i = 0; i < 80; i++) { last = (await api(`/api/projects/${ctx.pid}/schedules`)).find(x => x.id === sc.id).last; if (last && last.status !== "running") break; await sleep(150); }

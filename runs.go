@@ -143,9 +143,65 @@ func (s *Store) ProjectUsage(projectID int64, since time.Time) (Usage, error) {
 }
 
 type ProjectUsageReport struct {
-	Today Usage `json:"today"`
-	Week  Usage `json:"week"`
-	Total Usage `json:"total"`
+	Today Usage      `json:"today"`
+	Week  Usage      `json:"week"`
+	Total Usage      `json:"total"`
+	Days  []DaySpend `json:"days"`
+}
+
+type DaySpend struct {
+	Day       string  `json:"day"`
+	ChatUSD   float64 `json:"chat_usd"`
+	SchedUSD  float64 `json:"sched_usd"`
+	Runs      int     `json:"runs"`
+	SchedRuns int     `json:"sched_runs"`
+}
+
+const spendDays = 7
+
+func (s *Store) projectDaySpend(projectID int64, at time.Time) ([]DaySpend, error) {
+	first := startOfDay(at).AddDate(0, 0, -(spendDays - 1))
+	days := make([]DaySpend, spendDays)
+	index := map[string]int{}
+	for i := range days {
+		d := first.AddDate(0, 0, i).Format("2006-01-02")
+		days[i].Day = d
+		index[d] = i
+	}
+	since := first.UTC().Format(time.RFC3339)
+	add := func(q string, fn func(*DaySpend, float64)) error {
+		rows, err := s.db.Query(q, projectID, since)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var ts string
+			var cost float64
+			if err := rows.Scan(&ts, &cost); err != nil {
+				return err
+			}
+			t, err := time.Parse(time.RFC3339, ts)
+			if err != nil {
+				continue
+			}
+			if i, ok := index[t.In(at.Location()).Format("2006-01-02")]; ok {
+				fn(&days[i], cost)
+			}
+		}
+		return rows.Err()
+	}
+	if err := add(`SELECT started_at, cost_usd FROM runs WHERE project_id=? AND started_at>=?`, func(d *DaySpend, c float64) { d.ChatUSD += c; d.Runs++ }); err != nil {
+		return nil, err
+	}
+	if err := add(`SELECT sr.fired_at, sr.cost_usd FROM schedule_runs sr JOIN schedules sc ON sc.id=sr.schedule_id WHERE sc.project_id=? AND sr.fired_at>=? AND sr.status='ran'`, func(d *DaySpend, c float64) { d.SchedUSD += c; d.SchedRuns++ }); err != nil {
+		return nil, err
+	}
+	for i := range days {
+		days[i].ChatUSD = max(0, days[i].ChatUSD-days[i].SchedUSD)
+		days[i].Runs = max(0, days[i].Runs-days[i].SchedRuns)
+	}
+	return days, nil
 }
 
 func startOfDay(t time.Time) time.Time {
@@ -163,7 +219,10 @@ func (s *Store) ProjectUsageReport(projectID int64, at time.Time) (ProjectUsageR
 	if r.Week, err = s.ProjectUsage(projectID, day.AddDate(0, 0, -6)); err != nil {
 		return r, err
 	}
-	r.Total, err = s.ProjectUsage(projectID, time.Time{})
+	if r.Total, err = s.ProjectUsage(projectID, time.Time{}); err != nil {
+		return r, err
+	}
+	r.Days, err = s.projectDaySpend(projectID, at)
 	return r, err
 }
 

@@ -383,3 +383,48 @@ echo '{"type":"result","session_id":"fake-b","result":"ok","total_cost_usd":0.40
 		t.Fatalf("no limit should run: %+v", r)
 	}
 }
+
+func TestScheduleTrial(t *testing.T) {
+	fakeClaude(t, `head -n 1 >/dev/null
+echo '{"type":"result","session_id":"fake-t","result":"ok","total_cost_usd":0.05}'
+`)
+	a := newTestApp(t)
+	h := a.routes()
+	p := mustProject(t, a.store, "P")
+	var x Schedule
+	do(t, h, "POST", fmt.Sprintf("/api/projects/%d/schedules", p.ID), map[string]any{"title": "Nightly", "agent": "qa", "prompt": "Check", "repeat": "daily", "at": "22:00", "trial": true}).json(t, &x)
+	if !x.Trial || x.Fresh || x.NextAt == "" {
+		t.Fatalf("created %+v", x)
+	}
+
+	a.runSchedule(x, now())
+	waitScheduleRun(t, a.store, x.ID)
+	if got, _ := a.store.Schedule(x.ID); !got.Trial || got.Paused {
+		t.Fatalf("run now should not end the trial: %+v", got)
+	}
+
+	_, _ = a.store.db.Exec(`UPDATE schedules SET next_at=? WHERE id=?`, time.Now().Add(-time.Minute).UTC().Format(time.RFC3339), x.ID)
+	a.fireSchedules(time.Now())
+	var got Schedule
+	for i := 0; i < 100; i++ {
+		got, _ = a.store.Schedule(x.ID)
+		if !got.Trial {
+			break
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	if got.Trial || !got.Paused || got.NextAt != "" {
+		t.Fatalf("after the trial run the schedule should pause: %+v", got)
+	}
+	runs, _ := a.store.ScheduleRuns(x.ID, 1)
+	if len(runs) != 1 || runs[0].Status != SchedRan || runs[0].SessionID == nil {
+		t.Fatalf("trial run %+v", runs)
+	}
+	s, _ := a.store.Session(*runs[0].SessionID)
+	if !strings.HasPrefix(s.Title, "Trial · Nightly") {
+		t.Fatalf("trial chat title %q", s.Title)
+	}
+	if got.SessionID != nil && *got.SessionID == s.ID {
+		t.Fatal("trial chat became the schedule's chat")
+	}
+}
