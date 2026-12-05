@@ -328,7 +328,7 @@ const fly = { el: null, t: 0, byClick: false };
 function fillChatFly() {
   const { live, cur } = state.recentCtx || { live: new Set() };
   const here = location.hash.match(/^#\/p\/(\d+)/)?.[1];
-  const row = s => recentRow(s, live, cur);
+  const row = s => recentRow(s, live, cur, false, true);
   const sec = (label, list) => list.length ? `<div class="fly-label">${label}</div>${list.map(row).join("")}` : "";
   const pin = state.pinned || [], rec = state.recent || [];
   const body = sec("Pinned", pin) + sec("Recent", rec);
@@ -387,8 +387,8 @@ function closeChatFlySoon() {
   fly.t = setTimeout(closeChatFly, 280);
 }
 
-function recentRow(s, live, cur, local = false) {
-  return `<a href="#/p/${s.project_id}/chat/${s.id}" class="rc ${s.id == cur ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" data-agent="${esc(s.agent)}" ${chatData(s)} title="${esc(s.title)} · ${esc(s.pname)}">${chatIcon(s.id, s.agent, "xs", s.icon)}<span class="rc-txt"><span class="rc-t">${esc(s.title)}</span><span class="rc-p">${live.has(s.id) ? `<i class="live-dot"></i>working · ` : ""}${esc(local ? persona(s.agent).name : s.pname)}</span></span></a>`;
+function recentRow(s, live, cur, local = false, when = false) {
+  return `<a href="#/p/${s.project_id}/chat/${s.id}" class="rc ${s.id == cur ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" data-agent="${esc(s.agent)}" ${chatData(s)} title="${esc(s.title)} · ${esc(s.pname)}">${chatIcon(s.id, s.agent, "xs", s.icon)}<span class="rc-txt"><span class="rc-t">${esc(s.title)}</span><span class="rc-p">${live.has(s.id) ? `<i class="live-dot"></i>working · ` : ""}${esc(local ? persona(s.agent).name : s.pname)}</span></span>${when && !live.has(s.id) ? `<time class="rc-when" datetime="${esc(s.updated_at)}" title="${esc(new Date(s.updated_at).toLocaleString())}">${ago(s.updated_at)}</time>` : ""}</a>`;
 }
 
 async function loadProjects() {
@@ -1127,7 +1127,7 @@ function homeNeedsHTML(items) {
     const bug = c.kind === "bug" && c.column !== "qa";
     return `<div class="home-row need">
       <span class="need-ic ${bug ? "bug" : "review"}" aria-hidden="true">${svg(bug ? ICON.warn : ICON.check, 16)}</span>
-      <button type="button" class="home-txt need-open" data-pid="${r.id}" data-cid="${c.id}" title="Open card #${c.id}"><b>${esc(c.title)}</b><span>${esc(r.name)} · ${bug ? "open bug" : "ready for review"}</span></button>
+      <button type="button" class="home-txt need-open" data-pid="${r.id}" data-cid="${c.id}" title="Open card #${c.id}"><b>${esc(c.title)}</b><span>${esc(r.name)} · ${bug ? "open bug" : "ready for review"} · <time datetime="${esc(c.updated_at)}" title="${esc(new Date(c.updated_at).toLocaleString())}">${ago(c.updated_at)}</time></span></button>
       <button type="button" class="${bug ? "" : "primary"}" data-pid="${r.id}" data-cid="${c.id}" tabindex="-1">${bug ? "Look" : "Review"}</button>
     </div>`;
   };
@@ -1602,11 +1602,11 @@ async function overviewView(p, pane) {
         </section>
         <section class="ov-card">
           <h2>Chats <a class="home-sec-link" href="#/p/${p.id}/chat">All chats</a></h2>
-          <div class="ov-list">${chats.map(s => recentRow({ ...s, pname: p.name }, live, null, true)).join("") || `<p class="home-quiet">No chats yet.</p>`}</div>
+          <div class="ov-list">${chats.map(s => recentRow({ ...s, pname: p.name }, live, null, true, true)).join("") || `<p class="home-quiet">No chats yet.</p>`}</div>
         </section>
         <section class="ov-card">
           <h2>Artifacts <a class="home-sec-link" href="#/p/${p.id}/artifacts">All artifacts</a></h2>
-          <div class="ov-list">${arts.slice(0, 6).map(x => `<a class="rc ov-art" href="#/p/${p.id}/artifacts/${x.id}"><span class="ov-art-ic" aria-hidden="true">${svg(ICON.doc, 16)}</span><span class="rc-txt"><span class="rc-t">${esc(x.title)}</span><span class="rc-p">${esc(x.kind)} · ${ago(x.updated_at)}</span></span></a>`).join("") || `<p class="home-quiet">Nothing saved yet.</p>`}</div>
+          <div class="ov-list">${arts.slice(0, 6).map(x => `<a class="rc ov-art" href="#/p/${p.id}/artifacts/${x.id}"><span class="ov-art-ic" aria-hidden="true">${svg(ICON.doc, 16)}</span><span class="rc-txt"><span class="rc-t">${esc(x.title)}</span><span class="rc-p">${esc(x.kind)} · ${kb(x.size)}</span></span><time class="rc-when" datetime="${esc(x.updated_at)}" title="${esc(new Date(x.updated_at).toLocaleString())}">${ago(x.updated_at)}</time></a>`).join("") || `<p class="home-quiet">Nothing saved yet.</p>`}</div>
         </section>
       </div>`;
     $("#ovChat").onclick = e => def ? newChat(p.id, def) : newChatMenu(e.currentTarget, p.id);
