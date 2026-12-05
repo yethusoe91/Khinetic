@@ -825,7 +825,7 @@ a.chip.art:hover { color: var(--accent); }
   .skills { flex-direction: column; }
   .arts { height: auto; }
   .art-frame { min-height: 70vh; }
-  .skill-list { flex-basis: auto; border-right: 0; border-bottom: 1px solid var(--line-2); }
+  .skill-list, .arts .skill-list { flex-basis: auto; border-right: 0; border-bottom: 1px solid var(--line-2); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1431,7 +1431,8 @@ a.home-row:hover { background: var(--sunk); color: var(--ink); }
 .rail a.on { background: var(--panel); color: var(--accent-ink); box-shadow: var(--shadow-2); }
 body.focus .rail { display: none; }
 @media (max-width: 900px) {
-  .proj-body { flex-direction: column-reverse; }
+  .proj-body { flex-direction: column-reverse; align-items: stretch; }
+  .rail { align-self: flex-start; }
   .rail { position: static; flex-direction: row; flex-wrap: wrap; }
 }
 .set-page { display: flex; flex-direction: column; gap: 28px; max-width: 860px; }
@@ -1879,3 +1880,4 @@ html[data-scheme="dark"]:not([data-theme="calm"]) .modal-card { border-color: co
 .copy-row.on > span:first-child > svg { color: var(--accent); }
 .copy-acts { display: flex; gap: 8px; }
 .copy-err { display: inline-flex; align-items: center; gap: 5px; color: var(--danger); }
+.pick-scroll::after { content: ""; display: block; flex: none; height: 10px; }
