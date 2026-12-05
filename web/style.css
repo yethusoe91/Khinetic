@@ -1794,3 +1794,17 @@ html[data-theme="calm"] :is(.sched-card, .sched-empty) { background: var(--grain
 .budget-bar.over i { background: var(--danger); }
 button.link { height: auto; padding: 0; border: 0; background: none; box-shadow: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; }
 button.link:hover { text-decoration-color: currentColor; background: none; }
+.data-sec .muted { margin: 0 0 12px; font-size: 13px; line-height: 1.5; }
+.data-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 8px; font-size: 13.5px; }
+.data-head .grow { flex: 1; }
+.data-err, .data-pending { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; font-size: 13px; line-height: 1.45; }
+.data-err { background: var(--danger-soft); color: var(--danger); }
+.data-pending { background: var(--accent-soft); }
+.data-pending span { flex: 1; }
+.backup-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; max-height: 360px; overflow-y: auto; }
+.backup-list li { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-top: 1px solid var(--line-2); }
+.backup-list li:first-child { border-top: 0; }
+.backup-list li.bk-pending { background: var(--accent-soft); }
+.bk-when { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13.5px; }
+.bk-when small { color: var(--muted); font-size: 12px; }
+.data-dir { margin-top: 10px !important; font-size: 12px !important; word-break: break-all; }

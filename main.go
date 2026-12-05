@@ -30,6 +30,7 @@ type App struct {
 	updates updater
 	auto    sync.Mutex
 	desktop func(title, body string)
+	backups *Backups
 }
 
 var version = "dev"
@@ -102,13 +103,23 @@ func newApp(cfg config) (*App, error) {
 	}
 	_ = os.Chmod(cfg.dataDir, 0o700)
 	dbPath := filepath.Join(cfg.dataDir, "khinetic.db")
+	backups := newBackups(cfg.dataDir, dbPath)
+	if err := backups.applyPendingRestore(); err != nil {
+		log.Print(err)
+	}
 	_, statErr := os.Stat(dbPath)
 	firstRun := errors.Is(statErr, os.ErrNotExist)
+	if !firstRun {
+		if _, err := backups.snapshot("auto", time.Now()); err != nil {
+			log.Printf("backup before start: %v", err)
+		}
+	}
 
 	store, err := OpenStore(dbPath)
 	if err != nil {
 		return nil, err
 	}
+	backups.db = store.db
 	for _, f := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
 		_ = os.Chmod(f, 0o600)
 	}
@@ -119,10 +130,11 @@ func newApp(cfg config) (*App, error) {
 		return nil, err
 	}
 	app := &App{
-		store:  store,
-		runner: NewRunner(store, "http://"+cfg.addr, cfg.dataDir, pluginDir),
-		skills: skills,
-		events: NewHub(),
+		store:   store,
+		runner:  NewRunner(store, "http://"+cfg.addr, cfg.dataDir, pluginDir),
+		skills:  skills,
+		events:  NewHub(),
+		backups: backups,
 	}
 	if runtime.GOOS == "darwin" {
 		app.desktop = desktopNotify
@@ -158,6 +170,7 @@ func run(ctx context.Context, cfg config) error {
 	go app.remindLoop(ctx)
 	go app.scheduleLoop(ctx)
 	go app.statusLoop(ctx)
+	go app.backups.loop(ctx.Done())
 	if findClaude() == "" {
 		log.Printf("warning: claude CLI not found, chat will not work until Claude Code is installed")
 	}

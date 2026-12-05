@@ -1157,10 +1157,58 @@ function bindAppearance(el, redraw) {
 }
 
 function generalView() {
-  $("#main").innerHTML = `${settingsHead("settings")}<div class="set-page" id="genGrid"></div>`;
+  $("#main").innerHTML = `${settingsHead("settings")}<div class="set-page" id="genGrid"></div><div class="set-page" id="dataSec"></div>`;
   const grid = $("#genGrid");
   const draw = () => { grid.innerHTML = appearanceHTML(); bindAppearance(grid, draw); };
   draw();
+  dataSection($("#dataSec"));
+}
+
+const BACKUP_KIND = { auto: "Automatic", manual: "Made by you", safety: "Before a restore" };
+
+function sizeText(n) {
+  return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+}
+
+async function dataSection(box) {
+  const d = await api("GET", "/api/backups").catch(() => null);
+  if (!box.isConnected) return;
+  if (!d) { box.innerHTML = ""; return; }
+  const latest = d.items[0];
+  const pending = d.pending_restore;
+  const when = x => new Date(x.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  box.innerHTML = `<section class="set-sec data-sec"><h3>Data</h3>
+    <p class="muted">Khinetic copies your projects, chats, cards and settings when it starts and once a day. It keeps a copy for each of the last ${d.keep.daily} days and ${d.keep.weekly} weeks, plus your last ${d.keep.manual} manual copies. Files you attached are not in these copies yet.</p>
+    ${d.error ? `<p class="data-err">${svg(ICON.warn, 14)}The last backup failed: ${esc(d.error)}</p>` : ""}
+    ${pending ? `<div class="data-pending">${svg(ICON.retry, 15)}<span><b>Restore waiting.</b> Quit and reopen Khinetic to restore the copy from ${esc(when(d.items.find(x => x.name === pending) || { at: "" }))}. Your current data is saved first.</span><button type="button" id="restoreCancel">Cancel</button></div>` : ""}
+    <div class="data-head"><span>${latest ? `Last copy <b>${esc(ago(latest.at))}</b> · ${d.items.length} kept` : "No copies yet"}</span>
+      <span class="grow"></span>
+      ${document.documentElement.classList.contains("native-mac") || navigator.platform.startsWith("Mac") ? `<button type="button" id="backupReveal">Show in Finder</button>` : ""}
+      <button type="button" class="primary" id="backupNow">Back up now</button></div>
+    ${d.items.length ? `<ol class="backup-list">${d.items.map(x => `<li class="${x.name === pending ? "bk-pending" : ""}">
+      <span class="bk-when"><b>${esc(when(x))}</b><small>${esc(BACKUP_KIND[x.kind] || x.kind)} · ${esc(sizeText(x.size))}</small></span>
+      <button type="button" data-restore="${esc(x.name)}" ${x.name === pending ? "disabled" : ""}>${x.name === pending ? "Waiting" : "Restore"}</button></li>`).join("")}</ol>` : ""}
+    <p class="muted data-dir">Saved in <code>${esc(d.dir)}</code></p>
+  </section>`;
+  $("#backupNow", box).onclick = async e => {
+    e.currentTarget.disabled = true;
+    if (await attempt(() => api("POST", "/api/backups"))) toast("Backup saved", "ok");
+    dataSection(box);
+  };
+  const rv = $("#backupReveal", box);
+  if (rv) rv.onclick = () => attempt(() => api("POST", "/api/backups/reveal"));
+  const rc = $("#restoreCancel", box);
+  if (rc) rc.onclick = async () => { if (await attempt(() => api("DELETE", "/api/backups/restore"))) { toast("Restore cancelled", "ok"); dataSection(box); } };
+  $$("[data-restore]", box).forEach(b => b.onclick = async () => {
+    const x = d.items.find(y => y.name === b.dataset.restore);
+    const ok = await askConfirm({
+      title: `Restore the copy from ${when(x)}?`,
+      body: "Everything will go back to how it was then: projects, chats, cards, schedules and settings. Your current data is saved as a copy first, so you can undo this. The restore happens the next time Khinetic starts.",
+      ok: "Restore on next start", danger: true,
+    });
+    if (!ok) return;
+    if (await attempt(() => api("POST", `/api/backups/${encodeURIComponent(x.name)}/restore`))) { toast("Quit and reopen Khinetic to finish restoring", "ok"); dataSection(box); }
+  });
 }
 
 const TINTS = ["var(--accent-soft)", "var(--lead-soft)", "var(--qa-soft)", "var(--pm-soft)", "var(--helper-soft)", "var(--qapm-soft)"];

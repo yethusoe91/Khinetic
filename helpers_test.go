@@ -31,7 +31,8 @@ func newTestApp(t *testing.T) *App {
 	if err := skills.Init(plugin); err != nil {
 		t.Fatal(err)
 	}
-	a := &App{store: store, runner: NewRunner(store, "http://127.0.0.1:0", dir, plugin), skills: skills, events: NewHub()}
+	a := &App{store: store, runner: NewRunner(store, "http://127.0.0.1:0", dir, plugin), skills: skills, events: NewHub(), backups: newBackups(dir, filepath.Join(dir, "k.db"))}
+	a.backups.db = store.db
 	a.runner.onFinish = a.runFinished
 	a.runner.onIdle = a.runIdle
 	store.onDone = a.cardDone

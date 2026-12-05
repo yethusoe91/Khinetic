@@ -537,7 +537,27 @@ await uc("21 Schedule an agent run", async () => {
   return `weekly schedule saved, Run now ran in chat ${last.session_id}, paused, deleted; scheduled from a chat into chat ${ctx.pmChat}`;
 });
 
-await uc("22 Delete the project", async () => {
+await uc("22 Back up now, ask for a restore, cancel it", async () => {
+  await go("#/settings");
+  await waitFor("document.querySelector('#backupNow')", "data section");
+  const before = (await api("/api/backups")).items.length;
+  await ev("document.querySelector('#backupNow').click()");
+  await waitFor(`document.querySelectorAll('.backup-list li').length === ${before + 1}`, "new backup listed");
+  const top = (await api("/api/backups")).items[0];
+  check(top.kind === "manual" && top.size > 0, "backup " + JSON.stringify(top));
+  await ev(`document.querySelector('[data-restore="${top.name}"]').click()`);
+  await waitFor("document.querySelector('.modal-card button.danger')", "restore confirm");
+  await ev("document.querySelector('.modal-card button.danger').click()");
+  await waitFor("document.querySelector('.data-pending')", "restore waiting notice");
+  check((await api("/api/backups")).pending_restore === top.name, "restore not queued");
+  await shot("22-data");
+  await ev("document.querySelector('#restoreCancel').click()");
+  await waitFor("!document.querySelector('.data-pending')", "restore cancelled");
+  check((await api("/api/backups")).pending_restore === "", "restore still queued");
+  return `backup ${top.name} saved and listed; restore queued for next start, then cancelled`;
+});
+
+await uc("23 Delete the project", async () => {
   await go(`#/p/${ctx.pid}/settings`);
   await ev("document.querySelector('#delProj').click()");
   await waitFor("document.querySelector('.modal-card button.danger')", "confirm");
