@@ -28,8 +28,16 @@ await uc("1 Open app at khinetic.localhost", async () => {
   await waitFor("document.querySelector('#projectList a')", "sidebar");
   const h = await ev("location.host"); const proj = await ev("document.querySelector('#projectList').textContent");
   check(h.startsWith("khinetic.localhost:"), "host " + h); check(proj.includes("My first project"), "starter project missing");
+  await waitFor("document.querySelector('.look-card .theme-pick.on')", "look picker");
+  check(await ev("document.querySelector('.look-card .theme-pick.on').dataset.theme") === "sage", "sage not preselected");
+  await ev("document.querySelector('.look-card [data-mode=light]').click()");
+  check(await ev("document.documentElement.dataset.scheme") === "light", "mode did not apply");
+  await ev("document.querySelector('.look-card [data-mode=dark]').click()");
+  await ev("document.querySelector('.look-card [data-close]').click()");
+  await waitFor("document.querySelector('#modal').hidden", "look picker closed");
+  check(await ev("localStorage.getItem('looked')") === "1", "look not remembered");
   await shot("01-floor");
-  return `host ${h}, starter project shown`;
+  return `host ${h}, starter project shown, look picker shown once`;
 });
 
 await uc("2 Create project 'Shop' from the sidebar", async () => {

@@ -1103,15 +1103,40 @@ function setupBreaks() {
   window.drawBreaks = () => BREAKS.forEach(b => reset(b.key));
 }
 
+function themeGridHTML(cur) {
+  return `<div class="theme-grid" role="radiogroup" aria-label="Theme">${THEMES.map(t => `<button type="button" role="radio" aria-checked="${t.key === cur}" data-theme="${t.key}" class="theme-pick ${t.key === cur ? "on" : ""}">
+        <span class="theme-prev" style="background:${t.dots[2]}"><i style="background:${t.dots[0]}"></i><i style="background:${t.dots[1]}"></i></span>
+        <span class="tname"><b>${t.name}</b><small>${t.note}</small></span></button>`).join("")}</div>`;
+}
+
+function modeSegHTML(mode) {
+  return `<div class="mode-seg" role="radiogroup" aria-label="Mode">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([k, l]) => `<button type="button" role="radio" aria-checked="${k === mode}" data-mode="${k}" class="${k === mode ? "on" : ""}">${l}</button>`).join("")}</div>`;
+}
+
+function welcomeLook() {
+  const store = k => { try { return localStorage.getItem(k); } catch { return "x"; } };
+  if (store("looked")) return;
+  const mark = () => { try { localStorage.setItem("looked", "1"); } catch {} };
+  const had = store("theme");
+  if (had === "sage" && store("mode") === "dark") return mark();
+  const draw = el => {
+    const d = document.documentElement.dataset;
+    $(".look-body", el).innerHTML = `${themeGridHTML(d.theme)}<div class="look-mode"><span><b>Mode</b><small>Follow your Mac, or always light or dark.</small></span>${modeSegHTML(d.mode)}</div>`;
+    bindAppearance(el, () => draw(el));
+  };
+  modal(`<div class="look"><h3>${had ? "Try the new look" : "Pick your look"}</h3>
+    <p class="muted">${had ? "Khinetic now starts in Sage, dark. Click to try it, or keep what you have." : "Click a theme to see it right away."} You can change this any time in Settings.</p>
+    <div class="look-body"></div>
+    <div class="actions"><span class="grow"></span><button type="button" class="primary" data-close>Done</button></div></div>`, el => { draw(el); $("[data-close]", el).focus(); }, { cls: "wide look-card", done: mark });
+}
+
 function appearanceHTML() {
   const cur = document.documentElement.dataset.theme, mode = document.documentElement.dataset.mode;
   const breaksOn = localStorage.getItem("breaks") !== "off";
   const row = (title, sub, control) => `<div class="set-row"><span><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</span>${control}</div>`;
   return `<section class="set-sec"><h3>Appearance</h3>
-      <div class="theme-grid" role="radiogroup" aria-label="Theme">${THEMES.map(t => `<button type="button" role="radio" aria-checked="${t.key === cur}" data-theme="${t.key}" class="theme-pick ${t.key === cur ? "on" : ""}">
-        <span class="theme-prev" style="background:${t.dots[2]}"><i style="background:${t.dots[0]}"></i><i style="background:${t.dots[1]}"></i></span>
-        <span class="tname"><b>${t.name}</b><small>${t.note}</small></span></button>`).join("")}</div>
-      <div class="set-list">${row("Paper texture", "A faint grain behind the page.", `<span class="switch"><input type="checkbox" role="switch" id="textureOn" aria-label="Paper texture" ${document.documentElement.dataset.texture !== "off" ? "checked" : ""}><span class="slider"></span></span>`)}${row("Mode", "Follow your Mac, or always light or dark.", `<div class="mode-seg" role="radiogroup" aria-label="Mode">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([k, l]) => `<button type="button" role="radio" aria-checked="${k === mode}" data-mode="${k}" class="${k === mode ? "on" : ""}">${l}</button>`).join("")}</div>`)}</div>
+      ${themeGridHTML(cur)}
+      <div class="set-list">${row("Paper texture", "A faint grain behind the page.", `<span class="switch"><input type="checkbox" role="switch" id="textureOn" aria-label="Paper texture" ${document.documentElement.dataset.texture !== "off" ? "checked" : ""}><span class="slider"></span></span>`)}${row("Mode", "Follow your Mac, or always light or dark.", modeSegHTML(mode))}</div>
     </section>
     <section class="set-sec"><h3>Reminders</h3><div class="set-list">
       ${notifyRowHTML(row)}
@@ -2662,7 +2687,7 @@ async function renderChat(p, session) {
     const fresh = await refreshSession(p, session.id);
     if ($("#chat") === chat) renderChat(p, fresh || session);
   };
-  if (matchMedia("(min-width: 901px)").matches) input.focus();
+  if (matchMedia("(min-width: 901px)").matches && !document.activeElement?.closest("#chatFly, #modal")) input.focus();
 }
 
 function liveSteps(msgs, bubble) {
@@ -4301,4 +4326,5 @@ function listen() {
   });
   listen();
   route();
+  welcomeLook();
 })();
