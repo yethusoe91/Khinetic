@@ -1884,24 +1884,85 @@ function schedCardHTML(p, x) {
     </div>
     <p class="sched-prompt">${esc(x.prompt)}</p>
     <div class="sched-meta"><span class="sched-nextline">${next}</span>${last}${x.last?.error && x.last.status !== "ran" ? `<span class="sched-why">${esc((x.last.error.charAt(0).toUpperCase() + x.last.error.slice(1)).replace(/\.?$/, "."))}</span>` : ""}<span class="sched-cost">${x.week_runs} run${x.week_runs === 1 ? "" : "s"} this week · $${(x.week_cost || 0).toFixed(2)}</span></div>
-    <div class="sched-acts"><button type="button" data-run ${x.last && x.last.status === "running" ? "disabled" : ""}>${svg(ICON.play, 14)}Run now</button><button type="button" data-edit>${svg(ICON.edit, 14)}Edit</button><button type="button" class="icon danger" data-del title="Delete schedule" aria-label="Delete ${esc(x.title)}">${svg(ICON.trash, 15)}</button></div>
+    <div class="sched-acts"><button type="button" data-run ${x.last && x.last.status === "running" ? "disabled" : ""}>${svg(ICON.play, 14)}Run now</button><button type="button" data-edit>${svg(ICON.edit, 14)}Edit</button><button type="button" data-hist aria-expanded="false" aria-controls="schedHist${x.id}" ${x.last ? "" : "hidden"}>${svg(ICON.lines, 14)}History</button><button type="button" class="icon danger" data-del title="Delete schedule" aria-label="Delete ${esc(x.title)}">${svg(ICON.trash, 15)}</button></div>
+    <div class="sched-hist" id="schedHist${x.id}" hidden></div>
   </article>`;
 }
 
+function schedRunsHTML(p, runs) {
+  if (!runs.length) return `<p class="muted">No runs yet.</p>`;
+  return `<ol class="sched-runs">${runs.map(r => {
+    const st = SCHED_STATUS[r.status];
+    const why = r.error && r.status !== "ran" ? `<span class="sched-run-why">${esc(r.error)}</span>` : "";
+    return `<li class="sched-run"><span class="sched-last ${st ? st[1] : ""}"><i aria-hidden="true"></i>${st ? st[0] : esc(r.status)}</span>
+      <time datetime="${esc(r.fired_at)}" title="${esc(new Date(r.fired_at).toLocaleString())}">${esc(whenText(r.fired_at))}</time>
+      <span class="sched-run-cost">${r.cost_usd ? `$${r.cost_usd.toFixed(2)}` : ""}</span>
+      ${r.session_id ? `<a href="#/p/${p.id}/chat/${r.session_id}">Open chat</a>` : "<span></span>"}${why}</li>`;
+  }).join("")}</ol>`;
+}
+
+function budgetLine(b) {
+  const spent = `$${b.spent_usd.toFixed(2)}`;
+  if (!b.monthly_usd) return `<span>Scheduled runs this month: <b>${spent}</b></span><button type="button" class="link" id="budgetSet">Set a monthly limit</button>`;
+  const pct = Math.min(100, Math.round(b.spent_usd * 100 / b.monthly_usd));
+  const tone = b.spent_usd >= b.monthly_usd ? "over" : pct >= 80 ? "near" : "";
+  return `<span class="${tone}">Scheduled runs this month: <b>${spent}</b> of $${b.monthly_usd.toFixed(2)}${tone === "over" ? " · limit reached, schedules are skipped until next month" : ""}</span>
+    <span class="budget-bar ${tone}" role="img" aria-label="${pct}% of the monthly limit used"><i style="width:${pct}%"></i></span>
+    <button type="button" class="link" id="budgetSet">Change</button>`;
+}
+
+function budgetForm(p, b) {
+  modal(`<form class="form" id="budgetForm">
+    <h2>Monthly limit</h2>
+    <p class="muted">When scheduled runs in ${esc(p.name)} have cost this much in a month, Khinetic skips them until the month ends. Chats and Run now are not limited. Leave empty for no limit.</p>
+    <label>Limit in US dollars<input name="usd" type="number" min="0" max="10000" step="0.5" inputmode="decimal" placeholder="No limit" value="${b.monthly_usd ? b.monthly_usd : ""}"></label>
+    <div class="actions"><span class="grow"></span><button type="button" data-close>Cancel</button><button type="submit" class="primary">Save</button></div>
+  </form>`, m => {
+    const f = $("#budgetForm", m);
+    $("input", f).focus();
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const v = $("input", f).value.trim();
+      if (await attempt(() => api("PUT", `/api/projects/${p.id}/schedule-budget`, { monthly_usd: v ? +v : 0 }))) { closeModal(); toast(v ? `Limit set to $${(+v).toFixed(2)} a month` : "Monthly limit removed", "ok"); route(); }
+    };
+  });
+}
+
 async function schedulesView(p, pane) {
-  const list = await api("GET", `/api/projects/${p.id}/schedules`);
+  const [list, budget] = await Promise.all([
+    api("GET", `/api/projects/${p.id}/schedules`),
+    api("GET", `/api/projects/${p.id}/schedule-budget`).catch(() => null),
+  ]);
   if (!pane.isConnected) return;
   pane.innerHTML = `<div class="sched">
-    <header class="sched-head"><div><h2>Schedules</h2><p class="muted">Agents run these prompts on their own, in your Mac's time. Each run uses Claude tokens.</p></div>
+    <header class="sched-head"><div><h2>Schedules</h2><p class="muted">Agents run these prompts on their own, in your Mac's time. Each run uses Claude tokens.</p>${budget && list.length ? `<p class="sched-budget">${budgetLine(budget)}</p>` : ""}</div>
       <button type="button" class="primary" id="schedNew">${svg(ICON.plus, 15)}New schedule</button></header>
     ${list.length ? `<div class="sched-list">${list.map(x => schedCardHTML(p, x)).join("")}</div>` : `<div class="sched-empty"><div class="empty-icon">${svg(ICON.clock, 26)}</div><h3>Nothing scheduled</h3><p>Pick an idea to start from, or make your own.</p>
       <div class="sched-ideas">${SCHED_EXAMPLES.map((e, i) => `<button type="button" data-idea="${i}" class="${pc(e.agent)}">${initials(e.agent, "sm")}<span><b>${esc(e.title)}</b><small>${esc(persona(e.agent).name)} · ${esc(schedRule(e))}</small></span></button>`).join("")}</div></div>`}
   </div>`;
   $("#schedNew", pane).onclick = () => scheduleForm(p);
+  const bs = $("#budgetSet", pane);
+  if (bs) bs.onclick = () => budgetForm(p, budget);
   $$("[data-idea]", pane).forEach(b => b.onclick = () => scheduleForm(p, { ...SCHED_EXAMPLES[+b.dataset.idea] }));
   $$(".sched-card", pane).forEach(card => {
     const x = list.find(y => y.id === +card.dataset.id);
     $("[data-edit]", card).onclick = () => scheduleForm(p, x);
+    const hist = $(".sched-hist", card), hb = $("[data-hist]", card);
+    const openHist = async () => {
+      hb.setAttribute("aria-expanded", "true");
+      hist.hidden = false;
+      hist.innerHTML = `<p class="muted">Loading…</p>`;
+      const runs = await api("GET", `/api/schedules/${x.id}/runs`).catch(() => null);
+      if (!hist.isConnected) return;
+      hist.innerHTML = runs ? schedRunsHTML(p, runs) : `<p class="muted">Could not load the history.</p>`;
+    };
+    hb.onclick = () => {
+      const open = hb.getAttribute("aria-expanded") !== "true";
+      state.schedOpen = state.schedOpen || new Set();
+      if (open) { state.schedOpen.add(x.id); openHist(); }
+      else { state.schedOpen.delete(x.id); hb.setAttribute("aria-expanded", "false"); hist.hidden = true; }
+    };
+    if (state.schedOpen?.has(x.id) && x.last) openHist();
     $("[data-run]", card).onclick = async e => {
       e.currentTarget.disabled = true;
       if (await attempt(() => api("POST", `/api/schedules/${x.id}/run`))) toast(`${persona(x.agent).name} started “${x.title}”`, "ok");

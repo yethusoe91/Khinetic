@@ -1778,3 +1778,19 @@ html[data-theme="calm"] :is(.sched-card, .sched-empty) { background: var(--grain
 .feed-txt a:hover { text-decoration-color: currentColor; }
 .feed-cost { color: var(--muted); font-size: 12.5px; }
 .sched-why { font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.sched-hist { border-top: 1px solid var(--line-2); padding-top: 10px; }
+.sched-runs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; }
+.sched-run { display: grid; grid-template-columns: 96px 1fr auto auto; align-items: center; gap: 4px 10px; padding: 6px 0; font-size: 12.5px; border-top: 1px solid var(--line-2); }
+.sched-run:first-child { border-top: 0; }
+.sched-run time { color: var(--muted); }
+.sched-run-cost { color: var(--muted); font-variant-numeric: tabular-nums; }
+.sched-run-why { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+.sched-budget { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+.sched-budget b { color: var(--text); font-weight: 600; }
+.sched-budget .over { color: var(--danger); }
+.budget-bar { width: 120px; height: 6px; border-radius: 99px; background: var(--line-2); overflow: hidden; }
+.budget-bar i { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+.budget-bar.near i { background: #C9963A; }
+.budget-bar.over i { background: var(--danger); }
+button.link { height: auto; padding: 0; border: 0; background: none; box-shadow: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px; }
+button.link:hover { text-decoration-color: currentColor; background: none; }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -52,7 +53,11 @@ CREATE TABLE IF NOT EXISTS schedule_runs (
   error TEXT NOT NULL DEFAULT '',
   cost_usd REAL NOT NULL DEFAULT 0
 );
-CREATE INDEX IF NOT EXISTS schedule_runs_by_schedule ON schedule_runs(schedule_id, fired_at);`
+CREATE INDEX IF NOT EXISTS schedule_runs_by_schedule ON schedule_runs(schedule_id, fired_at);
+CREATE TABLE IF NOT EXISTS schedule_budgets (
+  project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+  monthly_usd REAL NOT NULL DEFAULT 0
+);`
 
 const (
 	RepeatOnce     = "once"
@@ -411,6 +416,35 @@ func (s *Store) runCostSince(sessionID int64, since string) float64 {
 	return c
 }
 
+const maxScheduleBudget = 10000
+
+type ScheduleBudget struct {
+	MonthlyUSD float64 `json:"monthly_usd"`
+	SpentUSD   float64 `json:"spent_usd"`
+	Since      string  `json:"since"`
+}
+
+func monthStart(at time.Time, loc *time.Location) time.Time {
+	t := at.In(loc)
+	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, loc)
+}
+
+func (s *Store) scheduleBudget(projectID int64, at time.Time) ScheduleBudget {
+	b := ScheduleBudget{Since: monthStart(at, time.Local).UTC().Format(time.RFC3339)}
+	_ = s.db.QueryRow(`SELECT monthly_usd FROM schedule_budgets WHERE project_id=?`, projectID).Scan(&b.MonthlyUSD)
+	_ = s.db.QueryRow(`SELECT COALESCE(SUM(sr.cost_usd),0) FROM schedule_runs sr JOIN schedules sc ON sc.id=sr.schedule_id WHERE sc.project_id=? AND sr.fired_at>=?`, projectID, b.Since).Scan(&b.SpentUSD)
+	return b
+}
+
+func (s *Store) setScheduleBudget(projectID int64, usd float64) error {
+	_, err := s.db.Exec(`INSERT INTO schedule_budgets(project_id,monthly_usd) VALUES(?,?) ON CONFLICT(project_id) DO UPDATE SET monthly_usd=excluded.monthly_usd`, projectID, usd)
+	return err
+}
+
+func (b ScheduleBudget) reached() bool {
+	return b.MonthlyUSD > 0 && b.SpentUSD >= b.MonthlyUSD
+}
+
 func (s *Store) clearStaleScheduleRuns() {
 	_, _ = s.db.Exec(`UPDATE schedule_runs SET status='failed', error='Khinetic closed during the run' WHERE status='running'`)
 }
@@ -467,6 +501,13 @@ func (a *App) fireSchedules(at time.Time) {
 			continue
 		}
 		if room <= 0 {
+			continue
+		}
+		if b := a.store.scheduleBudget(x.ProjectID, at); b.reached() {
+			if a.store.claimSchedule(x.ID, x.NextAt, next) {
+				_, _ = a.store.addScheduleRun(ScheduleRun{ScheduleID: x.ID, FiredAt: x.NextAt, Status: SchedSkipped, Error: fmt.Sprintf("this project reached its $%.2f monthly limit for scheduled runs", b.MonthlyUSD)})
+				a.events.Publish(x.ProjectID)
+			}
 			continue
 		}
 		slot := new(atomic.Int64)
@@ -664,6 +705,38 @@ func (a *App) scheduleRoutes(mux *http.ServeMux) {
 		}
 		a.events.Publish(x.ProjectID)
 		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /api/projects/{id}/schedule-budget", func(w http.ResponseWriter, r *http.Request) {
+		pid, _ := pathID(r, "id")
+		if _, err := a.store.Project(pid); err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, a.store.scheduleBudget(pid, time.Now()))
+	})
+	mux.HandleFunc("PUT /api/projects/{id}/schedule-budget", func(w http.ResponseWriter, r *http.Request) {
+		pid, _ := pathID(r, "id")
+		if _, err := a.store.Project(pid); err != nil {
+			fail(w, err)
+			return
+		}
+		var in struct {
+			MonthlyUSD float64 `json:"monthly_usd"`
+		}
+		if err := decode(r, &in); err != nil {
+			badBody(w, err, "bad json")
+			return
+		}
+		if in.MonthlyUSD < 0 || in.MonthlyUSD > maxScheduleBudget || math.IsNaN(in.MonthlyUSD) {
+			fail(w, invalid("the monthly limit must be between $0 and $%d", maxScheduleBudget))
+			return
+		}
+		if err := a.store.setScheduleBudget(pid, math.Round(in.MonthlyUSD*100)/100); err != nil {
+			fail(w, err)
+			return
+		}
+		a.events.Publish(pid)
+		writeJSON(w, a.store.scheduleBudget(pid, time.Now()))
 	})
 	mux.HandleFunc("POST /api/schedules/{id}/run", func(w http.ResponseWriter, r *http.Request) {
 		id, _ := pathID(r, "id")

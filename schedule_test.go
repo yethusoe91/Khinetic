@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -322,5 +323,63 @@ echo '{"type":"result","session_id":"fake-c","result":"ok","total_cost_usd":0.01
 	})
 	if n := a.schedPending(); n != 0 {
 		t.Fatalf("a started scheduled run is counted twice: pending %d", n)
+	}
+}
+
+func TestScheduleBudget(t *testing.T) {
+	fakeClaude(t, `head -n 1 >/dev/null
+echo '{"type":"result","session_id":"fake-b","result":"ok","total_cost_usd":0.40}'
+`)
+	a := newTestApp(t)
+	h := a.routes()
+	p := mustProject(t, a.store, "P")
+	url := fmt.Sprintf("/api/projects/%d/schedule-budget", p.ID)
+	for _, v := range []any{-1, 20000} {
+		if r := do(t, h, "PUT", url, map[string]any{"monthly_usd": v}); r.Code != http.StatusBadRequest {
+			t.Fatalf("limit %v accepted: %d", v, r.Code)
+		}
+	}
+	var b ScheduleBudget
+	do(t, h, "PUT", url, map[string]any{"monthly_usd": 0.5}).json(t, &b)
+	if b.MonthlyUSD != 0.5 || b.SpentUSD != 0 {
+		t.Fatalf("budget %+v", b)
+	}
+	x, _ := cleanSchedule(Schedule{Agent: "lead", Prompt: "Go", Repeat: RepeatHourly, Every: 1, At: "00:00", Fresh: true}, time.Now())
+	x.ProjectID = p.ID
+	x, _ = a.store.CreateSchedule(x)
+	fire := func() ScheduleRun {
+		_, _ = a.store.db.Exec(`UPDATE schedules SET next_at=? WHERE id=?`, time.Now().Add(-time.Minute).UTC().Format(time.RFC3339), x.ID)
+		before, _ := a.store.ScheduleRuns(x.ID, 1)
+		a.fireSchedules(time.Now())
+		for i := 0; i < 100; i++ {
+			runs, _ := a.store.ScheduleRuns(x.ID, 1)
+			if len(runs) > 0 && (len(before) == 0 || runs[0].ID != before[0].ID) && runs[0].Status != SchedRunning {
+				return runs[0]
+			}
+			time.Sleep(30 * time.Millisecond)
+		}
+		t.Fatal("no run recorded")
+		return ScheduleRun{}
+	}
+	if r := fire(); r.Status != SchedRan {
+		t.Fatalf("first run %+v", r)
+	}
+	if r := fire(); r.Status != SchedRan {
+		t.Fatalf("second run under the limit %+v", r)
+	}
+	r := fire()
+	if r.Status != SchedSkipped || !strings.Contains(r.Error, "$0.50 monthly limit") {
+		t.Fatalf("limit not applied: %+v", r)
+	}
+	if got, _ := a.store.Schedule(x.ID); got.NextAt == "" || got.Paused {
+		t.Fatalf("limit should skip, not stop: %+v", got)
+	}
+	do(t, h, "GET", url, nil).json(t, &b)
+	if b.SpentUSD != 0.8 {
+		t.Fatalf("spent %v", b.SpentUSD)
+	}
+	do(t, h, "PUT", url, map[string]any{"monthly_usd": 0}).json(t, &b)
+	if r := fire(); r.Status != SchedRan {
+		t.Fatalf("no limit should run: %+v", r)
 	}
 }
