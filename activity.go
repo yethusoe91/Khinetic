@@ -61,7 +61,7 @@ func (s *Store) ProjectActivity(projectID int64, limit int) ([]Activity, error) 
 		return nil, err
 	}
 	err = collect(`SELECT sr.status,sr.error,sr.fired_at,sr.session_id,sc.title FROM schedule_runs sr JOIN schedules sc ON sc.id=sr.schedule_id
-		WHERE sc.project_id=? AND sr.status IN ('missed','skipped') ORDER BY sr.id DESC LIMIT ?`,
+		WHERE sc.project_id=? AND sr.status IN ('missed','skipped','failed') ORDER BY sr.id DESC LIMIT ?`,
 		func(r interface{ Scan(...any) error }) (Activity, error) {
 			x := Activity{Type: "schedule"}
 			err := r.Scan(&x.Kind, &x.Detail, &x.At, &x.SessionID, &x.Title)
@@ -70,7 +70,13 @@ func (s *Store) ProjectActivity(projectID int64, limit int) ([]Activity, error) 
 	if err != nil {
 		return nil, err
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].At > out[j].At })
+	rank := map[string]int{"schedule": 0, "run": 1, "card": 2}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].At != out[j].At {
+			return out[i].At > out[j].At
+		}
+		return rank[out[i].Type] < rank[out[j].Type]
+	})
 	if len(out) > limit {
 		out = out[:limit]
 	}

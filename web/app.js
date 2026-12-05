@@ -1738,8 +1738,8 @@ function activityHTML(p, x) {
     text = `${who} ${verb} ${x.card_id ? card : chat}${x.cost_usd ? ` <span class="feed-cost">$${x.cost_usd.toFixed(2)}</span>` : ""}`;
   } else {
     icon = "clock";
-    tone = "warn";
-    text = `Schedule <a href="#/p/${p.id}/schedules">${esc(x.title)}</a> was ${x.kind === "missed" ? "missed" : "skipped"}${x.detail ? `: ${esc(x.detail)}` : ""}`;
+    tone = x.kind === "failed" ? "bad" : "warn";
+    text = `Schedule <a href="#/p/${p.id}/schedules">${esc(x.title)}</a> ${x.kind === "failed" ? "failed" : `was ${x.kind === "missed" ? "missed" : "skipped"}`}${x.detail ? `: ${esc(x.detail)}` : ""}`;
   }
   return `<li class="feed-row ${tone}"><span class="feed-ic">${svg(ICON[icon] || ICON.lines, 13)}</span><span class="feed-txt">${text}</span><time class="rc-when" datetime="${esc(x.at)}" title="${esc(new Date(x.at).toLocaleString())}">${esc(ago(x.at))}</time></li>`;
 }
@@ -1883,7 +1883,7 @@ function schedCardHTML(p, x) {
       <span class="switch" title="${x.paused ? "Resume" : "Pause"}"><input type="checkbox" role="switch" data-pause aria-label="${x.paused ? "Resume" : "Pause"} ${esc(x.title)}" ${x.paused ? "" : "checked"}><span class="slider"></span></span>
     </div>
     <p class="sched-prompt">${esc(x.prompt)}</p>
-    <div class="sched-meta"><span class="sched-nextline">${next}</span>${last}<span class="sched-cost">${x.week_runs} run${x.week_runs === 1 ? "" : "s"} this week · $${(x.week_cost || 0).toFixed(2)}</span></div>
+    <div class="sched-meta"><span class="sched-nextline">${next}</span>${last}${x.last?.error && x.last.status !== "ran" ? `<span class="sched-why">${esc((x.last.error.charAt(0).toUpperCase() + x.last.error.slice(1)).replace(/\.?$/, "."))}</span>` : ""}<span class="sched-cost">${x.week_runs} run${x.week_runs === 1 ? "" : "s"} this week · $${(x.week_cost || 0).toFixed(2)}</span></div>
     <div class="sched-acts"><button type="button" data-run ${x.last && x.last.status === "running" ? "disabled" : ""}>${svg(ICON.play, 14)}Run now</button><button type="button" data-edit>${svg(ICON.edit, 14)}Edit</button><button type="button" class="icon danger" data-del title="Delete schedule" aria-label="Delete ${esc(x.title)}">${svg(ICON.trash, 15)}</button></div>
   </article>`;
 }

@@ -1777,3 +1777,4 @@ html[data-theme="calm"] :is(.sched-card, .sched-empty) { background: var(--grain
 .feed-txt a { color: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 2px; }
 .feed-txt a:hover { text-decoration-color: currentColor; }
 .feed-cost { color: var(--muted); font-size: 12.5px; }
+.sched-why { font-size: 12.5px; line-height: 1.4; color: var(--muted); }
