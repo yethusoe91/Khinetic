@@ -327,17 +327,38 @@ function drawRecent() {
 const fly = { el: null, t: 0, byClick: false };
 
 function fillChatFly() {
+  if (!$(".fly-search", fly.el)) {
+    const here = location.hash.match(/^#\/p\/(\d+)/)?.[1];
+    fly.el.innerHTML = `<div class="fly-head"><b>Chats</b>${here ? `<button type="button" class="fly-new" id="flyNew">${svg(ICON.plus, 14)}New chat</button>` : ""}</div>
+      <label class="fly-search">${svg(ICON.search, 14)}<input type="search" placeholder="Search all chats" aria-label="Search all chats" autocomplete="off" spellcheck="false"></label>
+      <div class="fly-list"></div>`;
+    const nb = $("#flyNew", fly.el);
+    if (nb) nb.onclick = e => newChatMenu(e.currentTarget, +here);
+    const q = $(".fly-search input", fly.el);
+    q.value = fly.q || "";
+    q.oninput = () => { fly.q = q.value; fillFlyList(); };
+    q.onkeydown = e => {
+      if (e.key === "Escape" && q.value) { e.preventDefault(); e.stopPropagation(); q.value = fly.q = ""; fillFlyList(); }
+      if (e.key === "ArrowDown" || e.key === "Enter") { const a = $(".fly-list a.rc", fly.el); if (a) { e.preventDefault(); e.key === "Enter" ? a.click() : a.focus(); } }
+    };
+  }
+  fillFlyList();
+  placeChatFly();
+}
+
+function fillFlyList() {
   const { live, cur } = state.recentCtx || { live: new Set() };
-  const here = location.hash.match(/^#\/p\/(\d+)/)?.[1];
   const row = s => recentRow(s, live, cur, false, true);
   const sec = (label, list) => list.length ? `<div class="fly-label">${label}</div>${list.map(row).join("")}` : "";
-  const pin = state.pinned || [], rec = state.recent || [];
-  const body = sec("Pinned", pin) + sec("Recent", rec);
-  fly.el.innerHTML = `<div class="fly-head"><b>Chats</b>${here ? `<button type="button" class="fly-new" id="flyNew">${svg(ICON.plus, 14)}New chat</button>` : ""}</div>
-    <div class="fly-list">${body || `<p class="fly-empty">No chats yet. Open a project to start one.</p>`}</div>`;
-  const nb = $("#flyNew", fly.el);
-  if (nb) nb.onclick = e => newChatMenu(e.currentTarget, +here);
-  placeChatFly();
+  const q = (fly.q || "").trim().toLowerCase();
+  let body;
+  if (q) {
+    const hits = (state.chats || []).filter(s => `${s.title} ${s.pname} ${persona(s.agent).name}`.toLowerCase().includes(q)).slice(0, 30);
+    body = sec("Results", hits) || `<p class="fly-empty">No chats match “${esc(fly.q.trim())}”.</p>`;
+  } else {
+    body = sec("Pinned", state.pinned || []) + sec("Recent", state.recent || []) || `<p class="fly-empty">No chats yet. Open a project to start one.</p>`;
+  }
+  $(".fly-list", fly.el).innerHTML = body;
 }
 
 function placeChatFly() {
@@ -384,7 +405,7 @@ function closeChatFly() {
 
 function closeChatFlySoon() {
   clearTimeout(fly.t);
-  if (fly.byClick || $("#agentMenu")) return;
+  if (fly.byClick || $("#agentMenu") || fly.q || document.activeElement?.closest?.(".fly-search")) return;
   fly.t = setTimeout(closeChatFly, 280);
 }
 
@@ -1600,13 +1621,14 @@ async function projectView(pid, tab, sid) {
 
 async function overviewView(p, pane) {
   pane.innerHTML = `<div class="ov" id="ov" aria-busy="true"></div>`;
-  let cards = [], sessions = [], arts = [], scheds = [], sig = "";
+  let cards = [], sessions = [], arts = [], scheds = [], acts = [], sig = "";
   const load = async () => {
-    [cards, sessions, arts, scheds] = await Promise.all([
+    [cards, sessions, arts, scheds, acts] = await Promise.all([
       api("GET", `/api/projects/${p.id}/cards`),
       api("GET", `/api/projects/${p.id}/sessions`),
       api("GET", `/api/projects/${p.id}/artifacts`).catch(() => []),
       api("GET", `/api/projects/${p.id}/schedules`).catch(() => []),
+      api("GET", `/api/projects/${p.id}/activity?limit=12`).catch(() => []),
     ]);
   };
   const draw = () => {
@@ -1658,6 +1680,10 @@ async function overviewView(p, pane) {
           <h2>Artifacts <a class="home-sec-link" href="#/p/${p.id}/artifacts">All artifacts</a></h2>
           <div class="ov-list">${arts.slice(0, 6).map(x => `<a class="rc ov-art" href="#/p/${p.id}/artifacts/${x.id}"><span class="ov-art-ic" aria-hidden="true">${svg(ICON.doc, 16)}</span><span class="rc-txt"><span class="rc-t">${esc(x.title)}</span><span class="rc-p">${esc(x.kind)} · ${kb(x.size)}</span></span><time class="rc-when" datetime="${esc(x.updated_at)}" title="${esc(new Date(x.updated_at).toLocaleString())}">${ago(x.updated_at)}</time></a>`).join("") || `<p class="home-quiet">Nothing saved yet.</p>`}</div>
         </section>
+        <section class="ov-card ov-feed">
+          <h2>Activity</h2>
+          ${acts.length ? `<ol class="feed">${acts.map(x => activityHTML(p, x)).join("")}</ol>` : `<p class="home-quiet">Nothing has happened yet.</p>`}
+        </section>
       </div>`;
     $("#ovChat", el).onclick = e => def ? newChat(p.id, def) : newChatMenu(e.currentTarget, p.id);
     $("#ovCard", el).onclick = () => cardModal(p, { column: "todo", kind: "task", priority: "normal" });
@@ -1679,6 +1705,39 @@ async function overviewView(p, pane) {
     draw();
   }, () => $("#ov"));
   state.floorDraw?.();
+}
+
+const RUN_DONE = { ok: ["finished", "ok"], error: ["hit an error in", "bad"], stopped: ["was stopped in", "warn"] };
+
+function activityHTML(p, x) {
+  const who = x.actor ? `<b>${esc(WHO(x.actor))}</b>` : "";
+  const card = x.card_id ? `<a href="#/p/${p.id}/board/${x.card_id}">#${x.card_id} ${esc(x.card_title)}</a>` : "";
+  const chat = x.session_id ? `<a href="#/p/${p.id}/chat/${x.session_id}">${esc(x.title || "a chat")}</a>` : esc(x.title || "a chat");
+  const [from, to] = (x.detail || "").split(">");
+  const col = k => esc(COLNAME[k] || k);
+  let text, icon = "lines", tone = "";
+  if (x.type === "card") {
+    icon = EVENT_ICON[x.kind] || "lines";
+    text = {
+      created: () => `${who || "Someone"} created ${card}`,
+      moved: () => `${who || "Someone"} moved ${card} to ${col(to)}`,
+      edited: () => `${who || "Someone"} edited ${card}`,
+      priority: () => `${who || "Someone"} set ${card} to ${esc(to)} priority`,
+      waits: () => `${who || "Someone"} changed what ${card} waits for`,
+      approved: () => `${who || "Someone"} approved ${card}`,
+      sent_back: () => `${who || "Someone"} sent back ${card}`,
+    }[x.kind]?.() || `${who} ${esc(x.kind)} ${card}`;
+  } else if (x.type === "run") {
+    const [verb, t] = RUN_DONE[x.kind] || ["ran", ""];
+    icon = x.kind === "ok" ? "check" : "warn";
+    tone = t;
+    text = `${who} ${verb} ${x.card_id ? card : chat}${x.cost_usd ? ` <span class="feed-cost">$${x.cost_usd.toFixed(2)}</span>` : ""}`;
+  } else {
+    icon = "clock";
+    tone = "warn";
+    text = `Schedule <a href="#/p/${p.id}/schedules">${esc(x.title)}</a> was ${x.kind === "missed" ? "missed" : "skipped"}${x.detail ? `: ${esc(x.detail)}` : ""}`;
+  }
+  return `<li class="feed-row ${tone}"><span class="feed-ic">${svg(ICON[icon] || ICON.lines, 13)}</span><span class="feed-txt">${text}</span><time class="rc-when" datetime="${esc(x.at)}" title="${esc(new Date(x.at).toLocaleString())}">${esc(ago(x.at))}</time></li>`;
 }
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -3984,7 +4043,7 @@ function listen() {
   dock.onclick = e => {
     if (fly.el && fly.byClick) return closeChatFly();
     openChatFly(true);
-    if (e.detail === 0) $("a, button", fly.el)?.focus();
+    $(".fly-search input", fly.el)?.focus();
   };
   dock.addEventListener("mouseenter", () => { clearTimeout(fly.t); if (!fly.el) fly.t = setTimeout(() => openChatFly(false), 120); });
   dock.addEventListener("mouseleave", closeChatFlySoon);

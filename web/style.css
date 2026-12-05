@@ -1762,3 +1762,18 @@ html[data-theme="calm"] :is(.sched-card, .sched-empty) { background: var(--grain
 .sched-list { grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); }
 .sched-ideas { grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
 .sched-empty, .sched-card { min-width: 0; }
+.fly-search { display: flex; align-items: center; gap: 8px; margin: 8px 10px 2px; padding: 0 10px; height: 34px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--muted); }
+.fly-search:focus-within { border-color: var(--accent); }
+.fly-search input { flex: 1; min-width: 0; height: 100%; border: 0; padding: 0; background: none; font: inherit; font-size: 13px; color: var(--text); outline: none; box-shadow: none; }
+.ov-feed { grid-column: 1 / -1; }
+.feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.feed-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-size: 13.5px; border-top: 1px solid var(--line-2); min-width: 0; }
+.feed-row:first-child { border-top: 0; }
+.feed-ic { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; background: var(--line-2); color: var(--muted); }
+.feed-row.ok .feed-ic { color: var(--ok, #3fb37f); }
+.feed-row.bad .feed-ic { color: var(--danger); }
+.feed-row.warn .feed-ic { color: var(--warn, #d9a441); }
+.feed-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feed-txt a { color: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 2px; }
+.feed-txt a:hover { text-decoration-color: currentColor; }
+.feed-cost { color: var(--muted); font-size: 12.5px; }

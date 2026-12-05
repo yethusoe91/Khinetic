@@ -348,7 +348,9 @@ await uc("15 QA + PM: default agent, pin a chat, chat-only layout", async () => 
   check((await api(`/api/projects/${ctx.pid}/sessions`)).find(s => s.id === sid)?.pinned, "pin not saved");
   await waitFor(`document.querySelector('#pinnedList a[href$="/chat/${sid}"]') && !document.querySelector('#recentList a[href$="/chat/${sid}"]')`, "pinned chat in main sidebar");
   await shot("15-pinned-qapm");
-  check(await ev("document.querySelector('.pane-chat').classList.contains('chats-mini')"), "chat list not collapsed by default");
+  check(!(await ev("document.querySelector('.pane-chat').classList.contains('chats-mini')")), "chat list not open by default");
+  await ev("document.querySelector('#sessCollapse').click()");
+  check(await ev("document.querySelector('.pane-chat').classList.contains('chats-mini')"), "chat list did not collapse");
   await ev(`document.querySelector('.sess[data-sid="${sid}"]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
   const tip = await waitFor("document.querySelector('.sess-tip')?.textContent", "hover card on collapsed chat");
   check(tip.includes("New chat") && tip.includes("QA + PM") && tip.includes("pinned"), "hover card " + tip);
@@ -415,6 +417,7 @@ await uc("17 Project overview", async () => {
   await esc();
   await waitFor("document.querySelector('#modal').hidden", "card form closed");
   check(await ev(`document.querySelector('#projectList a[href="#/p/${ctx.pid}/overview"]').classList.contains('on')`), "sidebar project not marked");
+  check(await ev("document.querySelectorAll('.ov-feed .feed-row').length > 0"), "activity feed empty");
   await shot("17-overview");
   return `${cards.length} cards, chats and artifacts listed with times; New card opens the card form`;
 });
@@ -432,7 +435,14 @@ await uc("18 Chats flyout in the collapsed sidebar", async () => {
   await ev("document.querySelector('#chatFly a.rc').click()");
   await waitFor(`location.hash === ${JSON.stringify(href)} && !document.querySelector('#chatFly')`, "opened chat, flyout closed");
   await ev("document.querySelector('#chatsDock').click()");
-  await waitFor("document.querySelector('#chatFly')", "flyout again");
+  await waitFor("document.activeElement?.matches('#chatFly .fly-search input')", "search focused");
+  await send("Input.insertText", { text: "zzz-nothing" });
+  await waitFor("document.querySelector('#chatFly .fly-empty')?.textContent.includes('zzz-nothing')", "no-match message");
+  await esc();
+  await waitFor("document.querySelector('#chatFly a.rc') && !document.querySelector('#chatFly input').value", "esc clears search");
+  await send("Input.insertText", { text: "QA" });
+  await waitFor("document.querySelector('#chatFly .fly-label')?.textContent === 'Results'", "search results");
+  await esc();
   await esc();
   await waitFor("!document.querySelector('#chatFly') && document.activeElement.id === 'chatsDock'", "esc closes flyout");
   if (!wasMini) await ev("document.querySelector('#collapseBtn').click()");
