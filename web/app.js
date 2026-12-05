@@ -573,6 +573,48 @@ function readingSelection(target) {
 
 const PROJECT_EMOJI = ["🌷", "🌱", "🌻", "🚀", "🛒", "🧪", "📊", "🎯", "💼", "🏠", "🎨", "🛠️", "📱", "🐞", "🌍", "📚", "🍀", "⭐", "🔥", "💡", "🧩"];
 
+const MORE_EMOJI = ["💻", "🖥️", "🧠", "🗂️", "📦", "🧰", "⚙️", "🔒", "🔑", "📈", "🧾", "💬", "📣", "🎵", "🎮", "📷", "🎬", "✈️", "🚗", "🏦", "💳", "🛍️", "☕", "🏥", "🎓", "🧭", "🗺️", "⏰", "📅", "✅", "🔍", "🧬", "🌐", "🏗️", "🌈", "⚡", "🏆", "📝", "🎁", "🧲"];
+
+function projectEmojis() {
+  const base = themeIcons() === FLOWERS ? PROJECT_EMOJI : [...themeIcons(), ...PROJECT_EMOJI.filter(i => !iconSkip(i))];
+  return [...new Set([...base, ...MORE_EMOJI])];
+}
+
+function emojiPicker(btn) {
+  closeCtx();
+  const field = btn.closest(".emoji-field"), input = $("input[name=emoji]", field), cur = input.value;
+  const m = document.createElement("div");
+  m.className = "menu ctx-menu emoji-menu";
+  m.setAttribute("role", "dialog");
+  m.setAttribute("aria-label", "Choose an emoji");
+  m.innerHTML = `<div class="menu-label">Choose an emoji</div>
+    <div class="icon-grid" role="listbox" aria-label="Emoji">${projectEmojis().map(i => `<button type="button" role="option" aria-selected="${i === cur}" data-emoji="${i}" aria-label="${i}">${i}</button>`).join("")}</div>
+    <form class="emoji-own"><input maxlength="4" aria-label="Or type your own emoji" placeholder="Or type your own"><button type="submit">Use</button></form>`;
+  const r = btn.getBoundingClientRect();
+  placeMenu(m, r.left, r.bottom + 6);
+  const pick = v => {
+    v = v.trim();
+    if (!v) return;
+    input.value = v;
+    btn.textContent = v;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    closeCtx();
+    btn.focus();
+  };
+  m.addEventListener("click", e => { const b = e.target.closest("[data-emoji]"); if (b) pick(b.dataset.emoji); });
+  $(".emoji-own", m).onsubmit = e => { e.preventDefault(); pick($("input", m).value); };
+  m.addEventListener("keydown", e => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeCtx(); btn.focus(); return; }
+    const opts = [...m.querySelectorAll("[data-emoji]")], i = opts.indexOf(document.activeElement);
+    if (i < 0) return;
+    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 8, ArrowUp: -8 }[e.key];
+    if (step) { e.preventDefault(); opts[Math.max(0, Math.min(opts.length - 1, i + step))].focus(); }
+  });
+  ([...m.querySelectorAll("[data-emoji]")].find(b => b.dataset.emoji === cur) || $("[data-emoji]", m)).focus();
+}
+
+document.addEventListener("click", e => { const b = e.target.closest(".emoji-field .emoji-btn"); if (b) emojiPicker(b); });
+
 function projectMenu(link, x, y) {
   closeCtx();
   const p = state.projects.find(q => q.id === +link.dataset.pid);
@@ -3265,7 +3307,7 @@ function projectForm(p) {
   const models = state.meta.models || [{ value: "", label: "Claude Code default" }];
   const known = models.some(m => m.value === (p.model || ""));
   return `<section class="section" data-sec="project"><h4>Project</h4>
-      <div class="row-name"><label class="emoji-field">Emoji<input name="emoji" maxlength="4" value="${esc(p.emoji || "📁")}"></label>
+      <div class="row-name"><div class="emoji-field"><span class="field-label" id="emojiLabel">Emoji</span><input type="hidden" name="emoji" value="${esc(noFlower(p.emoji || "📁"))}"><button type="button" class="emoji-btn" aria-haspopup="dialog" aria-labelledby="emojiLabel">${esc(noFlower(p.emoji || "📁"))}</button></div>
       <label class="grow">Name<input name="name" required value="${esc(p.name)}"></label></div>
       <label>Model
         <select name="model_pick">${models.map(m => `<option value="${esc(m.value)}" ${known && m.value === (p.model || "") ? "selected" : ""}>${esc(m.label)}</option>`).join("")}<option value="__custom" ${known ? "" : "selected"}>Custom model id…</option></select>
