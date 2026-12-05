@@ -1758,3 +1758,7 @@ html[data-theme="calm"] .ov-emoji { background: transparent; box-shadow: inset 0
 @media (max-width: 700px) { .sched-chat { grid-template-columns: 1fr; } .sched-list { grid-template-columns: 1fr; } }
 html[data-theme="calm"] :is(.sched-card, .sched-empty) { background: var(--grain), var(--glass); -webkit-backdrop-filter: blur(22px) saturate(150%); backdrop-filter: blur(22px) saturate(150%); box-shadow: none; }
 .sched-chat .pick b { font-family: inherit; font-size: 13.5px; }
+.sched-head { flex-wrap: wrap; align-items: flex-start; }
+.sched-list { grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); }
+.sched-ideas { grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
+.sched-empty, .sched-card { min-width: 0; }

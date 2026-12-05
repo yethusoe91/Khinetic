@@ -673,6 +673,7 @@ document.addEventListener("contextmenu", e => {
 document.addEventListener("pointerdown", e => { if (!e.target.closest(".ctx-menu")) closeCtx(); }, true);
 addEventListener("hashchange", closeCtx);
 addEventListener("hashchange", () => document.body.classList.remove("art-full-on"));
+setInterval(() => { if (!document.hidden) $$("time.rc-when[datetime], .home-txt time[datetime]").forEach(t => { t.textContent = ago(t.getAttribute("datetime")); }); }, 60e3);
 addEventListener("blur", closeCtx);
 addEventListener("resize", closeCtx);
 
@@ -2047,7 +2048,8 @@ function linkCards(root, cards, sel = ".msg .body, .note, .btw-a") {
 async function chatView(p, pane, sid) {
   const roles = { lead: "Plans and hands out work", pm: "Stories, notes, updates", qa: "Tests and bug reports", qapm: "Tests, stories and updates", helper: "Anything else" };
   localStorage.removeItem("chatsMini");
-  const mini = localStorage.getItem("chatList") !== "open";
+  const listPref = localStorage.getItem("chatList");
+  const mini = listPref ? listPref !== "open" : !isCalm();
   const def = p.default_agent && state.meta.personas.some(x => x.key === p.default_agent) ? p.default_agent : "";
   pane.classList.toggle("chats-mini", mini);
   pane.innerHTML = `<aside class="sessions" aria-label="Chats">
