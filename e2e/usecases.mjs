@@ -399,7 +399,122 @@ await uc("16 Copy a table for Sheets and Jira, open artifacts from the chat", as
   return "Sheets TSV and Jira markup copied; drawer lists and opens the QA report without leaving the chat";
 });
 
-await uc("17 Delete the project", async () => {
+const esc = () => send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+
+await uc("17 Project overview", async () => {
+  await go(`#/p/${ctx.pid}`);
+  await waitFor("document.querySelector('#ov .ov-head') && !document.querySelector('#ov[aria-busy]')", "overview");
+  const cards = await api(`/api/projects/${ctx.pid}/cards`);
+  const big = await ev("document.querySelector('.ov-big').textContent");
+  check(big.includes(`${cards.length} card`), "board summary " + big);
+  check(await ev(`!!document.querySelector('.ov-list a[href$="/chat/${ctx.pmChat}"]')`), "pm chat not listed");
+  check(await ev("[...document.querySelectorAll('.ov-art .rc-t')].some(t => t.textContent.length > 0)"), "artifacts not listed");
+  check(await ev("[...document.querySelectorAll('.ov-list .rc-when')].length > 0"), "no times shown");
+  await ev("document.querySelector('#ovCard').click()");
+  await waitFor("document.querySelector('#cardForm')", "card form from overview");
+  await esc();
+  await waitFor("document.querySelector('#modal').hidden", "card form closed");
+  check(await ev(`document.querySelector('#projectList a[href="#/p/${ctx.pid}/overview"]').classList.contains('on')`), "sidebar project not marked");
+  await shot("17-overview");
+  return `${cards.length} cards, chats and artifacts listed with times; New card opens the card form`;
+});
+
+await uc("18 Chats flyout in the collapsed sidebar", async () => {
+  await go(`#/p/${ctx.pid}/board`);
+  const wasMini = await ev("document.body.classList.contains('side-mini')");
+  if (!wasMini) await ev("document.querySelector('#collapseBtn').click()");
+  await waitFor("getComputedStyle(document.querySelector('#chatsDock')).display !== 'none'", "chats button");
+  check(await ev("getComputedStyle(document.querySelector('#recentList')).display === 'none'"), "chat icons still listed");
+  await ev("document.querySelector('#chatsDock').click()");
+  await waitFor("document.querySelector('#chatFly a.rc')", "flyout rows");
+  await shot("18-chats-flyout");
+  const href = await ev("document.querySelector('#chatFly a.rc').getAttribute('href')");
+  await ev("document.querySelector('#chatFly a.rc').click()");
+  await waitFor(`location.hash === ${JSON.stringify(href)} && !document.querySelector('#chatFly')`, "opened chat, flyout closed");
+  await ev("document.querySelector('#chatsDock').click()");
+  await waitFor("document.querySelector('#chatFly')", "flyout again");
+  await esc();
+  await waitFor("!document.querySelector('#chatFly') && document.activeElement.id === 'chatsDock'", "esc closes flyout");
+  if (!wasMini) await ev("document.querySelector('#collapseBtn').click()");
+  return `one Chats button; flyout opens, picks ${href}, closes on Esc`;
+});
+
+await uc("19 Emoji picker for a project", async () => {
+  await go(`#/p/${ctx.pid}/settings`);
+  await waitFor("document.querySelector('#projForm .emoji-btn')", "emoji button");
+  await ev("document.querySelector('#projForm .emoji-btn').click()");
+  await waitFor("document.querySelector('.emoji-menu [data-emoji]')", "emoji grid");
+  await shot("19-emoji-picker");
+  await ev("document.querySelector('.emoji-menu [data-emoji=\"🚀\"]').click()");
+  await waitFor("!document.querySelector('.emoji-menu') && document.querySelector('#projForm .emoji-btn').textContent === '🚀'", "picked");
+  await ev("document.querySelector('#projForm').requestSubmit()");
+  let p;
+  for (let i = 0; i < 30; i++) { p = (await api("/api/projects")).find(x => x.id === ctx.pid); if (p?.emoji === "🚀") break; await sleep(100); }
+  check(p?.emoji === "🚀", "emoji not saved " + p?.emoji);
+  await go(`#/p/${ctx.pid}/settings`);
+  await waitFor("document.querySelector('#projForm .emoji-btn')?.textContent === '🚀'", "settings redrawn");
+  await ev("document.querySelector('#projForm .emoji-btn').click()");
+  await waitFor("document.querySelector('.emoji-own input')", "own emoji box");
+  await type(".emoji-own input", "🧪");
+  await ev("document.querySelector('.emoji-own').requestSubmit()");
+  await waitFor("document.querySelector('#projForm .emoji-btn').textContent === '🧪'", "typed emoji");
+  return "grid pick saved 🚀; typed 🧪 fills the field";
+});
+
+await uc("20 Artifact close and full screen", async () => {
+  await go(`#/p/${ctx.pid}/artifacts`);
+  await waitFor("document.querySelector('#artFull') && document.querySelector('#artDel') && document.querySelector('#artClose')", "artifact buttons");
+  check(await ev("document.querySelector('#artDel').title === 'Delete artifact' && document.querySelector('#artClose').title === 'Close'"), "close and delete mixed up");
+  await ev("document.querySelector('#artFull').click()");
+  await waitFor("document.querySelector('.art-view.art-full') && document.body.classList.contains('art-full-on')", "full screen");
+  await shot("20-artifact-full");
+  await esc();
+  await waitFor("!document.querySelector('.art-full') && !document.body.classList.contains('art-full-on')", "esc leaves full screen");
+  const before = (await api(`/api/projects/${ctx.pid}/artifacts`)).length;
+  await ev("document.querySelector('#artClose').click()");
+  await waitFor(`location.hash.startsWith("#/p/${ctx.pid}/chat")`, "close goes to chat");
+  check((await api(`/api/projects/${ctx.pid}/artifacts`)).length === before, "close deleted the artifact");
+  return "full screen on and off with Esc; × closes without deleting";
+});
+
+await uc("21 Schedule an agent run", async () => {
+  await go(`#/p/${ctx.pid}/schedules`);
+  await waitFor("document.querySelector('[data-idea]') || document.querySelector('#schedNew')", "schedules page");
+  await ev("document.querySelector('#schedNew').click()");
+  await waitFor("document.querySelector('#schedForm')", "form");
+  await type("#schedForm [name=title]", "Daily check");
+  await type("#schedForm [name=prompt]", "List the open bugs.");
+  await ev("document.querySelector('#schedForm input[name=repeat][value=weekly]').click()");
+  await waitFor("document.querySelector('#schedForm .day-pick') && !document.querySelector('#schedForm .day-pick').hidden", "day picker");
+  const next = await ev("document.querySelector('#schedNext').textContent");
+  check(next.startsWith("Next run:"), "preview " + next);
+  await shot("21-schedule-form");
+  await ev("document.querySelector('#schedForm').requestSubmit()");
+  await waitFor("[...document.querySelectorAll('.sched-card b')].some(b => b.textContent === 'Daily check')", "schedule card");
+  const sc = (await api(`/api/projects/${ctx.pid}/schedules`)).find(x => x.title === "Daily check");
+  check(sc && sc.repeat === "weekly" && sc.next_at && !sc.paused, "saved " + JSON.stringify(sc));
+  await ev(`document.querySelector('.sched-card[data-id="${sc.id}"] [data-run]').click()`);
+  let last;
+  for (let i = 0; i < 80; i++) { last = (await api(`/api/projects/${ctx.pid}/schedules`)).find(x => x.id === sc.id).last; if (last && last.status !== "running") break; await sleep(150); }
+  check(last?.status === "ran" && last.session_id, "run " + JSON.stringify(last));
+  await go(`#/p/${ctx.pid}/schedules`);
+  await waitFor(`document.querySelector('.sched-card[data-id="${sc.id}"] .sched-last.ok')`, "ran shown");
+  await ev(`document.querySelector('.sched-card[data-id="${sc.id}"] [data-pause]').click()`);
+  let paused;
+  for (let i = 0; i < 30; i++) { paused = (await api(`/api/projects/${ctx.pid}/schedules`)).find(x => x.id === sc.id); if (paused.paused) break; await sleep(100); }
+  check(paused.paused && !paused.next_at, "pause " + JSON.stringify(paused));
+  await go(`#/p/${ctx.pid}/overview`);
+  await waitFor("document.querySelector('.ov-meta')", "overview");
+  await go(`#/p/${ctx.pid}/schedules`);
+  await waitFor(`document.querySelector('.sched-card[data-id="${sc.id}"] [data-del]')`, "card again");
+  await ev(`document.querySelector('.sched-card[data-id="${sc.id}"] [data-del]').click()`);
+  await waitFor("document.querySelector('.modal-card button.danger')", "confirm delete");
+  await ev("document.querySelector('.modal-card button.danger').click()");
+  await waitFor(`!document.querySelector('.sched-card[data-id="${sc.id}"]')`, "deleted");
+  return `weekly schedule saved, Run now ran in chat ${last.session_id}, paused, deleted`;
+});
+
+await uc("22 Delete the project", async () => {
   await go(`#/p/${ctx.pid}/settings`);
   await ev("document.querySelector('#delProj').click()");
   await waitFor("document.querySelector('.modal-card button.danger')", "confirm");

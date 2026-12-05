@@ -408,6 +408,7 @@ function setNav() {
 }
 
 async function route() {
+  const token = state.routeToken = {};
   stopFloor();
   document.body.classList.remove("focus");
   closeModal();
@@ -427,6 +428,7 @@ async function route() {
     if (h.startsWith("#/skills")) return await skillsView(decodeURIComponent(h.split("/")[2] || ""));
     return await floorView(h.split("/")[2] || "");
   } catch (err) {
+    if (state.routeToken !== token) return;
     errorState($("#pane") || $("#main"), err, route);
   }
 }
@@ -1824,13 +1826,14 @@ function schedCardHTML(p, x) {
 
 async function schedulesView(p, pane) {
   const list = await api("GET", `/api/projects/${p.id}/schedules`);
+  if (!pane.isConnected) return;
   pane.innerHTML = `<div class="sched">
     <header class="sched-head"><div><h2>Schedules</h2><p class="muted">Agents run these prompts on their own, in your Mac's time. Each run uses Claude tokens.</p></div>
       <button type="button" class="primary" id="schedNew">${svg(ICON.plus, 15)}New schedule</button></header>
     ${list.length ? `<div class="sched-list">${list.map(x => schedCardHTML(p, x)).join("")}</div>` : `<div class="sched-empty"><div class="empty-icon">${svg(ICON.clock, 26)}</div><h3>Nothing scheduled</h3><p>Pick an idea to start from, or make your own.</p>
       <div class="sched-ideas">${SCHED_EXAMPLES.map((e, i) => `<button type="button" data-idea="${i}" class="${pc(e.agent)}">${initials(e.agent, "sm")}<span><b>${esc(e.title)}</b><small>${esc(persona(e.agent).name)} · ${esc(schedRule(e))}</small></span></button>`).join("")}</div></div>`}
   </div>`;
-  $("#schedNew").onclick = () => scheduleForm(p);
+  $("#schedNew", pane).onclick = () => scheduleForm(p);
   $$("[data-idea]", pane).forEach(b => b.onclick = () => scheduleForm(p, { ...SCHED_EXAMPLES[+b.dataset.idea] }));
   $$(".sched-card", pane).forEach(card => {
     const x = list.find(y => y.id === +card.dataset.id);
