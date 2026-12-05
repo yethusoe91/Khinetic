@@ -80,6 +80,7 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 	a.templateRoutes(mux)
 	a.agentRoutes(mux)
 	a.cardActivityRoutes(mux)
+	a.activityRoutes(mux)
 	mux.HandleFunc("GET /api/events", a.sse)
 
 	mux.HandleFunc("GET /api/projects", func(w http.ResponseWriter, r *http.Request) {
