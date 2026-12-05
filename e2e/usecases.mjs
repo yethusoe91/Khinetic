@@ -196,7 +196,9 @@ await uc("10 Usage in Settings, Summary and Metrics", async () => {
   const today = await ev("document.querySelector('#projUsage .usage-cell b').textContent");
   const runs = await ev("document.querySelector('#projUsage .usage-cell .muted').textContent");
   const rep = await api(`/api/projects/${ctx.pid}/usage`);
-  check(today === "$" + rep.today.cost_usd.toFixed(2), `panel ${today} vs api ${rep.today.cost_usd}`);
+  const tk = rep.today.input_tokens + rep.today.output_tokens + rep.today.cache_read_tokens + rep.today.cache_write_tokens;
+  const tkText = (tk >= 1e6 ? (tk / 1e6).toFixed(1) + "M" : tk >= 1e3 ? Math.round(tk / 1e3) + "k" : String(tk)) + " tokens";
+  check(today === tkText, `panel ${today} vs api ${tkText}`);
   await go("#/floor");
   await waitFor("document.querySelector('.proj-tile')", "home project tiles");
   check(!(await ev("document.querySelector('#main').textContent.includes('spent today')")), "floor still shows spend");

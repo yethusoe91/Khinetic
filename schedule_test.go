@@ -472,3 +472,25 @@ echo '{"type":"result","session_id":"fake-c","result":"All 12 checks passed.","t
 		t.Fatalf("turned off, still posted: %d cards", len(cards))
 	}
 }
+
+func TestScheduleTokenBudget(t *testing.T) {
+	a := newTestApp(t)
+	h := a.routes()
+	p := mustProject(t, a.store, "P")
+	var b ScheduleBudget
+	do(t, h, "PUT", fmt.Sprintf("/api/projects/%d/schedule-budget", p.ID), map[string]any{"monthly_tokens": 1_000_000}).json(t, &b)
+	if b.MonthlyTokens != 1_000_000 || b.MonthlyUSD != 0 || b.reached() {
+		t.Fatalf("budget %+v", b)
+	}
+	if r := do(t, h, "PUT", fmt.Sprintf("/api/projects/%d/schedule-budget", p.ID), map[string]any{"monthly_tokens": -1}); r.Code != 400 {
+		t.Fatalf("negative limit: %d", r.Code)
+	}
+	x, _ := cleanSchedule(Schedule{Agent: "qa", Prompt: "Check", Repeat: RepeatDaily, At: "09:00"}, time.Now())
+	x.ProjectID = p.ID
+	x, _ = a.store.CreateSchedule(x)
+	_, _ = a.store.addScheduleRun(ScheduleRun{ScheduleID: x.ID, FiredAt: now(), Status: SchedRan, Tokens: 1_200_000})
+	b = a.store.scheduleBudget(p.ID, time.Now())
+	if b.SpentTokens != 1_200_000 || !b.reached() || b.limitText() != "1.0M token" {
+		t.Fatalf("after run %+v %q", b, b.limitText())
+	}
+}

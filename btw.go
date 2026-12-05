@@ -38,9 +38,10 @@ var (
 var ErrBtwBusy = errors.New("a side question is already being answered in this chat")
 
 type btwResult struct {
-	Q    string  `json:"q"`
-	A    string  `json:"a"`
-	Cost float64 `json:"cost_usd"`
+	Q      string  `json:"q"`
+	A      string  `json:"a"`
+	Cost   float64 `json:"cost_usd"`
+	Tokens int64   `json:"tokens"`
 }
 
 func (r *Runner) Side(ctx context.Context, s Session, question string) (btwResult, error) {
@@ -116,7 +117,7 @@ func (r *Runner) side(ctx context.Context, s Session, question, input string) (b
 		return out, errors.New(ev.Result)
 	}
 	_ = r.store.FinishRun(runID, RunOK, "", usage)
-	out.A, out.Cost = strings.TrimSpace(ev.Result), usage.CostUSD
+	out.A, out.Cost, out.Tokens = strings.TrimSpace(ev.Result), usage.CostUSD, usage.Tokens()
 	return out, nil
 }
 

@@ -15,6 +15,7 @@ type DigestChat struct {
 	Status    string  `json:"status"`
 	Error     string  `json:"error,omitempty"`
 	CostUSD   float64 `json:"cost_usd"`
+	Tokens    int64   `json:"tokens"`
 	EndedAt   string  `json:"ended_at"`
 }
 
@@ -32,6 +33,7 @@ type Digest struct {
 	Next     string       `json:"next,omitempty"`
 	Runs     int          `json:"runs"`
 	CostUSD  float64      `json:"cost_usd"`
+	Tokens   int64        `json:"tokens"`
 	Chats    []DigestChat `json:"chats"`
 	Failed   []DigestChat `json:"failed"`
 	Done     []DigestCard `json:"done"`
@@ -46,7 +48,7 @@ type Digest struct {
 const digestDay = "2006-01-02"
 
 func (s *Store) DigestChats(from, to time.Time) ([]DigestChat, error) {
-	rows, err := s.db.Query(`SELECT r.session_id, r.project_id, r.card_id, COALESCE(se.title,''), r.agent, r.status, r.error, r.cost_usd, r.ended_at, r.side
+	rows, err := s.db.Query(`SELECT r.session_id, r.project_id, r.card_id, COALESCE(se.title,''), r.agent, r.status, r.error, r.cost_usd, r.input_tokens+r.output_tokens+r.cache_read_tokens+r.cache_write_tokens, r.ended_at, r.side
 		FROM runs r LEFT JOIN sessions se ON se.id=r.session_id
 		WHERE r.started_at>=? AND r.started_at<? AND r.session_id IS NOT NULL ORDER BY r.id`,
 		from.UTC().Format(time.RFC3339), to.UTC().Format(time.RFC3339))
@@ -59,7 +61,7 @@ func (s *Store) DigestChats(from, to time.Time) ([]DigestChat, error) {
 	for rows.Next() {
 		var x DigestChat
 		var side bool
-		if err := rows.Scan(&x.SessionID, &x.ProjectID, &x.CardID, &x.Title, &x.Agent, &x.Status, &x.Error, &x.CostUSD, &x.EndedAt, &side); err != nil {
+		if err := rows.Scan(&x.SessionID, &x.ProjectID, &x.CardID, &x.Title, &x.Agent, &x.Status, &x.Error, &x.CostUSD, &x.Tokens, &x.EndedAt, &side); err != nil {
 			return nil, err
 		}
 		c, ok := byID[x.SessionID]
@@ -69,6 +71,7 @@ func (s *Store) DigestChats(from, to time.Time) ([]DigestChat, error) {
 			order = append(order, x.SessionID)
 		}
 		c.CostUSD += x.CostUSD
+		c.Tokens += x.Tokens
 		if side {
 			continue
 		}
@@ -118,12 +121,14 @@ func (s *Store) Digest(day time.Time, today time.Time) (Digest, error) {
 	for _, c := range d.Chats {
 		d.Runs += c.Runs
 		d.CostUSD += c.CostUSD
+		d.Tokens += c.Tokens
 		if c.Status == RunError {
 			d.Failed = append(d.Failed, c)
 		}
 	}
 	if u, err := s.usage(`started_at>=? AND started_at<? AND session_id IS NULL`, from.UTC().Format(time.RFC3339), to.UTC().Format(time.RFC3339)); err == nil {
 		d.CostUSD += u.CostUSD
+		d.Tokens += u.Tokens()
 	}
 	f, t := from.UTC().Format(time.RFC3339), to.UTC().Format(time.RFC3339)
 	if d.Done, err = s.digestCards(`col='done' AND done_at>=? AND done_at<?`, f, t); err != nil {

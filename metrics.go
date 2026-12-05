@@ -13,6 +13,7 @@ type MetricsDay struct {
 	Runs    int     `json:"runs"`
 	Failed  int     `json:"failed"`
 	CostUSD float64 `json:"cost_usd"`
+	Tokens  int64   `json:"tokens"`
 	Done    int     `json:"done"`
 }
 
@@ -38,6 +39,7 @@ type Metrics struct {
 	SuccessRate   *float64       `json:"success_rate"`
 	CostUSD       float64        `json:"cost_usd"`
 	CostPerWeek   float64        `json:"cost_per_week"`
+	TokensPerWeek int64          `json:"tokens_per_week"`
 	InputTokens   int64          `json:"input_tokens"`
 	OutputTokens  int64          `json:"output_tokens"`
 	Done          int            `json:"done"`
@@ -123,6 +125,7 @@ func (s *Store) Metrics(days int, projectID int64, now time.Time) (Metrics, erro
 		i, inWindow := dayOf(at)
 		if inWindow {
 			m.Daily[i].CostUSD += cost
+			m.Daily[i].Tokens += inTok + outTok
 		}
 		if side || st == RunRunning {
 			continue
@@ -155,6 +158,7 @@ func (s *Store) Metrics(days int, projectID int64, now time.Time) (Metrics, erro
 		m.SuccessRate = &r
 	}
 	m.CostPerWeek = m.CostUSD / float64(days) * 7
+	m.TokensPerWeek = (m.InputTokens + m.OutputTokens) * 7 / int64(days)
 
 	cards, err := s.db.Query(`SELECT project_id, col, created_at, done_at FROM cards WHERE (col<>'done' OR done_at>=?)`+scope, args...)
 	if err != nil {
@@ -202,11 +206,14 @@ func (s *Store) Metrics(days int, projectID int64, now time.Time) (Metrics, erro
 func sortGroups[K comparable](in map[K]*MetricsGroup) []MetricsGroup {
 	out := []MetricsGroup{}
 	for _, g := range in {
-		if g.Runs > 0 || g.CostUSD > 0 || g.Done > 0 {
+		if g.Runs > 0 || g.CostUSD > 0 || g.Tokens > 0 || g.Done > 0 {
 			out = append(out, *g)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
+		if out[i].Tokens != out[j].Tokens {
+			return out[i].Tokens > out[j].Tokens
+		}
 		if out[i].CostUSD != out[j].CostUSD {
 			return out[i].CostUSD > out[j].CostUSD
 		}

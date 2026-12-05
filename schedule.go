@@ -95,6 +95,7 @@ type Schedule struct {
 	CreatedAt string       `json:"created_at"`
 	Last      *ScheduleRun `json:"last"`
 	WeekCost  float64      `json:"week_cost"`
+	WeekTok   int64        `json:"week_tokens"`
 	WeekRuns  int          `json:"week_runs"`
 }
 
@@ -106,6 +107,7 @@ type ScheduleRun struct {
 	Status     string  `json:"status"`
 	Error      string  `json:"error"`
 	CostUSD    float64 `json:"cost_usd"`
+	Tokens     int64   `json:"tokens"`
 	CardID     *int64  `json:"card_id"`
 }
 
@@ -278,8 +280,8 @@ func (s *Store) schedulesWhere(q string, args ...any) ([]Schedule, error) {
 func (s *Store) withStats(xs []Schedule) []Schedule {
 	week := time.Now().AddDate(0, 0, -7).UTC().Format(time.RFC3339)
 	for i := range xs {
-		_ = s.db.QueryRow(`SELECT COALESCE(SUM(cost_usd),0), COUNT(*) FROM schedule_runs WHERE schedule_id=? AND fired_at>=? AND status IN ('ran','failed','running')`, xs[i].ID, week).
-			Scan(&xs[i].WeekCost, &xs[i].WeekRuns)
+		_ = s.db.QueryRow(`SELECT COALESCE(SUM(cost_usd),0), COALESCE(SUM(tokens),0), COUNT(*) FROM schedule_runs WHERE schedule_id=? AND fired_at>=? AND status IN ('ran','failed','running')`, xs[i].ID, week).
+			Scan(&xs[i].WeekCost, &xs[i].WeekTok, &xs[i].WeekRuns)
 		if runs, err := s.ScheduleRuns(xs[i].ID, 1); err == nil && len(runs) > 0 {
 			xs[i].Last = &runs[0]
 		}
@@ -362,7 +364,7 @@ func (s *Store) setScheduleSession(id, sessionID int64) {
 }
 
 func (s *Store) addScheduleRun(r ScheduleRun) (int64, error) {
-	res, err := s.db.Exec(`INSERT INTO schedule_runs(schedule_id,session_id,fired_at,status,error,cost_usd) VALUES(?,?,?,?,?,?)`, r.ScheduleID, r.SessionID, r.FiredAt, r.Status, r.Error, r.CostUSD)
+	res, err := s.db.Exec(`INSERT INTO schedule_runs(schedule_id,session_id,fired_at,status,error,cost_usd,tokens) VALUES(?,?,?,?,?,?,?)`, r.ScheduleID, r.SessionID, r.FiredAt, r.Status, r.Error, r.CostUSD, r.Tokens)
 	if err != nil {
 		return 0, err
 	}
@@ -401,7 +403,7 @@ func (s *Store) finishScheduleRun(id int64, status, msg string, cost float64, to
 }
 
 func (s *Store) ScheduleRuns(scheduleID int64, limit int) ([]ScheduleRun, error) {
-	rows, err := s.db.Query(`SELECT id,schedule_id,session_id,fired_at,status,error,cost_usd,card_id FROM schedule_runs WHERE schedule_id=? ORDER BY id DESC LIMIT ?`, scheduleID, limit)
+	rows, err := s.db.Query(`SELECT id,schedule_id,session_id,fired_at,status,error,cost_usd,tokens,card_id FROM schedule_runs WHERE schedule_id=? ORDER BY id DESC LIMIT ?`, scheduleID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -409,7 +411,7 @@ func (s *Store) ScheduleRuns(scheduleID int64, limit int) ([]ScheduleRun, error)
 	out := []ScheduleRun{}
 	for rows.Next() {
 		var r ScheduleRun
-		if err := rows.Scan(&r.ID, &r.ScheduleID, &r.SessionID, &r.FiredAt, &r.Status, &r.Error, &r.CostUSD, &r.CardID); err != nil {
+		if err := rows.Scan(&r.ID, &r.ScheduleID, &r.SessionID, &r.FiredAt, &r.Status, &r.Error, &r.CostUSD, &r.Tokens, &r.CardID); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -426,10 +428,14 @@ func (s *Store) runUsageSince(sessionID int64, since string) (float64, int64) {
 
 const maxScheduleBudget = 10000
 
+const maxScheduleTokens = 100_000_000_000
+
 type ScheduleBudget struct {
-	MonthlyUSD float64 `json:"monthly_usd"`
-	SpentUSD   float64 `json:"spent_usd"`
-	Since      string  `json:"since"`
+	MonthlyUSD    float64 `json:"monthly_usd"`
+	SpentUSD      float64 `json:"spent_usd"`
+	MonthlyTokens int64   `json:"monthly_tokens"`
+	SpentTokens   int64   `json:"spent_tokens"`
+	Since         string  `json:"since"`
 }
 
 func monthStart(at time.Time, loc *time.Location) time.Time {
@@ -439,18 +445,25 @@ func monthStart(at time.Time, loc *time.Location) time.Time {
 
 func (s *Store) scheduleBudget(projectID int64, at time.Time) ScheduleBudget {
 	b := ScheduleBudget{Since: monthStart(at, time.Local).UTC().Format(time.RFC3339)}
-	_ = s.db.QueryRow(`SELECT monthly_usd FROM schedule_budgets WHERE project_id=?`, projectID).Scan(&b.MonthlyUSD)
-	_ = s.db.QueryRow(`SELECT COALESCE(SUM(sr.cost_usd),0) FROM schedule_runs sr JOIN schedules sc ON sc.id=sr.schedule_id WHERE sc.project_id=? AND sr.fired_at>=?`, projectID, b.Since).Scan(&b.SpentUSD)
+	_ = s.db.QueryRow(`SELECT monthly_usd, monthly_tokens FROM schedule_budgets WHERE project_id=?`, projectID).Scan(&b.MonthlyUSD, &b.MonthlyTokens)
+	_ = s.db.QueryRow(`SELECT COALESCE(SUM(sr.cost_usd),0), COALESCE(SUM(sr.tokens),0) FROM schedule_runs sr JOIN schedules sc ON sc.id=sr.schedule_id WHERE sc.project_id=? AND sr.fired_at>=?`, projectID, b.Since).Scan(&b.SpentUSD, &b.SpentTokens)
 	return b
 }
 
-func (s *Store) setScheduleBudget(projectID int64, usd float64) error {
-	_, err := s.db.Exec(`INSERT INTO schedule_budgets(project_id,monthly_usd) VALUES(?,?) ON CONFLICT(project_id) DO UPDATE SET monthly_usd=excluded.monthly_usd`, projectID, usd)
+func (s *Store) setScheduleBudget(projectID int64, usd float64, tokens int64) error {
+	_, err := s.db.Exec(`INSERT INTO schedule_budgets(project_id,monthly_usd,monthly_tokens) VALUES(?,?,?) ON CONFLICT(project_id) DO UPDATE SET monthly_usd=excluded.monthly_usd, monthly_tokens=excluded.monthly_tokens`, projectID, usd, tokens)
 	return err
 }
 
 func (b ScheduleBudget) reached() bool {
-	return b.MonthlyUSD > 0 && b.SpentUSD >= b.MonthlyUSD
+	return (b.MonthlyUSD > 0 && b.SpentUSD >= b.MonthlyUSD) || (b.MonthlyTokens > 0 && b.SpentTokens >= b.MonthlyTokens)
+}
+
+func (b ScheduleBudget) limitText() string {
+	if b.MonthlyTokens > 0 && b.SpentTokens >= b.MonthlyTokens {
+		return tokenText(b.MonthlyTokens) + " token"
+	}
+	return fmt.Sprintf("$%.2f", b.MonthlyUSD)
 }
 
 func (s *Store) endTrial(id int64) {
@@ -519,7 +532,7 @@ func (a *App) fireSchedules(at time.Time) {
 		}
 		if b := a.store.scheduleBudget(x.ProjectID, at); b.reached() {
 			if a.store.claimSchedule(x.ID, x.NextAt, next) {
-				_, _ = a.store.addScheduleRun(ScheduleRun{ScheduleID: x.ID, FiredAt: x.NextAt, Status: SchedSkipped, Error: fmt.Sprintf("this project reached its $%.2f monthly limit for scheduled runs", b.MonthlyUSD)})
+				_, _ = a.store.addScheduleRun(ScheduleRun{ScheduleID: x.ID, FiredAt: x.NextAt, Status: SchedSkipped, Error: fmt.Sprintf("this project reached its %s monthly limit for scheduled runs", b.limitText())})
 				a.events.Publish(x.ProjectID)
 			}
 			continue
@@ -777,7 +790,8 @@ func (a *App) scheduleRoutes(mux *http.ServeMux) {
 			return
 		}
 		var in struct {
-			MonthlyUSD float64 `json:"monthly_usd"`
+			MonthlyUSD    float64 `json:"monthly_usd"`
+			MonthlyTokens int64   `json:"monthly_tokens"`
 		}
 		if err := decode(r, &in); err != nil {
 			badBody(w, err, "bad json")
@@ -787,7 +801,11 @@ func (a *App) scheduleRoutes(mux *http.ServeMux) {
 			fail(w, invalid("the monthly limit must be between $0 and $%d", maxScheduleBudget))
 			return
 		}
-		if err := a.store.setScheduleBudget(pid, math.Round(in.MonthlyUSD*100)/100); err != nil {
+		if in.MonthlyTokens < 0 || in.MonthlyTokens > maxScheduleTokens {
+			fail(w, invalid("the monthly token limit must be between 0 and %d", int64(maxScheduleTokens)))
+			return
+		}
+		if err := a.store.setScheduleBudget(pid, math.Round(in.MonthlyUSD*100)/100, in.MonthlyTokens); err != nil {
 			fail(w, err)
 			return
 		}

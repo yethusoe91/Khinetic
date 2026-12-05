@@ -96,8 +96,11 @@ function tokens(n) {
 
 const COST_NOTE = "API-equivalent cost reported by Claude Code";
 
+const tokTotal = u => (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_read_tokens || 0) + (u.cache_write_tokens || 0);
+const tokText = n => `${tokens(n || 0)} tokens`;
+
 function usageTitle(u) {
-  return `${COST_NOTE}\n${tokens(u.input_tokens + u.cache_read_tokens + u.cache_write_tokens)} in · ${tokens(u.output_tokens)} out · ${u.turns} turns`;
+  return `${tokens(u.input_tokens + u.cache_read_tokens + u.cache_write_tokens)} in · ${tokens(u.output_tokens)} out · ${u.turns} turns\nAbout ${usd(u.cost_usd)} (${COST_NOTE})`;
 }
 
 const persona = key => state.meta.personas.find(p => p.key === key) || state.meta.personas[state.meta.personas.length - 1];
@@ -870,7 +873,7 @@ async function summaryView(day) {
   const chatRow = c => `<a class="frow" href="#/p/${c.project_id}/chat/${c.session_id}">
       <span class="ftitle">${esc(c.title)}${c.error ? `<small class="ferr">${esc(c.error)}</small>` : ""}</span>
       <span class="fcol">${esc(agentName(c.agent))}${multi ? " · " + esc(pname(c.project_id)) : ""}</span>
-      <span class="fcol">${c.runs > 1 ? c.runs + " runs · " : ""}${usd(c.cost_usd)}</span>
+      <span class="fcol">${c.runs > 1 ? c.runs + " runs · " : ""}<span title="About ${usd(c.cost_usd)}">${tokText(c.tokens)}</span></span>
       <span class="tag st-${c.status}">${STATUSNAME[c.status] || esc(c.status)}</span>
     </a>`;
   const cardRow = c => `<button type="button" class="frow" data-pid="${c.project_id}" data-cid="${c.id}">
@@ -940,7 +943,7 @@ async function metricsView() {
   const pname = pid ? state.projects.find(p => p.id === +pid).name : "All projects";
   const go = (d, p) => { location.hash = `#/metrics?days=${d}${p ? "&project=" + p : ""}`; };
   const tile = (n, label, sub, cls = "") => `<div class="stat"><p>${label}</p><b class="${cls}">${n}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
-  const table = (rows, first) => rows.length ? `<table class="m-table"><thead><tr><th>${first}</th><th class="num">Runs</th><th class="num">Failed</th><th class="num">Tokens</th><th class="num">Cost</th></tr></thead><tbody>
+  const table = (rows, first) => rows.length ? `<table class="m-table"><thead><tr><th>${first}</th><th class="num">Runs</th><th class="num">Failed</th><th class="num">Tokens</th><th class="num" title="${COST_NOTE}">About</th></tr></thead><tbody>
       ${rows.map(r => `<tr><td>${r.project_id ? `<a href="#/p/${r.project_id}/board">${esc(r.name || "Deleted project")}</a>` : esc(agentName(r.key))}</td>
         <td class="num">${r.runs}</td><td class="num ${r.failed ? "bad" : ""}">${r.failed}</td><td class="num">${tokens(r.tokens)}</td><td class="num">${usd(r.cost_usd)}</td></tr>`).join("")}
     </tbody></table>` : `<p class="m-empty">No runs in this window.</p>`;
@@ -957,11 +960,11 @@ async function metricsView() {
       ${tile(m.success_rate == null ? "—" : Math.round(m.success_rate * 100) + "%", "Success rate", m.failed ? `${m.failed} failed` : "")}
       ${tile(m.done, "Cards done", "")}
       ${tile(hours(m.cycle_p50_hours), "Cycle time p50", m.cycle_count ? `created → done, ${m.cycle_count} cards` : "")}
-      ${tile(usd(m.cost_per_week), "Spend / week", `${usd(m.cost_usd)} in ${days} days`)}
-      ${tile(tokens(m.input_tokens + m.output_tokens), "Tokens", `${tokens(m.input_tokens)} in · ${tokens(m.output_tokens)} out`)}
+      ${tile(tokens(m.tokens_per_week), "Tokens / week", `${tokens(m.input_tokens + m.output_tokens)} in ${days} days · ${tokens(m.output_tokens)} out`)}
+      ${tile(usd(m.cost_per_week), "About / week", `${usd(m.cost_usd)} in ${days} days, API-equivalent`, "quiet")}
     </section>
     <div class="m-grid">
-      <section class="m-card"><h2>Spend per day</h2>${bars(m.daily, "cost_usd", { fmt: usd, label: "Spend", empty: "No spend in this window." })}</section>
+      <section class="m-card"><h2>Tokens per day</h2>${bars(m.daily, "tokens", { fmt: tokens, label: "Tokens", empty: "No Claude usage in this window." })}</section>
       <section class="m-card"><h2>Runs per day <span class="m-key"><i class="runs"></i>all<i class="bad"></i>failed</span></h2>${bars(m.daily, "runs", { stack: "failed", label: "Runs", empty: "No runs in this window." })}</section>
       <section class="m-card"><h2>Cards done per day</h2>${bars(m.daily, "done", { label: "Cards done", empty: "No card was finished in this window." })}</section>
       <section class="m-card"><h2>Work in progress <span class="m-note">now</span></h2><div class="m-wip">${wip}</div></section>
@@ -1630,7 +1633,7 @@ async function homeView() {
     week = m;
     const el = $("#homeWeek");
     if (!el) return;
-    el.innerHTML = [[m.runs, m.runs === 1 ? "run" : "runs"], [m.done, m.done === 1 ? "card done" : "cards done"], ["$" + (m.cost_usd || 0).toFixed(2), "spent"]]
+    el.innerHTML = [[m.runs, m.runs === 1 ? "run" : "runs"], [m.done, m.done === 1 ? "card done" : "cards done"], [tokens(m.input_tokens + m.output_tokens), "tokens"]]
       .map(([v, k]) => `<span class="week-stat"><b>${v}</b>${k}</span>`).join("");
     el.insertAdjacentHTML("afterbegin", `<span class="week-note">This week</span>`);
     el.href = "#/metrics";
@@ -1900,7 +1903,7 @@ function activityHTML(p, x) {
     const [verb, t] = RUN_DONE[x.kind] || ["ran", ""];
     icon = x.kind === "ok" ? "check" : "warn";
     tone = t;
-    text = `${who} ${verb} ${x.card_id ? card : chat}${x.cost_usd ? ` <span class="feed-cost">$${x.cost_usd.toFixed(2)}</span>` : ""}`;
+    text = `${who} ${verb} ${x.card_id ? card : chat}${x.tokens ? ` <span class="feed-cost" title="About ${usd(x.cost_usd)}">${tokText(x.tokens)}</span>` : ""}`;
   } else {
     icon = "clock";
     tone = x.kind === "failed" ? "bad" : "warn";
@@ -2067,7 +2070,7 @@ function schedCardHTML(p, x) {
       <span class="switch" title="${x.paused ? "Resume" : "Pause"}"><input type="checkbox" role="switch" data-pause aria-label="${x.paused ? "Resume" : "Pause"} ${esc(x.title)}" ${x.paused ? "" : "checked"}><span class="slider"></span></span>
     </div>
     <p class="sched-prompt">${esc(x.prompt)}</p>
-    <div class="sched-meta"><span class="sched-nextline">${next}</span>${last}${x.last?.error && x.last.status !== "ran" ? `<span class="sched-why">${esc((x.last.error.charAt(0).toUpperCase() + x.last.error.slice(1)).replace(/\.?$/, "."))}</span>` : ""}<span class="sched-cost">${x.week_runs} run${x.week_runs === 1 ? "" : "s"} this week · $${(x.week_cost || 0).toFixed(2)}</span></div>
+    <div class="sched-meta"><span class="sched-nextline">${next}</span>${last}${x.last?.error && x.last.status !== "ran" ? `<span class="sched-why">${esc((x.last.error.charAt(0).toUpperCase() + x.last.error.slice(1)).replace(/\.?$/, "."))}</span>` : ""}<span class="sched-cost" title="About ${usd(x.week_cost || 0)}">${x.week_runs} run${x.week_runs === 1 ? "" : "s"} this week · ${tokText(x.week_tokens)}</span></div>
     <div class="sched-acts"><button type="button" data-run ${x.last && x.last.status === "running" ? "disabled" : ""}>${svg(ICON.play, 14)}Run now</button><button type="button" data-edit>${svg(ICON.edit, 14)}Edit</button><button type="button" data-hist aria-expanded="false" aria-controls="schedHist${x.id}" ${x.last ? "" : "hidden"}>${svg(ICON.lines, 14)}History</button><button type="button" class="icon danger" data-del title="Delete schedule" aria-label="Delete ${esc(x.title)}">${svg(ICON.trash, 15)}</button></div>
     <div class="sched-hist" id="schedHist${x.id}" hidden></div>
   </article>`;
@@ -2080,7 +2083,7 @@ function schedRunsHTML(p, runs) {
     const why = r.error && r.status !== "ran" ? `<span class="sched-run-why">${esc(r.error)}</span>` : "";
     return `<li class="sched-run"><span class="sched-last ${st ? st[1] : ""}"><i aria-hidden="true"></i>${st ? st[0] : esc(r.status)}</span>
       <time datetime="${esc(r.fired_at)}" title="${esc(new Date(r.fired_at).toLocaleString())}">${esc(whenText(r.fired_at))}</time>
-      <span class="sched-run-cost">${r.cost_usd ? `$${r.cost_usd.toFixed(2)}` : ""}</span>
+      <span class="sched-run-cost" title="${r.cost_usd ? `About ${usd(r.cost_usd)}` : ""}">${r.tokens ? tokText(r.tokens) : r.cost_usd ? usd(r.cost_usd) : ""}</span>
       <span class="sched-run-links">${r.session_id ? `<a href="#/p/${p.id}/chat/${r.session_id}">Open chat</a>` : ""}${r.card_id ? `<button type="button" class="link" data-run-card="${r.card_id}">Card #${r.card_id}</button>` : ""}</span>${why}</li>`;
   }).join("")}</ol>`;
 }
@@ -2094,20 +2097,25 @@ function bindRunCards(p, root) {
 }
 
 function budgetLine(b) {
-  const spent = `$${b.spent_usd.toFixed(2)}`;
-  if (!b.monthly_usd) return `<span>Scheduled runs this month: <b>${spent}</b></span><button type="button" class="link" id="budgetSet">Set a monthly limit</button>`;
-  const pct = Math.min(100, Math.round(b.spent_usd * 100 / b.monthly_usd));
-  const tone = b.spent_usd >= b.monthly_usd ? "over" : pct >= 80 ? "near" : "";
-  return `<span class="${tone}">Scheduled runs this month: <b>${spent}</b> of $${b.monthly_usd.toFixed(2)}${tone === "over" ? " · limit reached, schedules are skipped until next month" : ""}</span>
+  const spent = tokText(b.spent_tokens);
+  const set = `<button type="button" class="link" id="budgetSet">${b.monthly_tokens || b.monthly_usd ? "Change" : "Set a monthly limit"}</button>`;
+  if (!b.monthly_tokens && !b.monthly_usd) return `<span title="About ${usd(b.spent_usd)}">Scheduled runs this month: <b>${spent}</b></span>${set}`;
+  const [used, cap, capText] = b.monthly_tokens ? [b.spent_tokens, b.monthly_tokens, tokText(b.monthly_tokens)] : [b.spent_usd, b.monthly_usd, usd(b.monthly_usd)];
+  const pct = Math.min(100, Math.round(used * 100 / cap));
+  const tone = used >= cap ? "over" : pct >= 80 ? "near" : "";
+  return `<span class="${tone}">Scheduled runs this month: <b>${b.monthly_tokens ? spent : usd(b.spent_usd)}</b> of ${capText}${tone === "over" ? " · limit reached, schedules are skipped until next month" : ""}</span>
     <span class="budget-bar ${tone}" role="img" aria-label="${pct}% of the monthly limit used"><i style="width:${pct}%"></i></span>
-    <button type="button" class="link" id="budgetSet">Change</button>`;
+    ${set}`;
 }
 
 function budgetForm(p, b) {
+  const millions = b.monthly_tokens ? +(b.monthly_tokens / 1e6).toFixed(2) : "";
   modal(`<form class="form" id="budgetForm">
     <h2>Monthly limit</h2>
-    <p class="muted">When scheduled runs in ${esc(p.name)} have cost this much in a month, Khinetic skips them until the month ends. Chats and Run now are not limited. Leave empty for no limit.</p>
-    <label>Limit in US dollars<input name="usd" type="number" min="0" max="10000" step="0.5" inputmode="decimal" placeholder="No limit" value="${b.monthly_usd ? b.monthly_usd : ""}"></label>
+    <p class="muted">When scheduled runs in ${esc(p.name)} have used this many tokens in a month, Khinetic skips them until the month ends. Chats and Run now are not limited. Leave empty for no limit.</p>
+    <label>Limit in millions of tokens<input name="tok" type="number" min="0" max="100000" step="0.5" inputmode="decimal" placeholder="No limit" value="${millions}"></label>
+    ${b.monthly_usd ? `<p class="muted small">This replaces your earlier limit of ${usd(b.monthly_usd)}.</p>` : ""}
+    <p class="muted small">So far this month: ${tokText(b.spent_tokens)}.</p>
     <div class="actions"><span class="grow"></span><button type="button" data-close>Cancel</button><button type="submit" class="primary">Save</button></div>
   </form>`, m => {
     const f = $("#budgetForm", m);
@@ -2115,7 +2123,8 @@ function budgetForm(p, b) {
     f.onsubmit = async e => {
       e.preventDefault();
       const v = $("input", f).value.trim();
-      if (await attempt(() => api("PUT", `/api/projects/${p.id}/schedule-budget`, { monthly_usd: v ? +v : 0 }))) { closeModal(); toast(v ? `Limit set to $${(+v).toFixed(2)} a month` : "Monthly limit removed", "ok"); route(); }
+      const n = v ? Math.round(+v * 1e6) : 0;
+      if (await attempt(() => api("PUT", `/api/projects/${p.id}/schedule-budget`, { monthly_tokens: n, monthly_usd: 0 }))) { closeModal(); toast(n ? `Limit set to ${tokText(n)} a month` : "Monthly limit removed", "ok"); route(); }
     };
   });
 }
@@ -2555,7 +2564,7 @@ async function renderChat(p, session) {
   markSeen("sessions", session.id);
   if (data.usage && data.usage.runs) {
     const c = $("#chatCost", chat);
-    c.textContent = ` · ${usd(data.usage.cost_usd)}`;
+    c.textContent = ` · ${tokText(tokTotal(data.usage))}`;
     c.title = usageTitle(data.usage);
   }
   const page = lastPage(data.messages);
@@ -3041,7 +3050,7 @@ function attachmentsHTML(list) {
 }
 
 function btwHTML(b) {
-  return `<div class="btw"><div class="btw-q"><span class="btw-tag">Side question</span>${esc(b.q)}</div><div class="btw-a">${b.a ? md(b.a) : `<span class="muted">Thinking…</span>`}</div>${b.a ? `<div class="btw-foot">Answered without interrupting · not added to the agent's work${b.cost_usd ? ` · ${usd(b.cost_usd)}` : ""}</div>` : ""}</div>`;
+  return `<div class="btw"><div class="btw-q"><span class="btw-tag">Side question</span>${esc(b.q)}</div><div class="btw-a">${b.a ? md(b.a) : `<span class="muted">Thinking…</span>`}</div>${b.a ? `<div class="btw-foot">Answered without interrupting · not added to the agent's work${b.tokens ? ` · ${tokText(b.tokens)}` : ""}</div>` : ""}</div>`;
 }
 
 const openLong = new Set();
@@ -3234,7 +3243,7 @@ function runItemHTML(p, r) {
   return `<li class="tl run st-${esc(r.status)}"><span class="tl-icon">${live ? `<span class="live-dot"></span>` : svg(ICON.play, 11, 0, "currentColor")}</span>
     <div class="tl-main"><div class="tl-text"><b>${esc(persona(r.agent).name)}</b> ${live ? "is working on it" : "ran it"} <span class="run-status ${esc(r.status)}">${RUN_STATUS[r.status] || esc(r.status)}</span></div>
     ${r.error && r.status === "error" ? `<div class="tl-err">${esc(r.error)}</div>` : ""}
-    <div class="tl-meta"><time title="${esc(new Date(r.started_at).toLocaleString())}">${esc(clock(r.started_at))}</time> · ${dur(secs)}${live ? "" : ` · <span title="${esc(usageTitle(r))}">${usd(r.cost_usd)}</span>`}${r.session_id ? ` · <a href="#/p/${p.id}/chat/${r.session_id}">Open thread</a>` : ""}</div></div></li>`;
+    <div class="tl-meta"><time title="${esc(new Date(r.started_at).toLocaleString())}">${esc(clock(r.started_at))}</time> · ${dur(secs)}${live ? "" : ` · <span title="${esc(usageTitle(r))}">${tokText(tokTotal(r))}</span>`}${r.session_id ? ` · <a href="#/p/${p.id}/chat/${r.session_id}">Open thread</a>` : ""}</div></div></li>`;
 }
 
 function timelineHTML(p, c, d) {
@@ -3326,7 +3335,7 @@ function cardDetail(p, c) {
       const stick = tl.scrollHeight - tl.scrollTop - tl.clientHeight < 40;
       tl.innerHTML = timelineHTML(p, c, d);
       if (stick) tl.scrollTop = tl.scrollHeight;
-      $("#cdUsage", el).textContent = d.usage.runs ? `${d.usage.runs} run${d.usage.runs > 1 ? "s" : ""} · ${usd(d.usage.cost_usd)}` : "";
+      $("#cdUsage", el).textContent = d.usage.runs ? `${d.usage.runs} run${d.usage.runs > 1 ? "s" : ""} · ${tokText(tokTotal(d.usage))}` : "";
       if (d.runs.some(r => r.status === "running")) setTimeout(load, 3000);
     };
     load();
@@ -3977,8 +3986,8 @@ async function loadProjectUsage(box, p) {
   let d;
   try { d = await api("GET", `/api/projects/${p.id}/usage`); } catch { return; }
   if (!box.isConnected || !d.total.runs) return;
-  const cell = (label, u) => `<div class="usage-cell" title="${esc(usageTitle(u))}"><p>${label}</p><b>${usd(u.cost_usd)}</b><span class="muted small">${u.runs} run${u.runs === 1 ? "" : "s"}</span></div>`;
-  box.innerHTML = `<h4>Usage</h4><p class="muted small">${COST_NOTE}. Chats and card runs both count.</p>
+  const cell = (label, u) => `<div class="usage-cell" title="${esc(usageTitle(u))}"><p>${label}</p><b>${tokText(tokTotal(u))}</b><span class="muted small">${u.runs} run${u.runs === 1 ? "" : "s"} · about ${usd(u.cost_usd)}</span></div>`;
+  box.innerHTML = `<h4>Usage</h4><p class="muted small">Tokens include cached context. Chats and card runs both count. Dollar amounts are the ${COST_NOTE.toLowerCase()}.</p>
     <div class="usage-grid">${cell("Today", d.today)}${cell("Last 7 days", d.week)}${cell("All time", d.total)}</div>`;
   box.hidden = false;
 }
@@ -4191,7 +4200,7 @@ function runNotice(r) {
   const what = r.card_id ? `#${r.card_id} ${r.card_title || r.session_title}` : r.session_title;
   const verb = !r.card_id && r.status === "ok" ? "replied in" : RUN_VERB[r.status] || r.status;
   const title = `${who} ${verb} ${what}`;
-  const body = [r.project_name, r.status === "error" && r.error ? r.error : "", r.cost_usd ? usd(r.cost_usd) : ""].filter(Boolean).join(" · ");
+  const body = [r.project_name, r.status === "error" && r.error ? r.error : "", tokTotal(r) ? tokText(tokTotal(r)) : ""].filter(Boolean).join(" · ");
   return { title, body, href: r.session_id ? `#/p/${r.project_id}/chat/${r.session_id}` : `#/p/${r.project_id}/board` };
 }
 
@@ -4204,7 +4213,7 @@ function onRunFinished(r) {
     const note = new Notification(n.title, { body: n.body, tag: `run-${r.id}`, data: { href: n.href } });
     note.onclick = () => { window.focus(); location.hash = n.href; note.close(); };
   }
-  toast(`${n.title}${r.cost_usd ? " · " + usd(r.cost_usd) : ""}`, r.status === "ok" ? "ok" : "err", n.href);
+  toast(`${n.title}${tokTotal(r) ? " · " + tokText(tokTotal(r)) : ""}`, r.status === "ok" ? "ok" : "err", n.href);
 }
 
 const SEARCH_KINDS = [["cards", "Cards"], ["chats", "Chats"], ["artifacts", "Artifacts"], ["memories", "Memory"]];
@@ -4286,7 +4295,7 @@ function listen() {
   es.addEventListener("run", e => onRunFinished(JSON.parse(e.data)));
   es.addEventListener("digest", e => {
     const d = JSON.parse(e.data);
-    const bits = [d.ran && `${d.ran} ran`, d.failed && `${d.failed} failed`, d.skipped && `${d.skipped} skipped`, d.cost_usd && `$${d.cost_usd.toFixed(2)}`].filter(Boolean).join(" · ");
+    const bits = [d.ran && `${d.ran} ran`, d.failed && `${d.failed} failed`, d.skipped && `${d.skipped} skipped`, d.tokens && tokText(d.tokens)].filter(Boolean).join(" · ");
     toast(`Overnight: ${bits}`, d.failed ? "err" : "ok");
   });
   es.addEventListener("reminder", e => onReminder(JSON.parse(e.data)));

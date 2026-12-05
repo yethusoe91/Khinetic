@@ -25,9 +25,20 @@ type NightDigest struct {
 	Failed   int      `json:"failed"`
 	Skipped  int      `json:"skipped"`
 	CostUSD  float64  `json:"cost_usd"`
+	Tokens   int64    `json:"tokens"`
 	Projects []string `json:"projects"`
 	From     string   `json:"from"`
 	To       string   `json:"to"`
+}
+
+func tokenText(n int64) string {
+	switch {
+	case n >= 1_000_000:
+		return fmt.Sprintf("%.1fM", float64(n)/1e6)
+	case n >= 1_000:
+		return fmt.Sprintf("%dk", (n+500)/1000)
+	}
+	return fmt.Sprint(n)
 }
 
 func (d NightDigest) total() int { return d.Ran + d.Failed + d.Skipped }
@@ -47,8 +58,8 @@ func (d NightDigest) text() (string, string) {
 			parts = append(parts, fmt.Sprintf("%d %s", x.n, x.word))
 		}
 	}
-	if d.CostUSD > 0 {
-		parts = append(parts, fmt.Sprintf("$%.2f", d.CostUSD))
+	if d.Tokens > 0 {
+		parts = append(parts, tokenText(d.Tokens)+" tokens")
 	}
 	if len(d.Projects) > 0 {
 		parts = append(parts, strings.Join(d.Projects, ", "))
@@ -58,7 +69,7 @@ func (d NightDigest) text() (string, string) {
 
 func (s *Store) nightDigest(from, to time.Time) (NightDigest, error) {
 	d := NightDigest{From: from.UTC().Format(time.RFC3339), To: to.UTC().Format(time.RFC3339), Projects: []string{}}
-	rows, err := s.db.Query(`SELECT sr.status, sr.cost_usd, p.name FROM schedule_runs sr
+	rows, err := s.db.Query(`SELECT sr.status, sr.cost_usd, sr.tokens, p.name FROM schedule_runs sr
 		JOIN schedules sc ON sc.id=sr.schedule_id JOIN projects p ON p.id=sc.project_id
 		WHERE sr.fired_at>=? AND sr.fired_at<? AND sr.status<>?`, d.From, d.To, SchedRunning)
 	if err != nil {
@@ -69,7 +80,8 @@ func (s *Store) nightDigest(from, to time.Time) (NightDigest, error) {
 	for rows.Next() {
 		var status, name string
 		var cost float64
-		if err := rows.Scan(&status, &cost, &name); err != nil {
+		var tok int64
+		if err := rows.Scan(&status, &cost, &tok, &name); err != nil {
 			return d, err
 		}
 		switch status {
@@ -81,6 +93,7 @@ func (s *Store) nightDigest(from, to time.Time) (NightDigest, error) {
 			d.Skipped++
 		}
 		d.CostUSD += cost
+		d.Tokens += tok
 		if !seen[name] {
 			seen[name] = true
 			d.Projects = append(d.Projects, name)

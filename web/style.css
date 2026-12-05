@@ -1867,3 +1867,4 @@ html[data-scheme="dark"]:not([data-theme="calm"]) .modal-card { border-color: co
 .rail-tip kbd { margin-left: 8px; min-width: 0; padding: 0 5px; font-size: 11px; background: transparent; color: inherit; opacity: .7; }
 .keys-sheet .actions { margin-top: 16px; }
 .sp-total small { font-size: inherit; opacity: .75; }
+.stat b.quiet { color: var(--muted); font-weight: 500; }

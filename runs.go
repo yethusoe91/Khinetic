@@ -62,6 +62,10 @@ type RunUsage struct {
 	Turns        int     `json:"turns"`
 }
 
+func (u RunUsage) Tokens() int64 {
+	return u.InputTokens + u.OutputTokens + u.CacheRead + u.CacheWrite
+}
+
 type Usage struct {
 	Runs int `json:"runs"`
 	RunUsage

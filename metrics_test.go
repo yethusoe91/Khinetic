@@ -101,7 +101,7 @@ func TestMetrics(t *testing.T) {
 	if last.Runs != 1 || last.Done != 1 || fmt.Sprintf("%.2f", last.CostUSD) != "0.55" || m.Daily[5].Failed != 1 {
 		t.Fatalf("daily: %+v", m.Daily)
 	}
-	if len(m.ByProject) != 2 || m.ByProject[0].Name != "Blog" || m.ByProject[1].Done != 1 || m.ByAgent[1].Key != "qa" || m.ByAgent[1].Failed != 1 {
+	if len(m.ByProject) != 2 || m.ByProject[0].Name != "Shop" || m.ByProject[0].Done != 1 || m.ByAgent[0].Key != "qa" || m.ByAgent[0].Failed != 1 || last.Tokens == 0 {
 		t.Fatalf("groups: %+v %+v", m.ByProject, m.ByAgent)
 	}
 

@@ -19,6 +19,7 @@ type Activity struct {
 	SessionID *int64  `json:"session_id"`
 	Title     string  `json:"title"`
 	CostUSD   float64 `json:"cost_usd"`
+	Tokens    int64   `json:"tokens"`
 }
 
 func (s *Store) ProjectActivity(projectID int64, limit int) ([]Activity, error) {
@@ -49,12 +50,12 @@ func (s *Store) ProjectActivity(projectID int64, limit int) ([]Activity, error) 
 	if err != nil {
 		return nil, err
 	}
-	err = collect(`SELECT r.agent,r.status,r.cost_usd,COALESCE(NULLIF(r.ended_at,''),r.started_at),r.session_id,COALESCE(s.title,''),r.card_id,COALESCE(c.title,'')
+	err = collect(`SELECT r.agent,r.status,r.cost_usd,r.input_tokens+r.output_tokens+r.cache_read_tokens+r.cache_write_tokens,COALESCE(NULLIF(r.ended_at,''),r.started_at),r.session_id,COALESCE(s.title,''),r.card_id,COALESCE(c.title,'')
 		FROM runs r LEFT JOIN sessions s ON s.id=r.session_id LEFT JOIN cards c ON c.id=r.card_id
 		WHERE r.project_id=? AND r.status<>'running' AND r.side=0 ORDER BY r.id DESC LIMIT ?`,
 		func(r interface{ Scan(...any) error }) (Activity, error) {
 			x := Activity{Type: "run"}
-			err := r.Scan(&x.Actor, &x.Kind, &x.CostUSD, &x.At, &x.SessionID, &x.Title, &x.CardID, &x.CardTitle)
+			err := r.Scan(&x.Actor, &x.Kind, &x.CostUSD, &x.Tokens, &x.At, &x.SessionID, &x.Title, &x.CardID, &x.CardTitle)
 			return x, err
 		})
 	if err != nil {

@@ -22,7 +22,7 @@ func TestNightDigest(t *testing.T) {
 		return day.AddDate(0, 0, d).Add(time.Duration(h) * time.Hour).UTC().Format(time.RFC3339)
 	}
 	for _, r := range []ScheduleRun{
-		{FiredAt: at(-1, 22), Status: SchedRan, CostUSD: 0.30},
+		{FiredAt: at(-1, 22), Status: SchedRan, CostUSD: 0.30, Tokens: 1_540_000},
 		{FiredAt: at(0, 3), Status: SchedFailed},
 		{FiredAt: at(-1, 12), Status: SchedRan, CostUSD: 5},
 		{FiredAt: at(0, 9), Status: SchedRan, CostUSD: 5},
@@ -40,7 +40,7 @@ func TestNightDigest(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("want one digest, got %q", got)
 	}
-	if !strings.HasPrefix(got[0], "Overnight: 2 scheduled runs | 1 ran · 1 failed · $0.30 · Shop") {
+	if !strings.HasPrefix(got[0], "Overnight: 2 scheduled runs | 1 ran · 1 failed · 1.5M tokens · Shop") {
 		t.Fatalf("digest %q", got[0])
 	}
 
