@@ -488,6 +488,7 @@ struct Notifier {
 }
 
 fn show(app: &AppHandle) {
+    let _ = app.show();
     if let Some(w) = app.get_webview_window(MAIN) {
         let _ = w.unminimize();
         let _ = w.show();
@@ -730,7 +731,11 @@ pub fn run() {
                 && w.label() == MAIN
             {
                 api.prevent_close();
-                let _ = w.hide();
+                if w.is_fullscreen().unwrap_or(false) {
+                    let _ = w.app_handle().hide();
+                } else {
+                    let _ = w.hide();
+                }
             }
         })
         .build(tauri::generate_context!())
