@@ -18,6 +18,7 @@ const ICON = {
   qapm: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3"/><path d="M7.5 15h9"/>',
   helper: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
   chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+  bubble: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
   play: '<path d="M7 4l13 8-13 8z"/>',
   search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
   sprout: '<path d="M12 21v-8"/><path d="M12 13c0-4 3-6 7-6 0 4-3 6-7 6z"/><path d="M12 15c0-3-2-5-6-5 0 3 2 5 6 5z"/>',
@@ -122,7 +123,7 @@ const ICON_REST = ["🌵", "🍀", "🍄", "🌙", "⭐", "🔥", "💡", "🐞"
 const iconChoices = () => [...themeIcons(), ...ICON_REST.filter(i => !iconSkip(i))];
 const chatIcon = (id, agent, cls = "", icon = "") => icon
   ? `<span class="initials flower ${cls} ${pc(agent)}" aria-hidden="true"><i>${esc(noFlower(icon))}</i></span>`
-  : `<span class="initials def-ic ${cls} ${pc(agent)}" aria-hidden="true">${svg(ICON.chat, 16)}</span>`;
+  : `<span class="initials def-ic ${cls} ${pc(agent)}" aria-hidden="true">${svg(ICON.bubble, 16, 1.8)}</span>`;
 const projIcon = p => p.emoji ? esc(noFlower(p.emoji)) : svg(ICON.folder, 16);
 const projDef = p => p.emoji ? "" : " def-ic";
 const initials = (key, cls = "") => `<span class="initials ${cls} ${pc(key)}" aria-hidden="true" data-agent="${INITIALS[persona(key).key] || "AI"}">${FACE}</span>`;
@@ -493,7 +494,7 @@ function chatMenu(row, x, y) {
   m.setAttribute("aria-label", `Options for ${title}`);
   m.innerHTML = `<div class="menu-label">Icon</div>
     <div class="icon-grid">${iconChoices().map(i => `<button type="button" role="menuitemradio" aria-checked="${noFlower(cur) === i}" data-icon="${i}" aria-label="Use ${i}">${i}</button>`).join("")}</div>
-    ${cur ? `<button type="button" role="menuitem" data-do="reset">${svg(ICON.chat, 15)}Use the default icon</button>` : ""}
+    ${cur ? `<button type="button" role="menuitem" data-do="reset">${svg(ICON.bubble, 15)}Use the default icon</button>` : ""}
     <div class="menu-sep"></div>
     <button type="button" role="menuitem" data-do="rename">${svg(ICON.edit, 15)}Rename…</button>
     <button type="button" role="menuitem" data-do="pin">${svg(ICON.pin, 15)}${pinned ? "Unpin" : "Pin to top"}</button>
