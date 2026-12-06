@@ -9,7 +9,7 @@ import (
 func TestProjectCRUD(t *testing.T) {
 	s := newTestStore(t)
 	p := mustProject(t, s, "Alpha")
-	if p.Emoji != "📁" || p.PermissionMode != "acceptEdits" {
+	if p.Emoji != "" || p.PermissionMode != "acceptEdits" {
 		t.Fatalf("defaults not applied: %+v", p)
 	}
 	p.Name, p.Chrome = "Beta", true

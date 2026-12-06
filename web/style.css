@@ -1881,3 +1881,9 @@ html[data-scheme="dark"]:not([data-theme="calm"]) .modal-card { border-color: co
 .copy-acts { display: flex; gap: 8px; }
 .copy-err { display: inline-flex; align-items: center; gap: 5px; color: var(--danger); }
 .pick-scroll::after { content: ""; display: block; flex: none; height: 10px; }
+.def-ic { background: var(--accent-soft) !important; color: var(--accent-ink); }
+.def-ic > svg { width: 52%; height: 52%; }
+.initials.def-ic > svg { width: 58%; height: 58%; }
+#projectList .p-emo.def-ic > svg { width: 62%; height: 62%; }
+.emoji-btn.def-ic > svg { width: 20px; height: 20px; }
+.emoji-def { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 8px; font-size: 13px; justify-content: flex-start; }

@@ -120,8 +120,11 @@ const iconSkip = i => FLOWERS.includes(i) || themeIcons().includes(i) || (isCalm
 const noFlower = e => FLOWERS.includes(e) ? themeIcons()[FLOWERS.indexOf(e)] : e;
 const ICON_REST = ["🌵", "🍀", "🍄", "🌙", "⭐", "🔥", "💡", "🐞", "🧪", "📌", "📝", "🚀", "🎯", "🧩", "🛠️", "📊"];
 const iconChoices = () => [...themeIcons(), ...ICON_REST.filter(i => !iconSkip(i))];
-const flowerFor = id => themeIcons()[Math.abs(+id || 0) % FLOWERS.length];
-const chatIcon = (id, agent, cls = "", icon = "") => `<span class="initials flower ${cls} ${pc(agent)}" aria-hidden="true"><i>${esc(noFlower(icon) || flowerFor(id))}</i></span>`;
+const chatIcon = (id, agent, cls = "", icon = "") => icon
+  ? `<span class="initials flower ${cls} ${pc(agent)}" aria-hidden="true"><i>${esc(noFlower(icon))}</i></span>`
+  : `<span class="initials def-ic ${cls} ${pc(agent)}" aria-hidden="true">${svg(ICON.chat, 16)}</span>`;
+const projIcon = p => p.emoji ? esc(noFlower(p.emoji)) : svg(ICON.folder, 16);
+const projDef = p => p.emoji ? "" : " def-ic";
 const initials = (key, cls = "") => `<span class="initials ${cls} ${pc(key)}" aria-hidden="true" data-agent="${INITIALS[persona(key).key] || "AI"}">${FACE}</span>`;
 
 function sideMiniPref() {
@@ -259,7 +262,7 @@ function drawProjectList() {
     const n = liveCount(p.id);
     const u = state.unseen.filter(r => r.project_id === p.id).length;
     const tip = [p.name, n ? `${n} live` : "", u ? `${u} update${u > 1 ? "s" : ""} to check` : ""].filter(Boolean).join(" · ");
-    return `<a href="#/p/${p.id}/overview" class="${cur == p.id ? "on" : ""}" data-pid="${p.id}" title="${esc(tip)}"><span class="p-emo" aria-hidden="true">${esc(noFlower(p.emoji || "🌱"))}<span class="dot ${n ? "live" : ""}"></span></span><span class="name">${esc(p.name)}</span>${n ? `<span class="live-n">${n} live</span>` : ""}${u ? `<span class="unseen-n" aria-label="${u} unseen">${u}</span>` : ""}</a>`;
+    return `<a href="#/p/${p.id}/overview" class="${cur == p.id ? "on" : ""}" data-pid="${p.id}" title="${esc(tip)}"><span class="p-emo${projDef(p)}" aria-hidden="true">${projIcon(p)}<span class="dot ${n ? "live" : ""}"></span></span><span class="name">${esc(p.name)}</span>${n ? `<span class="live-n">${n} live</span>` : ""}${u ? `<span class="unseen-n" aria-label="${u} unseen">${u}</span>` : ""}</a>`;
   }).join(""));
   drawRecent();
   markUnseenChats();
@@ -489,8 +492,8 @@ function chatMenu(row, x, y) {
   m.setAttribute("role", "menu");
   m.setAttribute("aria-label", `Options for ${title}`);
   m.innerHTML = `<div class="menu-label">Icon</div>
-    <div class="icon-grid">${iconChoices().map(i => `<button type="button" role="menuitemradio" aria-checked="${(noFlower(cur) || flowerFor(sid)) === i}" data-icon="${i}" aria-label="Use ${i}">${i}</button>`).join("")}</div>
-    ${cur ? `<button type="button" role="menuitem" data-do="reset">${svg(ICON.sprout, 15)}Use the default flower</button>` : ""}
+    <div class="icon-grid">${iconChoices().map(i => `<button type="button" role="menuitemradio" aria-checked="${noFlower(cur) === i}" data-icon="${i}" aria-label="Use ${i}">${i}</button>`).join("")}</div>
+    ${cur ? `<button type="button" role="menuitem" data-do="reset">${svg(ICON.chat, 15)}Use the default icon</button>` : ""}
     <div class="menu-sep"></div>
     <button type="button" role="menuitem" data-do="rename">${svg(ICON.edit, 15)}Rename…</button>
     <button type="button" role="menuitem" data-do="pin">${svg(ICON.pin, 15)}${pinned ? "Unpin" : "Pin to top"}</button>
@@ -504,7 +507,7 @@ function chatMenu(row, x, y) {
   m.addEventListener("click", async e => {
     const b = e.target.closest("button");
     if (!b) return;
-    if (b.dataset.icon) return setIcon(b.dataset.icon === flowerFor(sid) ? "" : b.dataset.icon);
+    if (b.dataset.icon) return setIcon(b.dataset.icon);
     const what = b.dataset.do;
     closeCtx();
     if (what === "reset") setIcon("");
@@ -617,19 +620,24 @@ function emojiPicker(btn) {
   m.setAttribute("aria-label", "Choose an emoji");
   m.innerHTML = `<div class="menu-label">Choose an emoji</div>
     <div class="icon-grid" role="listbox" aria-label="Emoji">${projectEmojis().map(i => `<button type="button" role="option" aria-selected="${i === cur}" data-emoji="${i}" aria-label="${i}">${i}</button>`).join("")}</div>
+    ${cur ? `<button type="button" class="emoji-def" data-default="1">${svg(ICON.folder, 15)}Use the default icon</button>` : ""}
     <form class="emoji-own"><input maxlength="4" aria-label="Or type your own emoji" placeholder="Or type your own"><button type="submit">Use</button></form>`;
   const r = btn.getBoundingClientRect();
   placeMenu(m, r.left, r.bottom + 6);
-  const pick = v => {
+  const pick = (v, def = false) => {
     v = v.trim();
-    if (!v) return;
+    if (!v && !def) return;
     input.value = v;
-    btn.textContent = v;
+    btn.classList.toggle("def-ic", !v);
+    if (v) btn.textContent = v; else btn.innerHTML = svg(ICON.folder, 16);
     input.dispatchEvent(new Event("input", { bubbles: true }));
     closeCtx();
     btn.focus();
   };
-  m.addEventListener("click", e => { const b = e.target.closest("[data-emoji]"); if (b) pick(b.dataset.emoji); });
+  m.addEventListener("click", e => {
+    const b = e.target.closest("[data-emoji], [data-default]");
+    if (b) pick(b.dataset.emoji || "", !!b.dataset.default);
+  });
   $(".emoji-own", m).onsubmit = e => { e.preventDefault(); pick($("input", m).value); };
   m.addEventListener("keydown", e => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeCtx(); btn.focus(); return; }
@@ -652,7 +660,8 @@ function projectMenu(link, x, y) {
   m.setAttribute("role", "menu");
   m.setAttribute("aria-label", `Options for ${p.name}`);
   m.innerHTML = `<div class="menu-label">Emoji</div>
-    <div class="icon-grid">${(themeIcons() === FLOWERS ? PROJECT_EMOJI : [...themeIcons(), ...PROJECT_EMOJI.filter(i => !iconSkip(i))]).map(i => `<button type="button" role="menuitemradio" aria-checked="${noFlower(p.emoji || "🌱") === i}" data-emoji="${i}" aria-label="Use ${i}">${i}</button>`).join("")}</div>
+    <div class="icon-grid">${(themeIcons() === FLOWERS ? PROJECT_EMOJI : [...themeIcons(), ...PROJECT_EMOJI.filter(i => !iconSkip(i))]).map(i => `<button type="button" role="menuitemradio" aria-checked="${noFlower(p.emoji) === i}" data-emoji="${i}" aria-label="Use ${i}">${i}</button>`).join("")}</div>
+    ${p.emoji ? `<button type="button" role="menuitem" data-do="default">${svg(ICON.folder, 15)}Use the default icon</button>` : ""}
     <div class="menu-sep"></div>
     <button type="button" role="menuitem" data-do="open">${svg(ICON.chat, 15)}Open</button>
     <button type="button" role="menuitem" data-do="edit">${svg(ICON.edit, 15)}Edit project…</button>
@@ -662,8 +671,8 @@ function projectMenu(link, x, y) {
     const b = e.target.closest("button");
     if (!b) return;
     closeCtx();
-    if (b.dataset.emoji) {
-      if (await attempt(() => api("PUT", `/api/projects/${p.id}`, { ...p, emoji: b.dataset.emoji }))) { await loadProjects(); route(); }
+    if (b.dataset.emoji || b.dataset.do === "default") {
+      if (await attempt(() => api("PUT", `/api/projects/${p.id}`, { ...p, emoji: b.dataset.emoji || "" }))) { await loadProjects(); route(); }
     } else if (b.dataset.do === "open") location.hash = `#/p/${p.id}/overview`;
     else if (b.dataset.do === "edit") location.hash = `#/p/${p.id}/settings`;
     else if (b.dataset.do === "delete") {
@@ -1384,7 +1393,7 @@ function homeProjectHTML(r, i) {
   const total = PROJ_STAGES.reduce((t, [k]) => t + (c[k] || 0), 0);
   const pct = total ? Math.round((c.done || 0) * 100 / total) : 0;
   return `<a class="proj-tile" href="#/p/${r.id}/overview" style="--tint:${TINTS[i % TINTS.length]}">
-    <span class="proj-top"><span class="proj-emoji" aria-hidden="true">${esc(noFlower(r.emoji || "🌱"))}</span><span class="proj-name"><b>${esc(r.name)}</b><small>${total ? `${pct}% done · ${total} card${total > 1 ? "s" : ""}` : "No cards yet"}</small></span><span class="pill ${n ? "live" : ""}">${n ? `${n} busy` : "resting"}</span></span>
+    <span class="proj-top"><span class="proj-emoji${projDef(r)}" aria-hidden="true">${projIcon(r)}</span><span class="proj-name"><b>${esc(r.name)}</b><small>${total ? `${pct}% done · ${total} card${total > 1 ? "s" : ""}` : "No cards yet"}</small></span><span class="pill ${n ? "live" : ""}">${n ? `${n} busy` : "resting"}</span></span>
     <span class="proj-bar" role="img" aria-label="${PROJ_STAGES.map(([k, l]) => `${c[k] || 0} ${l}`).join(", ")}">${total ? PROJ_STAGES.filter(([k]) => c[k]).map(([k]) => `<i class="st-${k}" style="flex:${c[k]}"></i>`).join("") : ""}</span>
     <span class="proj-legend">${PROJ_STAGES.map(([k, l]) => `<span class="${c[k] ? "" : "zero"}"><i class="st-${k}"></i><b>${c[k] || 0}</b>${l}</span>`).join("")}</span>
     ${c.bugs ? `<span class="proj-bugs">${svg(ICON.warn, 13)}${c.bugs} open bug${c.bugs > 1 ? "s" : ""}</span>` : ""}
@@ -1822,7 +1831,7 @@ async function overviewView(p, pane) {
     const def = p.default_agent && state.meta.personas.some(x => x.key === p.default_agent) ? p.default_agent : "";
     const nextUp = scheds.filter(x => !x.paused && x.next_at).sort((a, b) => a.next_at.localeCompare(b.next_at))[0];
     el.innerHTML = `<section class="ov-head">
-        <span class="ov-emoji" aria-hidden="true">${esc(noFlower(p.emoji || "🌱"))}</span>
+        <span class="ov-emoji${projDef(p)}" aria-hidden="true">${projIcon(p)}</span>
         <div class="ov-info">
           <p class="ov-status ${working.length ? "live" : ""}">${working.length ? `<i class="live-dot"></i>${working.length} agent${working.length > 1 ? "s" : ""} working` : "Resting"}</p>
           <dl class="ov-meta">
@@ -3862,7 +3871,7 @@ function projectForm(p) {
   const models = state.meta.models || [{ value: "", label: "Claude Code default" }];
   const known = models.some(m => m.value === (p.model || ""));
   return `<section class="section" data-sec="project"><h4>Project</h4>
-      <div class="row-name"><div class="emoji-field"><span class="field-label" id="emojiLabel">Emoji</span><input type="hidden" name="emoji" value="${esc(noFlower(p.emoji || "📁"))}"><button type="button" class="emoji-btn" aria-haspopup="dialog" aria-labelledby="emojiLabel">${esc(noFlower(p.emoji || "📁"))}</button></div>
+      <div class="row-name"><div class="emoji-field"><span class="field-label" id="emojiLabel">Emoji</span><input type="hidden" name="emoji" value="${esc(noFlower(p.emoji || ""))}"><button type="button" class="emoji-btn${projDef(p)}" aria-haspopup="dialog" aria-labelledby="emojiLabel">${projIcon(p)}</button></div>
       <label class="grow">Name<input name="name" required value="${esc(p.name)}"></label></div>
       <label>Model
         <select name="model_pick">${models.map(m => `<option value="${esc(m.value)}" ${known && m.value === (p.model || "") ? "selected" : ""}>${esc(m.label)}</option>`).join("")}<option value="__custom" ${known ? "" : "selected"}>Custom model id…</option></select>
@@ -4026,7 +4035,7 @@ async function loadProjectUsage(box, p) {
 }
 
 function newProject() {
-  modal(`<form class="form" id="np"><h3>New project</h3>${projectForm({ emoji: themeIcons()[0] })}
+  modal(`<form class="form" id="np"><h3>New project</h3>${projectForm({ emoji: "" })}
     <div class="actions sticky"><span class="grow"></span><button type="button" data-close>Cancel</button><button class="primary">Create project</button></div></form>`, (el, close) => {
     mountProjectForm($("#np", el));
     $("[name=name]", el).focus();

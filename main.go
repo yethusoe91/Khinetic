@@ -144,7 +144,7 @@ func newApp(cfg config) (*App, error) {
 	store.onDone = app.cardDone
 	store.onReady = app.startIfReady
 	if firstRun {
-		if _, err := store.SaveProject(Project{Name: "My first project", Emoji: "🌱"}); err != nil {
+		if _, err := store.SaveProject(Project{Name: "My first project"}); err != nil {
 			store.db.Close()
 			return nil, err
 		}
