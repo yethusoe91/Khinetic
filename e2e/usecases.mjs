@@ -549,7 +549,7 @@ await uc("21 Schedule an agent run", async () => {
   return `weekly schedule saved, Run now ran in chat ${last.session_id}, paused, deleted; scheduled from a chat into chat ${ctx.pmChat}`;
 });
 
-await uc("22 Back up now, ask for a restore, cancel it", async () => {
+await uc("22 Back up now, restore with a restart, queue and cancel", async () => {
   await go("#/settings");
   await waitFor("document.querySelector('#backupNow')", "data section");
   const before = (await api("/api/backups")).items.length;
@@ -557,11 +557,24 @@ await uc("22 Back up now, ask for a restore, cancel it", async () => {
   await waitFor(`document.querySelectorAll('.backup-list li').length === ${before + 1}`, "new backup listed");
   const top = (await api("/api/backups")).items[0];
   check(top.kind === "manual" && top.size > 0, "backup " + JSON.stringify(top));
+  const probe = await api("/api/projects", { method: "POST", body: JSON.stringify({ name: "Restore probe" }) });
+  check(probe.id, "probe project not made " + JSON.stringify(probe));
   await ev(`document.querySelector('[data-restore="${top.name}"]').click()`);
   await waitFor("document.querySelector('.modal-card button.danger')", "restore confirm");
   await ev("document.querySelector('.modal-card button.danger').click()");
-  await waitFor("document.querySelector('.data-pending')", "restore waiting notice");
-  check((await api("/api/backups")).pending_restore === top.name, "restore not queued");
+  let restored = false;
+  for (let i = 0; i < 100 && !restored; i++) {
+    await sleep(200);
+    const b = await api("/api/backups").catch(() => null);
+    const ps = b && !b.pending_restore ? await api("/api/projects").catch(() => null) : null;
+    restored = Array.isArray(ps) && !ps.some(p => p.id === probe.id);
+  }
+  check(restored, "restart did not restore the backup");
+  await waitFor("document.querySelector('#backupNow')", "page back after restart", 15000);
+  const queued = await api(`/api/backups/${encodeURIComponent(top.name)}/restore`, { method: "POST" });
+  check(queued.pending_restore === top.name, "restore not queued " + JSON.stringify(queued));
+  await go("#/floor"); await go("#/settings");
+  await waitFor("document.querySelector('.data-pending #restoreRestart')", "restore waiting notice with Restart now");
   await shot("22-data");
   await ev("document.querySelector('#restoreCancel').click()");
   await waitFor("!document.querySelector('.data-pending')", "restore cancelled");
@@ -577,7 +590,7 @@ await uc("22 Back up now, ask for a restore, cancel it", async () => {
   await waitFor("document.querySelector('.copy-row.on')", "extra copy shown");
   await ev("document.querySelector('#copyOff').click()");
   await waitFor("document.querySelector('#copyPick') && !document.querySelector('.copy-row.on')", "extra copy turned off");
-  return `backup ${top.name} saved and listed; restore queued then cancelled; extra copy written and turned off`;
+  return `backup ${top.name} saved; Restore restarted the server and removed a project made after it; queued restore cancelled; extra copy written and turned off`;
 });
 
 await uc("22b Schedule posts its result as a card; keyboard shortcuts", async () => {
