@@ -593,6 +593,28 @@ await uc("22 Back up now, restore with a restart, queue and cancel", async () =>
   return `backup ${top.name} saved; Restore restarted the server and removed a project made after it; queued restore cancelled; extra copy written and turned off`;
 });
 
+await uc("22a Restore from a file shows what the copy holds", async () => {
+  await go("#/settings");
+  await waitFor("document.querySelector('#backupImport')", "Restore from a file button");
+  await waitFor("document.querySelector('.data-now')", "current contents line");
+  const src = (await api("/api/backups")).items.find(x => x.kind === "manual");
+  check(src && src.summary && src.summary.projects.length > 0, "backup has no contents summary " + JSON.stringify(src));
+  const file = `${files}/moved-from-other-mac.db`;
+  fs.copyFileSync(`${files}/../data/backups/${src.name}`, file);
+  const doc = await send("DOM.getDocument", {});
+  const q = await send("DOM.querySelector", { nodeId: doc.result.root.nodeId, selector: "#backupFile" });
+  await send("DOM.setFileInputFiles", { nodeId: q.result.nodeId, files: [file] });
+  await waitFor("!document.querySelector('#modal').hidden && document.querySelector('.modal-card').textContent.includes('This copy:')", "restore confirm with contents", 15000);
+  await shot("22a-import-confirm");
+  await ev("[...document.querySelectorAll('.modal-card button')].find(b => !b.classList.contains('danger') && /cancel/i.test(b.textContent)).click()");
+  await waitFor("document.querySelector('#modal').hidden", "confirm closed");
+  const got = (await api("/api/backups")).items.find(x => x.kind === "imported");
+  check(got && got.summary && got.summary.chats === src.summary.chats, "imported copy missing " + JSON.stringify(got));
+  await waitFor("[...document.querySelectorAll('.backup-list small')].some(s => s.textContent === 'From a file · ' + s.textContent.split(' · ')[1])", "imported copy listed");
+  await waitFor("document.querySelector('.bk-has')", "contents shown per copy");
+  return `imported ${got.name} through the file picker; confirm showed "This copy" vs "Now"; ${got.summary.projects.length} projects, ${got.summary.chats} chats`;
+});
+
 await uc("22b Schedule posts its result as a card; keyboard shortcuts", async () => {
   const x = await api(`/api/projects/${ctx.pid}/schedules`, { method: "POST", body: JSON.stringify({ title: "Morning notes", agent: "pm", prompt: "Summarize the board", repeat: "daily", at: "07:00", post_card: true }) });
   check(x.post_card, "post_card not saved");

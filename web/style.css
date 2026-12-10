@@ -1831,6 +1831,9 @@ button.link:hover { text-decoration-color: currentColor; background: none; }
 .backup-list li.bk-pending { background: var(--accent-soft); }
 .bk-when { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13.5px; }
 .bk-when small { color: var(--muted); font-size: 12px; }
+.bk-when .bk-has { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-less { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-style: normal; font-weight: 600; color: var(--danger); }
+.data-now { margin: 0 0 8px; font-size: 12.5px; }
 .data-dir { margin-top: 10px !important; font-size: 12px !important; word-break: break-all; }
 .sched-trial { display: flex; white-space: normal; font-weight: 400; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
 .sched-trial input { margin-top: 3px; }

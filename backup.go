@@ -30,13 +30,14 @@ const (
 	restoreSuffix    = ".restore"
 )
 
-var backupName = regexp.MustCompile(`^khinetic-(\d{4}-\d{2}-\d{2}T\d{6}Z)-(auto|manual|safety)\.db$`)
+var backupName = regexp.MustCompile(`^khinetic-(\d{4}-\d{2}-\d{2}T\d{6}Z)-(auto|manual|safety|imported)\.db$`)
 
 type Backup struct {
-	Name string `json:"name"`
-	Kind string `json:"kind"`
-	At   string `json:"at"`
-	Size int64  `json:"size"`
+	Name    string         `json:"name"`
+	Kind    string         `json:"kind"`
+	At      string         `json:"at"`
+	Size    int64          `json:"size"`
+	Summary *BackupSummary `json:"summary,omitempty"`
 }
 
 type Backups struct {
@@ -47,6 +48,8 @@ type Backups struct {
 	err    string
 	copyMu sync.Mutex
 	copy   CopyStatus
+	sumMu  sync.Mutex
+	sums   map[string]summaryEntry
 }
 
 func newBackups(dataDir, dbPath string) *Backups {
@@ -165,8 +168,11 @@ func keepBackups(xs []Backup, loc *time.Location, now time.Time) map[string]bool
 	recent := 0
 	for _, x := range xs {
 		switch x.Kind {
-		case "manual", "safety":
+		case "manual", "safety", "imported":
 			limit := backupKeepManual
+			if x.Kind == "imported" {
+				limit = backupKeepImport
+			}
 			if x.Kind == "safety" {
 				limit = backupKeepSafety
 				if x.Size > biggestSafety.Size {
@@ -323,7 +329,7 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 		b.mu.Lock()
 		cs := b.copy
 		b.mu.Unlock()
-		writeJSON(w, map[string]any{"dir": b.dir, "items": b.list(), "pending_restore": b.pendingRestore(), "error": lastErr,
+		writeJSON(w, map[string]any{"dir": b.dir, "items": b.listWithSummary(), "current": b.current(), "pending_restore": b.pendingRestore(), "error": lastErr,
 			"copy_to": b.settings().CopyTo, "copy_folder": copyFolderName, "copy": cs, "icloud": iCloudDir(),
 			"keep": map[string]int{"recent": backupKeepRecent, "daily": backupKeepDaily, "weekly": backupKeepWeekly, "manual": backupKeepManual}})
 	})
@@ -343,6 +349,7 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, map[string]string{"pending_restore": name})
 	})
+	mux.HandleFunc("POST "+importRoute, a.importRoute)
 	mux.HandleFunc("POST /api/backups/restart", func(w http.ResponseWriter, r *http.Request) {
 		if b.pendingRestore() == "" {
 			fail(w, invalid("no restore is waiting"))

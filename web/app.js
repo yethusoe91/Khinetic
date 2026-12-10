@@ -1269,7 +1269,15 @@ function generalView() {
   dataSection($("#dataSec"));
 }
 
-const BACKUP_KIND = { auto: "Automatic", manual: "Made by you", safety: "Before a restore" };
+const BACKUP_KIND = { auto: "Automatic", manual: "Made by you", safety: "Before a restore", imported: "From a file" };
+
+function contentsText(sum) {
+  if (!sum) return "";
+  const names = sum.projects.length > 3 ? `${sum.projects.slice(0, 3).join(", ")} +${sum.projects.length - 3}` : sum.projects.join(", ") || "No projects";
+  return `${names} · ${sum.chats} chat${sum.chats === 1 ? "" : "s"} · ${sum.messages.toLocaleString()} message${sum.messages === 1 ? "" : "s"}`;
+}
+
+const muchLess = (sum, now) => !!(sum && now && now.messages >= 20 && sum.messages < now.messages / 2);
 
 function sizeText(n) {
   return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
@@ -1289,9 +1297,11 @@ async function dataSection(box) {
     <div class="data-head"><span>${latest ? `Last copy <b>${esc(ago(latest.at))}</b> · ${d.items.length} kept` : "No copies yet"}</span>
       <span class="grow"></span>
       ${document.documentElement.classList.contains("native-mac") || navigator.platform.startsWith("Mac") ? `<button type="button" id="backupReveal">Show in Finder</button>` : ""}
+      <button type="button" id="backupImport">Restore from a file…</button><input type="file" id="backupFile" accept=".db,.zip" hidden>
       <button type="button" class="primary" id="backupNow">Back up now</button></div>
+    ${d.current ? `<p class="muted data-now">Now: ${esc(contentsText(d.current))}</p>` : ""}
     ${d.items.length ? `<ol class="backup-list">${d.items.map(x => `<li class="${x.name === pending ? "bk-pending" : ""}">
-      <span class="bk-when"><b>${esc(when(x))}</b><small>${esc(BACKUP_KIND[x.kind] || x.kind)} · ${esc(sizeText(x.size))}</small></span>
+      <span class="bk-when"><b>${esc(when(x))}</b><small>${esc(BACKUP_KIND[x.kind] || x.kind)} · ${esc(sizeText(x.size))}</small>${x.summary ? `<small class="bk-has">${esc(contentsText(x.summary))}${muchLess(x.summary, d.current) ? ` <em class="bk-less">${svg(ICON.warn, 12)}Much less than now</em>` : ""}</small>` : ""}</span>
       <button type="button" data-restore="${esc(x.name)}" ${x.name === pending ? "disabled" : ""}>${x.name === pending ? "Waiting" : "Restore"}</button></li>`).join("")}</ol>` : ""}
     <p class="muted data-dir">Saved in <code>${esc(d.dir)}</code></p>
     ${copyRowHTML(d)}
@@ -1322,16 +1332,37 @@ async function dataSection(box) {
   if (rr) rr.onclick = () => restartToRestore(box, rr);
   const rc = $("#restoreCancel", box);
   if (rc) rc.onclick = async () => { if (await attempt(() => api("DELETE", "/api/backups/restore"))) { toast("Restore cancelled", "ok"); dataSection(box); } };
-  $$("[data-restore]", box).forEach(b => b.onclick = async () => {
-    const x = d.items.find(y => y.name === b.dataset.restore);
+  const askRestore = async x => {
+    const compare = x.summary ? `This copy: ${contentsText(x.summary)}.${d.current ? ` Now: ${contentsText(d.current)}.` : ""}${muchLess(x.summary, d.current) ? " This copy has much less than you have now." : ""} ` : "";
     const ok = await askConfirm({
       title: `Restore the copy from ${when(x)}?`,
-      body: "Everything will go back to how it was then: projects, chats, cards, schedules and settings. Your current data is saved as a copy first, so you can undo this. Khinetic restarts for a few seconds to do it; agents that are working are stopped.",
+      body: `${compare}Everything will go back to how it was in this copy: projects, chats, cards, schedules and settings. Your current data is saved as a copy first, so you can undo this. Khinetic restarts for a few seconds to do it; agents that are working are stopped.`,
       ok: "Restore and restart", danger: true,
     });
     if (!ok) return;
     if (await attempt(() => api("POST", `/api/backups/${encodeURIComponent(x.name)}/restore`))) restartToRestore(box);
-  });
+  };
+  $$("[data-restore]", box).forEach(b => b.onclick = () => askRestore(d.items.find(y => y.name === b.dataset.restore)));
+  const fileIn = $("#backupFile", box);
+  $("#backupImport", box).onclick = () => fileIn.click();
+  fileIn.onchange = async () => {
+    const file = fileIn.files[0];
+    fileIn.value = "";
+    if (!file) return;
+    const btn = $("#backupImport", box);
+    btn.disabled = true;
+    btn.textContent = "Reading…";
+    const r = await attempt(async () => {
+      const res = await fetch("/api/backups/import", { method: "POST", body: file });
+      if (!res.ok) throw new Error((await res.text()).trim() || res.statusText);
+      return res.json();
+    });
+    if (!box.isConnected) return;
+    if (!r) { dataSection(box); return; }
+    toast(`Added the copy from ${file.name}${r.files ? ` with ${r.files} attached file${r.files === 1 ? "" : "s"}` : ""}`, "ok");
+    await dataSection(box);
+    askRestore(r.backup);
+  };
 }
 
 async function restartToRestore(box, btn) {

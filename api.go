@@ -32,6 +32,9 @@ func limitBody(h http.Handler) http.Handler {
 			if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/attachments") {
 				n = maxUpload + 1
 			}
+			if r.Method == http.MethodPost && r.URL.Path == importRoute {
+				n = maxImport + 1
+			}
 			r.Body = http.MaxBytesReader(w, r.Body, n)
 		}
 		h.ServeHTTP(w, r)
