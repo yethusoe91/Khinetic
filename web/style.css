@@ -467,17 +467,39 @@ body.side-mini #collapseBtn svg { transform: scaleX(-1); }
 .msg.typing .body::after { margin-left: 0; }
 .msgs > * { flex-shrink: 0; }
 .steps { align-self: stretch; max-width: var(--read, 1040px); border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
-.steps summary { display: flex; align-items: center; gap: 10px; padding: 9px 14px; cursor: pointer; list-style: none; font-size: 12.5px; color: var(--muted); }
-.steps summary::-webkit-details-marker { display: none; }
-.steps summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .15s; flex: none; }
-.steps[open] summary::before { transform: rotate(45deg); }
-.steps summary span { font-weight: 600; color: var(--ink-2); white-space: nowrap; }
-.steps summary em { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.steps > summary { display: flex; align-items: center; gap: 10px; padding: 9px 14px; cursor: pointer; list-style: none; font-size: 12.5px; color: var(--muted); }
+.steps > summary::-webkit-details-marker { display: none; }
+.steps > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .15s; flex: none; }
+.steps[open] > summary::before { transform: rotate(45deg); }
+.steps > summary span { font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+.steps > summary em { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .steps-body { display: flex; flex-direction: column; gap: 8px; padding: 4px 14px 12px 30px; border-top: 1px solid var(--line-2); }
 .steps-body:empty { display: none; }
 .note { font-size: 13px; color: var(--ink-2); line-height: 1.55; padding-top: 6px; }
 .note p { margin: 0 0 4px; }
 .note > :last-child { margin-bottom: 0; }
+.acts-run { display: flex; flex-direction: column; gap: 4px; }
+.act-row { min-width: 0; }
+.act-row.in { padding-left: 19px; }
+.act-page { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 0; color: var(--lead-ink); font-size: 12.5px; }
+.act-page span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-page u { text-decoration: none; font-weight: 600; }
+.act-page:hover u { text-decoration: underline; }
+.act-page small { color: var(--muted); font-size: 11.5px; }
+.act-find { display: flex; align-items: center; gap: 6px; padding: 2px 0; font-size: 12.5px; color: var(--ink-2); min-width: 0; }
+.act-find span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-find b { font-weight: 600; }
+.act-find svg, .acts summary svg { flex: none; color: var(--muted); }
+.acts summary { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 0; cursor: pointer; list-style: none; font-size: 12.5px; color: var(--muted); }
+.acts summary::-webkit-details-marker { display: none; }
+.acts summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acts summary::after { content: ""; flex: none; width: 5px; height: 5px; margin-left: 2px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .15s; }
+.acts[open] summary::after { transform: rotate(45deg); }
+.acts summary:hover { color: var(--ink-2); }
+.acts ol { margin: 4px 0 4px 6px; padding-left: 20px; font-size: 12px; color: var(--muted); line-height: 1.6; }
+.acts li span { overflow-wrap: anywhere; }
+.acts .times { font-style: normal; font-weight: 700; margin-left: 6px; padding: 0 5px; border-radius: 99px; background: var(--chip); font-size: 11px; }
+.act-page .times { font-style: normal; font-weight: 700; padding: 0 5px; border-radius: 99px; background: var(--chip); font-size: 11px; }
 .chip .times { font-style: normal; font-weight: 700; margin-left: 2px; padding: 0 5px; border-radius: 99px; background: var(--panel); font-size: 11px; }
 .quick { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px 0; border-top: 1px solid var(--line-2); }
 .quick + .composer { border-top: 0; }

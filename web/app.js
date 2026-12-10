@@ -2988,19 +2988,133 @@ function chipsHTML(list) {
   return runs.map(([t, n]) => chipHTML(t, n)).join("");
 }
 
-function addTool(box, text) {
-  const tools = box.lastElementChild?.classList.contains("tools") ? box.lastElementChild : box.appendChild(htmlEl(`<div class="tools"></div>`));
-  const last = tools.lastElementChild;
-  if (last && last.dataset.text === text) { last.outerHTML = chipHTML(text, (+last.dataset.n || 1) + 1); return; }
-  tools.insertAdjacentHTML("beforeend", chipHTML(text));
+const ACT_WORDS = {
+  click: ["click", "clicks", "Clicked"], typed: ["typed", "typed", "Typed"], key: ["key press", "key presses", "Pressed a key"],
+  screenshot: ["screenshot", "screenshots", "Took a screenshot"], scroll: ["scroll", "scrolls", "Scrolled"], wait: ["wait", "waits", "Waited"],
+  hover: ["hover", "hovers", "Hovered"], zoom: ["zoom", "zooms", "Zoomed in"], script: ["script", "scripts", "Ran a script"],
+  read: ["page read", "page reads", "Read the page"], form: ["field filled", "fields filled", "Filled a field"],
+  back: ["", "", "Went back"], forward: ["", "", "Went forward"], tab: ["tab action", "tab actions", ""],
+  batch: ["batched action", "batched actions", ""], browser: ["browser action", "browser actions", ""],
+  file: ["file read", "files read", ""], edit: ["file edit", "file edits", ""], command: ["command", "commands", ""],
+  search: ["search", "searches", ""], todo: ["to-do update", "to-do updates", ""],
+};
+
+const COMPUTER_ACT = { type: "typed", key: "key", screenshot: "screenshot", scroll: "scroll", scroll_to: "scroll", wait: "wait", hover: "hover", zoom: "zoom" };
+const LOCAL_ACT = { Read: "file", Edit: "edit", Write: "edit", MultiEdit: "edit", NotebookEdit: "edit", Bash: "command", Grep: "search", Glob: "search", TodoWrite: "todo" };
+
+function actOf(text) {
+  const chrome = text.startsWith("in Chrome: ");
+  const rest = chrome ? text.slice(11) : text;
+  const cut = rest.indexOf(" · ");
+  const name = cut < 0 ? rest : rest.slice(0, cut);
+  const detail = cut < 0 ? "" : rest.slice(cut + 3);
+  const count = (k, n = 1) => ({ t: "count", k, n, chrome, step: ACT_WORDS[k][2] || (chrome ? rest : text) });
+  if (name === "navigate") {
+    const url = pageURL(text);
+    if (url) return { t: "page", url };
+    if (detail === "back" || detail === "forward") return count(detail);
+    return { t: "keep" };
+  }
+  if (!chrome) return LOCAL_ACT[name] ? count(LOCAL_ACT[name]) : { t: "keep" };
+  if (name === "computer") {
+    if (/click|mouse/.test(detail)) return count("click");
+    return count(COMPUTER_ACT[detail] || "browser");
+  }
+  if (name === "find") return { t: "find", q: detail };
+  if (name === "javascript tool") return count("script");
+  if (name === "read page" || name === "get page text") return count("read");
+  if (name === "form input") return count("form");
+  if (name.startsWith("tabs")) return count("tab");
+  if (name === "browser batch") {
+    const n = +(detail.match(/^(\d+) actions/)?.[1] || 1);
+    const url = pageURL(text);
+    return url ? { t: "page", url, batch: n } : count("batch", n);
+  }
+  return count("browser");
 }
+
+function bucketHTML(bucket) {
+  const totals = new Map();
+  for (const a of bucket) totals.set(a.k, (totals.get(a.k) || 0) + a.n);
+  const parts = [...totals].map(([k, n]) => k === "back" || k === "forward" ? `went ${k}${n > 1 ? ` ×${n}` : ""}` : `${n} ${ACT_WORDS[k][n === 1 ? 0 : 1]}`);
+  const steps = [];
+  for (const a of bucket) {
+    const last = steps[steps.length - 1];
+    if (last && last[0] === a.step) last[1]++; else steps.push([a.step, 1]);
+  }
+  const items = steps.map(([t, n]) => `<li title="${esc(t)}"><span>${esc(t)}</span>${n > 1 ? `<i class="times">×${n}</i>` : ""}</li>`).join("");
+  const icon = bucket.some(a => a.chrome) ? ICON.globe : ICON.lines;
+  return `<details class="acts"><summary>${svg(icon, 13)}<span>${esc(parts.join(" · "))}</span></summary><ol>${items}</ol></details>`;
+}
+
+function pageRowHTML(a, n) {
+  return `<a class="act-page" href="${esc(a.url.href)}" target="_blank" rel="noopener noreferrer" title="Open ${esc(a.url.href)} in a new tab">${svg(ICON.globe, 13)}<span>Opened <u>${esc(shortURL(a.url))}</u>${a.batch ? ` <small>in a batch of ${a.batch} actions</small>` : ""}</span>${svg(ICON.out, 12)}${n > 1 ? `<i class="times">×${n}</i>` : ""}</a>`;
+}
+
+function actsHTML(list) {
+  const out = [];
+  let bucket = [], keep = [], page = null, inPage = false;
+  const row = html => out.push(`<div class="act-row${inPage ? " in" : ""}">${html}</div>`);
+  const flushBucket = () => { if (bucket.length) row(bucketHTML(bucket)); bucket = []; };
+  const flushKeep = () => { if (keep.length) row(`<div class="tools">${chipsHTML(keep)}</div>`); keep = []; };
+  for (const text of list) {
+    const a = actOf(text);
+    if (a.t === "count") { flushKeep(); bucket.push(a); page = null; continue; }
+    flushBucket();
+    if (a.t === "keep") { keep.push(text); page = null; continue; }
+    flushKeep();
+    if (a.t === "page") {
+      if (page && page.href === a.url.href && !a.batch && page.i === out.length - 1) {
+        page.n++;
+        out[page.i] = `<div class="act-row">${pageRowHTML(a, page.n)}</div>`;
+        continue;
+      }
+      inPage = false;
+      row(pageRowHTML(a, 1));
+      page = { href: a.url.href, n: 1, i: out.length - 1 };
+      inPage = true;
+      continue;
+    }
+    page = null;
+    row(`<div class="act-find" title="${esc(a.q)}">${svg(ICON.search, 13)}<span>Looked for “<b>${esc(a.q)}</b>”</span></div>`);
+  }
+  flushBucket();
+  flushKeep();
+  return out.join("");
+}
+
+function runHTML(list) {
+  return `<div class="acts-run" data-acts="${esc(JSON.stringify(list))}">${actsHTML(list)}</div>`;
+}
+
+function addTool(box, text) {
+  const run = box.lastElementChild?.classList.contains("acts-run") ? box.lastElementChild : box.appendChild(htmlEl(runHTML([])));
+  let list = [];
+  try { list = JSON.parse(run.dataset.acts || "[]"); } catch {}
+  list.push(text);
+  const open = $$("details.acts", run).map(d => d.open);
+  run.dataset.acts = JSON.stringify(list);
+  run.innerHTML = actsHTML(list);
+  $$("details.acts", run).forEach((d, i) => { if (open[i]) d.open = true; });
+}
+
+function shortNote(text, max = 110) {
+  if (text.length <= max) return text;
+  const head = text.slice(0, max);
+  const stop = head.search(/[.!?](?=\s)[^.!?]*$/);
+  if (stop > 30) return head.slice(0, stop + 1);
+  const space = head.lastIndexOf(" ");
+  return (space > 30 ? head.slice(0, space) : head).replace(/[\s,;:·-]+$/, "") + "…";
+}
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 function stepsHTML(group) {
   const notes = group.filter(m => m.role === "note");
   const tools = group.filter(m => m.role === "tool");
   const body = [];
   let pending = [];
-  const flush = () => { if (pending.length) body.push(`<div class="tools">${chipsHTML(pending)}</div>`); pending = []; };
+  const flush = () => { if (pending.length) body.push(runHTML(pending)); pending = []; };
   for (const m of group) {
     if (m.role === "tool") { pending.push(m.content); continue; }
     flush();
@@ -3008,8 +3122,10 @@ function stepsHTML(group) {
   }
   flush();
   if (!notes.length) return body.join("");
-  const lastNote = stripMd(notes[notes.length - 1].content).slice(0, 90);
-  return `<details class="steps"><summary><span>${notes.length} step${notes.length > 1 ? "s" : ""} · ${tools.length} tool${tools.length === 1 ? "" : "s"}</span><em>${esc(lastNote)}</em></summary><div class="steps-body">${body.join("")}</div></details>`;
+  const pages = new Set(tools.map(m => actOf(m.content)).filter(a => a.t === "page").map(a => a.url.href)).size;
+  const head = [plural(notes.length, "step", "steps"), plural(tools.length, "action", "actions"), pages && plural(pages, "page", "pages")].filter(Boolean).join(" · ");
+  const lastNote = shortNote(stripMd(notes[notes.length - 1].content));
+  return `<details class="steps"><summary><span>${head}</span><em>${esc(lastNote)}</em></summary><div class="steps-body">${body.join("")}</div></details>`;
 }
 
 function renderMsgs(list) {
