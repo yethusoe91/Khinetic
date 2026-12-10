@@ -322,6 +322,17 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, map[string]string{"pending_restore": name})
 	})
+	mux.HandleFunc("POST /api/backups/restart", func(w http.ResponseWriter, r *http.Request) {
+		if b.pendingRestore() == "" {
+			fail(w, invalid("no restore is waiting"))
+			return
+		}
+		if !a.requestRestart() {
+			fail(w, invalid("Khinetic cannot restart itself here; quit and reopen it"))
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": true})
+	})
 	mux.HandleFunc("DELETE /api/backups/restore", func(w http.ResponseWriter, r *http.Request) {
 		if err := os.Remove(b.dbPath + restoreSuffix); err != nil && !errors.Is(err, os.ErrNotExist) {
 			fail(w, err)

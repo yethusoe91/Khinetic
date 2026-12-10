@@ -31,6 +31,7 @@ type App struct {
 	auto    sync.Mutex
 	desktop func(title, body string)
 	backups *Backups
+	restart chan struct{}
 }
 
 var version = "dev"
@@ -89,6 +90,10 @@ func main() {
 		go watchParent(ctx, cfg.parent, time.Second, cancel)
 	}
 	if err := run(ctx, cfg); err != nil {
+		if errors.Is(err, errRestart) {
+			stop()
+			err = reexec()
+		}
 		log.Print(err)
 		if errors.Is(err, errAlreadyRunning) {
 			os.Exit(exitAlreadyRunning)
@@ -135,6 +140,7 @@ func newApp(cfg config) (*App, error) {
 		skills:  skills,
 		events:  NewHub(),
 		backups: backups,
+		restart: make(chan struct{}, 1),
 	}
 	if runtime.GOOS == "darwin" {
 		app.desktop = desktopNotify
@@ -198,12 +204,51 @@ func run(ctx context.Context, cfg config) error {
 		app.store.db.Close()
 		return err
 	case <-ctx.Done():
+	case <-app.restart:
+		log.Printf("restarting")
+		if err := app.shutdown(srv, 10*time.Second); err != nil {
+			log.Printf("shutdown: %v", err)
+		}
+		return errRestart
 	}
 	log.Printf("shutting down")
 	if err := app.shutdown(srv, 10*time.Second); err != nil {
 		log.Printf("shutdown: %v", err)
 	}
 	return nil
+}
+
+var errRestart = errors.New("restart")
+
+func reexec() error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return syscall.Exec(exe, restartArgs(os.Args), os.Environ())
+}
+
+func restartArgs(args []string) []string {
+	out := []string{args[0]}
+	for _, a := range args[1:] {
+		switch a {
+		case "-open", "--open", "-open=true", "--open=true":
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+func (a *App) requestRestart() bool {
+	if a.restart == nil {
+		return false
+	}
+	select {
+	case a.restart <- struct{}{}:
+	default:
+	}
+	return true
 }
 
 func (a *App) shutdown(srv *http.Server, timeout time.Duration) error {

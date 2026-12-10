@@ -1285,7 +1285,7 @@ async function dataSection(box) {
   box.innerHTML = `<section class="set-sec data-sec"><h3>Data</h3>
     <p class="muted">Khinetic copies your projects, chats, cards and settings when it starts and once a day. It keeps a copy for each of the last ${d.keep.daily} days and ${d.keep.weekly} weeks, plus your last ${d.keep.manual} manual copies. Files you attached to chats are kept with them.</p>
     ${d.error ? `<p class="data-err">${svg(ICON.warn, 14)}The last backup failed: ${esc(d.error)}</p>` : ""}
-    ${pending ? `<div class="data-pending">${svg(ICON.retry, 15)}<span><b>Restore waiting.</b> Quit and reopen Khinetic to restore the copy from ${esc(when(d.items.find(x => x.name === pending) || { at: "" }))}. Your current data is saved first.</span><button type="button" id="restoreCancel">Cancel</button></div>` : ""}
+    ${pending ? `<div class="data-pending">${svg(ICON.retry, 15)}<span><b>Restore waiting.</b> Restart Khinetic to restore the copy from ${esc(when(d.items.find(x => x.name === pending) || { at: "" }))}. Your current data is saved first.</span><button type="button" id="restoreCancel">Cancel</button><button type="button" class="primary" id="restoreRestart">Restart now</button></div>` : ""}
     <div class="data-head"><span>${latest ? `Last copy <b>${esc(ago(latest.at))}</b> · ${d.items.length} kept` : "No copies yet"}</span>
       <span class="grow"></span>
       ${document.documentElement.classList.contains("native-mac") || navigator.platform.startsWith("Mac") ? `<button type="button" id="backupReveal">Show in Finder</button>` : ""}
@@ -1318,18 +1318,32 @@ async function dataSection(box) {
   };
   const co = $("#copyOff", box);
   if (co) co.onclick = () => setCopy("");
+  const rr = $("#restoreRestart", box);
+  if (rr) rr.onclick = () => restartToRestore(box, rr);
   const rc = $("#restoreCancel", box);
   if (rc) rc.onclick = async () => { if (await attempt(() => api("DELETE", "/api/backups/restore"))) { toast("Restore cancelled", "ok"); dataSection(box); } };
   $$("[data-restore]", box).forEach(b => b.onclick = async () => {
     const x = d.items.find(y => y.name === b.dataset.restore);
     const ok = await askConfirm({
       title: `Restore the copy from ${when(x)}?`,
-      body: "Everything will go back to how it was then: projects, chats, cards, schedules and settings. Your current data is saved as a copy first, so you can undo this. The restore happens the next time Khinetic starts.",
-      ok: "Restore on next start", danger: true,
+      body: "Everything will go back to how it was then: projects, chats, cards, schedules and settings. Your current data is saved as a copy first, so you can undo this. Khinetic restarts for a few seconds to do it; agents that are working are stopped.",
+      ok: "Restore and restart", danger: true,
     });
     if (!ok) return;
-    if (await attempt(() => api("POST", `/api/backups/${encodeURIComponent(x.name)}/restore`))) { toast("Quit and reopen Khinetic to finish restoring", "ok"); dataSection(box); }
+    if (await attempt(() => api("POST", `/api/backups/${encodeURIComponent(x.name)}/restore`))) restartToRestore(box);
   });
+}
+
+async function restartToRestore(box, btn) {
+  if (btn) btn.disabled = true;
+  if (!await attempt(() => api("POST", "/api/backups/restart"))) { if (box.isConnected) dataSection(box); return; }
+  toast("Restarting Khinetic to restore…", "ok");
+  const end = Date.now() + 60000;
+  const t = setInterval(async () => {
+    const d = await fetch("/api/backups").then(x => x.ok ? x.json() : null).catch(() => null);
+    if (d && !d.pending_restore) { clearInterval(t); location.reload(); }
+    else if (Date.now() > end) { clearInterval(t); toast("Khinetic did not restart. Quit and reopen it to finish restoring."); if (box.isConnected) dataSection(box); }
+  }, 1000);
 }
 
 function copyRowHTML(d) {

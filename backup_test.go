@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -163,5 +164,41 @@ func TestBackupAPI(t *testing.T) {
 	}
 	if r := do(t, h, "POST", "/api/backups/khinetic.db/restore", nil); r.Code != http.StatusBadRequest {
 		t.Fatalf("bad name %d", r.Code)
+	}
+}
+
+func TestRestartToRestore(t *testing.T) {
+	a := newTestApp(t)
+	a.restart = make(chan struct{}, 1)
+	h := a.routes()
+	if r := do(t, h, "POST", "/api/backups/restart", nil); r.Code != http.StatusBadRequest {
+		t.Fatalf("restart without a waiting restore: %d", r.Code)
+	}
+	var x Backup
+	do(t, h, "POST", "/api/backups", nil).json(t, &x)
+	if r := do(t, h, "POST", "/api/backups/"+x.Name+"/restore", nil); r.Code != http.StatusOK {
+		t.Fatalf("request restore %d", r.Code)
+	}
+	if r := do(t, h, "POST", "/api/backups/restart", nil); r.Code != http.StatusOK {
+		t.Fatalf("restart %d", r.Code)
+	}
+	select {
+	case <-a.restart:
+	default:
+		t.Fatal("restart was not signalled")
+	}
+	if r := do(t, h, "POST", "/api/backups/restart", nil); r.Code != http.StatusOK {
+		t.Fatalf("second restart %d", r.Code)
+	}
+	if r := do(t, h, "POST", "/api/backups/restart", nil); r.Code != http.StatusOK {
+		t.Fatalf("restart must not block when one is already waiting: %d", r.Code)
+	}
+}
+
+func TestRestartArgsDropOpen(t *testing.T) {
+	got := restartArgs([]string{"khinetic", "-addr", "127.0.0.1:7790", "-open", "--open=true", "-parent", "12"})
+	want := []string{"khinetic", "-addr", "127.0.0.1:7790", "-parent", "12"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("got %v", got)
 	}
 }
