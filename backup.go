@@ -22,6 +22,8 @@ const (
 	backupKeepWeekly = 4
 	backupKeepManual = 10
 	backupKeepSafety = 3
+	backupKeepRecent = 10
+	backupRecent     = 24 * time.Hour
 	backupEvery      = 24 * time.Hour
 	backupCheckEvery = time.Hour
 	backupStamp      = "2006-01-02T150405Z"
@@ -154,16 +156,22 @@ func sortBackups(xs []Backup) {
 	sort.SliceStable(xs, func(i, j int) bool { return xs[i].At > xs[j].At })
 }
 
-func keepBackups(xs []Backup, loc *time.Location) map[string]bool {
+func keepBackups(xs []Backup, loc *time.Location, now time.Time) map[string]bool {
 	keep := map[string]bool{}
 	days, weeks := map[string]bool{}, map[string]bool{}
+	biggestOfDay := map[string]Backup{}
+	var biggestSafety Backup
 	counts := map[string]int{}
+	recent := 0
 	for _, x := range xs {
 		switch x.Kind {
 		case "manual", "safety":
 			limit := backupKeepManual
 			if x.Kind == "safety" {
 				limit = backupKeepSafety
+				if x.Size > biggestSafety.Size {
+					biggestSafety = x
+				}
 			}
 			if counts[x.Kind] < limit {
 				keep[x.Name] = true
@@ -172,6 +180,10 @@ func keepBackups(xs []Backup, loc *time.Location) map[string]bool {
 			continue
 		}
 		t, _ := time.Parse(time.RFC3339, x.At)
+		if now.Sub(t) < backupRecent && recent < backupKeepRecent {
+			recent++
+			keep[x.Name] = true
+		}
 		lt := t.In(loc)
 		day := lt.Format("2006-01-02")
 		y, w := lt.ISOWeek()
@@ -180,16 +192,25 @@ func keepBackups(xs []Backup, loc *time.Location) map[string]bool {
 			days[day] = true
 			keep[x.Name] = true
 		}
+		if days[day] && x.Size > biggestOfDay[day].Size {
+			biggestOfDay[day] = x
+		}
 		if !weeks[week] && len(weeks) < backupKeepWeekly {
 			weeks[week] = true
 			keep[x.Name] = true
 		}
 	}
+	for _, x := range biggestOfDay {
+		keep[x.Name] = true
+	}
+	if biggestSafety.Name != "" {
+		keep[biggestSafety.Name] = true
+	}
 	return keep
 }
 
-func (b *Backups) prune(time.Time) {
-	keep := keepBackups(b.list(), time.Local)
+func (b *Backups) prune(at time.Time) {
+	keep := keepBackups(b.list(), time.Local, at)
 	for _, x := range b.list() {
 		if !keep[x.Name] {
 			_ = os.Remove(filepath.Join(b.dir, x.Name))
@@ -304,7 +325,7 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 		b.mu.Unlock()
 		writeJSON(w, map[string]any{"dir": b.dir, "items": b.list(), "pending_restore": b.pendingRestore(), "error": lastErr,
 			"copy_to": b.settings().CopyTo, "copy_folder": copyFolderName, "copy": cs, "icloud": iCloudDir(),
-			"keep": map[string]int{"daily": backupKeepDaily, "weekly": backupKeepWeekly, "manual": backupKeepManual}})
+			"keep": map[string]int{"recent": backupKeepRecent, "daily": backupKeepDaily, "weekly": backupKeepWeekly, "manual": backupKeepManual}})
 	})
 	mux.HandleFunc("POST /api/backups", func(w http.ResponseWriter, r *http.Request) {
 		x, err := b.snapshot("manual", time.Now())

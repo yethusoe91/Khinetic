@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -25,12 +26,15 @@ func TestKeepBackups(t *testing.T) {
 		xs = append(xs, Backup{Name: fmt.Sprintf("safety-%d", i), Kind: "safety", At: start.Add(-time.Duration(i) * time.Minute).Format(time.RFC3339)})
 	}
 	sortBackups(xs)
-	keep := keepBackups(xs, time.UTC)
+	keep := keepBackups(xs, time.UTC, start)
+	if !keep["auto-0-1"] {
+		t.Fatal("a copy from the last day was dropped")
+	}
 	for d := 0; d < 7; d++ {
 		if !keep[fmt.Sprintf("auto-%d-0", d)] {
 			t.Fatalf("newest backup of day %d dropped", d)
 		}
-		if keep[fmt.Sprintf("auto-%d-1", d)] {
+		if d > 0 && keep[fmt.Sprintf("auto-%d-1", d)] {
 			t.Fatalf("second backup of day %d kept", d)
 		}
 	}
@@ -44,7 +48,7 @@ func TestKeepBackups(t *testing.T) {
 			weeks[fmt.Sprintf("%d-%d", y, w)] = true
 		}
 	}
-	if len(weeks) != 4 || autos > backupKeepDaily+backupKeepWeekly {
+	if len(weeks) != 4 || autos > backupKeepDaily+backupKeepWeekly+1 {
 		t.Fatalf("kept %d auto backups over %d weeks", autos, len(weeks))
 	}
 	if keep["auto-39-0"] {
@@ -163,5 +167,39 @@ func TestBackupAPI(t *testing.T) {
 	}
 	if r := do(t, h, "POST", "/api/backups/khinetic.db/restore", nil); r.Code != http.StatusBadRequest {
 		t.Fatalf("bad name %d", r.Code)
+	}
+}
+
+func TestKeepBackupsAfterDataLoss(t *testing.T) {
+	now := time.Date(2026, 12, 10, 23, 0, 0, 0, time.UTC)
+	var xs []Backup
+	add := func(name, kind string, at time.Time, size int64) {
+		xs = append(xs, Backup{Name: name, Kind: kind, At: at.Format(time.RFC3339), Size: size})
+	}
+	add("good-today", "auto", now.Add(-30*time.Minute), 900)
+	for i := 0; i < 15; i++ {
+		add(fmt.Sprintf("empty-today-%d", i), "auto", now.Add(-time.Duration(i)*time.Minute), 188)
+	}
+	add("good-yesterday", "auto", now.Add(-30*time.Hour), 800)
+	add("empty-yesterday", "auto", now.Add(-26*time.Hour), 188)
+	add("old-full-safety", "safety", now.AddDate(0, 0, -4), 640)
+	for i := 0; i < 4; i++ {
+		add(fmt.Sprintf("empty-safety-%d", i), "safety", now.Add(-time.Duration(i)*time.Minute), 188)
+	}
+	sortBackups(xs)
+	keep := keepBackups(xs, time.UTC, now)
+	for _, name := range []string{"good-today", "good-yesterday", "empty-yesterday", "old-full-safety", "empty-today-0"} {
+		if !keep[name] {
+			t.Errorf("%s was dropped", name)
+		}
+	}
+	recent := 0
+	for _, x := range xs {
+		if keep[x.Name] && strings.HasPrefix(x.Name, "empty-today") {
+			recent++
+		}
+	}
+	if recent != backupKeepRecent {
+		t.Errorf("kept %d recent copies, want %d", recent, backupKeepRecent)
 	}
 }
