@@ -1283,7 +1283,7 @@ async function dataSection(box) {
   const pending = d.pending_restore;
   const when = x => new Date(x.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
   box.innerHTML = `<section class="set-sec data-sec"><h3>Data</h3>
-    <p class="muted">Khinetic copies your projects, chats, cards and settings when it starts and once a day. It keeps a copy for each of the last ${d.keep.daily} days and ${d.keep.weekly} weeks, plus your last ${d.keep.manual} manual copies. Files you attached to chats are kept with them.</p>
+    <p class="muted">Khinetic copies your projects, chats, cards and settings when it starts and once a day. It keeps up to ${d.keep.recent} copies from the last day, one for each of the last ${d.keep.daily} days and ${d.keep.weekly} weeks, and your last ${d.keep.manual} manual copies. If your data shrinks during a day, the fullest copy of that day is kept too. Files you attached to chats are kept with them.</p>
     ${d.error ? `<p class="data-err">${svg(ICON.warn, 14)}The last backup failed: ${esc(d.error)}</p>` : ""}
     ${pending ? `<div class="data-pending">${svg(ICON.retry, 15)}<span><b>Restore waiting.</b> Restart Khinetic to restore the copy from ${esc(when(d.items.find(x => x.name === pending) || { at: "" }))}. Your current data is saved first.</span><button type="button" id="restoreCancel">Cancel</button><button type="button" class="primary" id="restoreRestart">Restart now</button></div>` : ""}
     <div class="data-head"><span>${latest ? `Last copy <b>${esc(ago(latest.at))}</b> · ${d.items.length} kept` : "No copies yet"}</span>
