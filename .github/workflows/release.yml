@@ -71,7 +71,21 @@ jobs:
             app=src-tauri/target/universal-apple-darwin/release/bundle/macos/Khinetic.app
             codesign --verify --deep --strict "$app"
             codesign -dv "$app" 2>&1 | grep -q '^TeamIdentifier=[A-Z0-9]\{10\}$' || { echo "::error::the app has no Developer ID team"; exit 1; }
-            if [ -n "${APPLE_API_KEY_PATH:-}" ]; then xcrun stapler validate "$app"; fi
+            if [ -n "${APPLE_API_KEY_PATH:-}" ]; then
+              xcrun stapler validate "$app"
+              dmg=$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg)
+              out=$(xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" --wait --timeout 30m --output-format json)
+              echo "$out"
+              status=$(printf '%s' "$out" | sed -n 's/.*"status" *: *"\([^"]*\)".*/\1/p' | head -1)
+              if [ "$status" != Accepted ]; then
+                id=$(printf '%s' "$out" | sed -n 's/.*"id" *: *"\([^"]*\)".*/\1/p' | head -1)
+                [ -n "$id" ] && xcrun notarytool log "$id" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" || true
+                echo "::error::dmg notarization ended as '${status:-unknown}'"
+                exit 1
+              fi
+              xcrun stapler staple "$dmg"
+              xcrun stapler validate "$dmg"
+            fi
           fi
       - name: Publish desktop app
         env:
