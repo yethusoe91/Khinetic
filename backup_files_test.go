@@ -113,12 +113,18 @@ func TestBackupCopyOut(t *testing.T) {
 	if _, err := os.Stat(stray); err != nil {
 		t.Fatal("files outside the Khinetic Backups folder must be left alone")
 	}
-	if b.copy.Error != "" || b.copy.At == "" {
-		t.Fatalf("copy status %+v", b.copy)
+	if cs := lockedCopyStatus(b); cs.Error != "" || cs.At == "" {
+		t.Fatalf("copy status %+v", cs)
 	}
 	_ = os.RemoveAll(out)
 	b.copyOut(time.Now())
-	if b.copy.Error == "" {
+	if lockedCopyStatus(b).Error == "" {
 		t.Fatal("a missing folder should be reported")
 	}
+}
+
+func lockedCopyStatus(b *Backups) CopyStatus {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.copy
 }
