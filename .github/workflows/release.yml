@@ -97,4 +97,6 @@ jobs:
           SIG="$(cat "$B/macos/Khinetic.app.tar.gz.sig")"
           jq -n --arg v "$V" --arg url "$URL" --arg sig "$SIG" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             '{version: $v, pub_date: $date, platforms: {"darwin-aarch64": {url: $url, signature: $sig}, "darwin-x86_64": {url: $url, signature: $sig}}}' > latest.json
-          gh release upload "$GITHUB_REF_NAME" "$B/macos/Khinetic.app.tar.gz" "$B/dmg/"*.dmg latest.json
+          dmg=$(ls "$B/dmg/"*.dmg)
+          cp "$dmg" Khinetic.dmg
+          gh release upload "$GITHUB_REF_NAME" "$B/macos/Khinetic.app.tar.gz" "$dmg" Khinetic.dmg latest.json
