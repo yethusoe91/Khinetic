@@ -2885,7 +2885,8 @@ async function renderChat(p, session) {
           });
         }
         else if (ev === "note") { liveSteps(msgs, bubble).insertAdjacentHTML("beforeend", `<div class="note">${md(d.text)}</div>`); acc = ""; body.innerHTML = ""; bubble.classList.add("typing"); bubble.classList.remove("streaming"); }
-        else if (ev === "tool") { addTool(liveSteps(msgs, bubble), d.text); const u = pageURL(d.text); if (u) $("#pageSlot", chat).innerHTML = pageLinkHTML(u); }
+        else if (ev === "tool_done") { toolDone(liveSteps(msgs, bubble), d); const u = d.meta?.url && safeURL(d.meta.url); if (u) $("#pageSlot", chat).innerHTML = pageLinkHTML(u); }
+        else if (ev === "tool") { addTool(liveSteps(msgs, bubble), d); const u = pageURL(d.text); if (u) $("#pageSlot", chat).innerHTML = pageLinkHTML(u); }
         else if (ev === "user") { msgs.insertBefore(htmlEl(msgHTML({ role: "user", content: d.text, attachments: d.attachments, created_at: new Date().toISOString() })), bubble); refreshPending(); }
         else if (ev === "turn") { bubble.classList.remove("typing", "streaming"); if (!acc) bubble.remove(); acc = ""; bubble = newBubble(); }
         else if (ev === "title") $(".chat-head .title", chat).textContent = d.title;
@@ -3031,7 +3032,7 @@ const shortURL = u => (u.host.replace(/^www\./, "") + (u.pathname === "/" ? "" :
 
 function lastPage(list) {
   for (let i = list.length - 1; i >= 0; i--) {
-    const u = list[i].role === "tool" && pageURL(list[i].content);
+    const u = list[i].role === "tool" && (list[i].meta?.url && safeURL(list[i].meta.url) || pageURL(list[i].content));
     if (u) return u;
   }
   return null;
@@ -3074,6 +3075,7 @@ const ACT_WORDS = {
   batch: ["batched action", "batched actions", ""], browser: ["browser action", "browser actions", ""],
   file: ["file read", "files read", ""], edit: ["file edit", "file edits", ""], command: ["command", "commands", ""],
   search: ["search", "searches", ""], todo: ["to-do update", "to-do updates", ""],
+  find: ["look-up", "look-ups", ""],
 };
 
 const COMPUTER_ACT = { type: "typed", key: "key", screenshot: "screenshot", scroll: "scroll", scroll_to: "scroll", wait: "wait", hover: "hover", zoom: "zoom" };
@@ -3110,70 +3112,204 @@ function actOf(text) {
   return count("browser");
 }
 
-function bucketHTML(bucket) {
-  const totals = new Map();
-  for (const a of bucket) totals.set(a.k, (totals.get(a.k) || 0) + a.n);
-  const parts = [...totals].map(([k, n]) => k === "back" || k === "forward" ? `went ${k}${n > 1 ? ` ×${n}` : ""}` : `${n} ${ACT_WORDS[k][n === 1 ? 0 : 1]}`);
-  const steps = [];
-  for (const a of bucket) {
-    const last = steps[steps.length - 1];
-    if (last && last[0] === a.step) last[1]++; else steps.push([a.step, 1]);
-  }
-  const items = steps.map(([t, n]) => `<li title="${esc(t)}"><span>${esc(t)}</span>${n > 1 ? `<i class="times">×${n}</i>` : ""}</li>`).join("");
-  const icon = bucket.some(a => a.chrome) ? ICON.globe : ICON.lines;
-  return `<details class="acts"><summary>${svg(icon, 13)}<span>${esc(parts.join(" · "))}</span></summary><ol>${items}</ol></details>`;
+const itemOf = x => typeof x === "string" ? { text: x } : x;
+
+function dur(ms) {
+  if (!(ms > 0)) return "";
+  if (ms < 1000) return `${(ms / 1000).toFixed(1)}s`;
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  return `${Math.floor(s / 60)}m${s % 60 ? ` ${s % 60}s` : ""}`;
 }
 
-function pageRowHTML(a, n) {
-  return `<a class="act-page" href="${esc(a.url.href)}" target="_blank" rel="noopener noreferrer" title="Open ${esc(a.url.href)} in a new tab">${svg(ICON.globe, 13)}<span>Opened <u>${esc(shortURL(a.url))}</u>${a.batch ? ` <small>in a batch of ${a.batch} actions</small>` : ""}</span>${svg(ICON.out, 12)}${n > 1 ? `<i class="times">×${n}</i>` : ""}</a>`;
+function stepLines(it, a) {
+  const m = it.meta || {};
+  const st = m.state || (it.live ? "run" : "");
+  if (m.steps?.length) return m.steps.map((t, i) => ({ t, st: m.step_states?.[i] || (m.step_states ? "" : st) })).filter(x => x.t);
+  const one = t => [{ t, st }];
+  if (m.say && a.t !== "page") return one(m.say);
+  if (a.t === "find") return one(`Looked for “${a.q}”`);
+  if (a.t === "count") return a.k === "tab" ? [] : a.step ? one(a.step) : [];
+  if (a.t === "page" && a.batch) return one(`Ran ${a.batch} actions`);
+  return [];
 }
 
-function actsHTML(list) {
-  const out = [];
-  let bucket = [], keep = [], page = null, inPage = false;
-  const row = html => out.push(`<div class="act-row${inPage ? " in" : ""}">${html}</div>`);
-  const flushBucket = () => { if (bucket.length) row(bucketHTML(bucket)); bucket = []; };
-  const flushKeep = () => { if (keep.length) row(`<div class="tools">${chipsHTML(keep)}</div>`); keep = []; };
-  for (const text of list) {
-    const a = actOf(text);
-    if (a.t === "count") { flushKeep(); bucket.push(a); page = null; continue; }
-    flushBucket();
-    if (a.t === "keep") { keep.push(text); page = null; continue; }
-    flushKeep();
-    if (a.t === "page") {
-      if (page && page.href === a.url.href && !a.batch && page.i === out.length - 1) {
-        page.n++;
-        out[page.i] = `<div class="act-row">${pageRowHTML(a, page.n)}</div>`;
-        continue;
-      }
-      inPage = false;
-      row(pageRowHTML(a, 1));
-      page = { href: a.url.href, n: 1, i: out.length - 1 };
-      inPage = true;
+const samePage = (a, b) => !!a && !!b && a.origin === b.origin && a.pathname.replace(/\/$/, "") === b.pathname.replace(/\/$/, "");
+
+function segmentsOf(list, ctx) {
+  const segs = [];
+  let cur = null, last = ctx || null, moved = null;
+  const follow = it => {
+    const u = it.meta?.url && safeURL(it.meta.url);
+    if (u && !samePage(u, cur?.url)) { moved = u; last = u; }
+  };
+  const start = (url, how, local) => { cur = { url, how, local, items: [], n: 1, head: null }; segs.push(cur); return cur; };
+  for (const raw of list) {
+    const it = itemOf(raw), a = actOf(it.text);
+    if (a.t === "keep") {
+      const prev = segs[segs.length - 1];
+      if (prev && prev.keep) prev.keep.push(it.text); else segs.push({ keep: [it.text] });
+      cur = null;
       continue;
     }
-    page = null;
-    row(`<div class="act-find" title="${esc(a.q)}">${svg(ICON.search, 13)}<span>Looked for “<b>${esc(a.q)}</b>”</span></div>`);
+    if (a.t === "page") {
+      if (cur && cur.url && cur.how === "opened" && cur.url.href === a.url.href && !cur.items.length && !a.batch) { cur.n++; cur.head = it; continue; }
+      start(a.url, "opened", false);
+      last = a.url;
+      moved = null;
+      if (a.batch) cur.items.push({ it, a }); else cur.head = it;
+      follow(it);
+      continue;
+    }
+    const local = a.t === "count" && !a.chrome;
+    if (!cur || cur.local !== local || (!local && moved)) { start(local ? null : last, local || !last ? "" : "on", local); moved = null; }
+    cur.items.push({ it, a });
+    if (!local) follow(it);
   }
-  flushBucket();
-  flushKeep();
-  return out.join("");
+  return { segs, last };
 }
 
-function runHTML(list) {
-  return `<div class="acts-run" data-acts="${esc(JSON.stringify(list))}">${actsHTML(list)}</div>`;
+function shotsOf(it) {
+  return (it.shots || []).filter(x => /^image\//.test(x.mime || ""));
 }
 
-function addTool(box, text) {
-  const run = box.lastElementChild?.classList.contains("acts-run") ? box.lastElementChild : box.appendChild(htmlEl(runHTML([])));
-  let list = [];
-  try { list = JSON.parse(run.dataset.acts || "[]"); } catch {}
-  list.push(text);
-  const open = $$("details.acts", run).map(d => d.open);
+function shotHTML(x, cap) {
+  return `<button type="button" class="shot" data-shot="${x.id}" data-cap="${esc(cap)}" title="Open screenshot"><img src="/api/attachments/${x.id}" alt="" loading="lazy"></button>`;
+}
+
+const STATE_ICON = { ok: ICON.check, err: ICON.x, warn: ICON.warn };
+
+function segRowsHTML(seg) {
+  const rows = [];
+  const push = (line, it, lastLine, shots, ms, st) => {
+    const m = it.meta || {};
+    const prev = rows[rows.length - 1];
+    const err = lastLine && (m.state === "err" || m.state === "warn") ? m.err : "";
+    if (prev && prev.line === line && prev.st === st && !prev.shots.length && !shots.length && !err) {
+      prev.n++;
+      prev.ms += ms;
+      return;
+    }
+    rows.push({ line, st, n: 1, ms, err, shots });
+  };
+  if (seg.head && seg.head.meta?.state === "err") push("Opened the page", seg.head, true, [], seg.head.meta.ms || 0, "err");
+  for (const { it, a } of seg.items) {
+    const lines = stepLines(it, a), shots = shotsOf(it);
+    if (!lines.length) {
+      if (it.meta?.state === "err" || shots.length) push(it.text.replace(/^in Chrome: /, ""), it, true, shots, it.meta?.ms || 0, it.meta?.state || "");
+      continue;
+    }
+    const at = lines.map((l, i) => i).filter(i => /screenshot/i.test(lines[i].t) && lines[i].st !== "skip");
+    const per = lines.map(() => []);
+    const skip = at.length - shots.length;
+    shots.forEach((x, k) => per[at.length ? at[Math.max(0, Math.min(at.length - 1, k + skip))] : lines.length - 1].push(x));
+    lines.forEach((x, i) => push(x.t, it, i === lines.length - 1, per[i], lines.length === 1 ? it.meta?.ms || 0 : 0, x.st));
+  }
+  return rows.map(r => `<li class="st" data-st="${r.st}"><i class="st-i">${r.st === "run" ? "" : STATE_ICON[r.st] ? svg(STATE_ICON[r.st], 11) : ""}</i><span class="st-t">${esc(r.line)}${r.n > 1 ? ` <i class="times">×${r.n}</i>` : ""}</span>${r.st === "skip" ? `<small>not run</small>` : ""}${r.ms ? `<small>${dur(r.ms)}</small>` : ""}${r.err ? `<em class="st-err">${esc(r.err)}</em>` : ""}${r.shots.length ? `<span class="shots">${r.shots.map(x => shotHTML(x, r.line)).join("")}</span>` : ""}</li>`).join("");
+}
+
+function segHTML(seg, i) {
+  if (seg.keep) return `<div class="act-row"><div class="tools">${chipsHTML(seg.keep)}</div></div>`;
+  if (!seg.url && !seg.head && seg.items.every(({ it, a }) => a.t === "count" && a.k === "tab" && it.meta?.state !== "err")) return "";
+  const all = [seg.head, ...seg.items.map(x => x.it)].filter(Boolean);
+  const totals = new Map();
+  const add = (k, n) => totals.set(k, (totals.get(k) || 0) + n);
+  for (const { it, a } of seg.items) {
+    if (a.t === "find") add("find", 1);
+    else if (a.t === "count") add(a.k, a.n);
+    else if (a.t === "page" && a.batch) add("batch", it.meta?.steps?.length || a.batch);
+  }
+  const parts = [...totals].map(([k, n]) => k === "back" || k === "forward" ? `went ${k}${n > 1 ? ` ×${n}` : ""}` : `${n} ${ACT_WORDS[k][n === 1 ? 0 : 1]}`);
+  const fails = all.filter(it => it.meta?.state === "err").length;
+  const warns = all.filter(it => it.meta?.state === "warn").length;
+  const running = all.some(it => it.live && !it.meta?.state);
+  const ms = all.reduce((t, it) => t + (it.meta?.ms || 0), 0);
+  const shots = all.flatMap(it => shotsOf(it).map(x => [x, it.meta?.say || "Screenshot"]));
+  const lead = seg.url
+    ? `<a class="act-page" href="${esc(seg.url.href)}" target="_blank" rel="noopener noreferrer" title="Open ${esc(seg.url.href)} in a new tab">${svg(ICON.globe, 13)}<span>${seg.how === "on" ? "On" : "Opened"} <u>${esc(shortURL(seg.url))}</u></span>${svg(ICON.out, 12)}${seg.n > 1 ? `<i class="times">×${seg.n}</i>` : ""}</a>`
+    : `<span class="pg-lead">${svg(seg.local ? ICON.lines : ICON.globe, 13)}<span>${seg.local ? "On this computer" : "In the browser"}</span></span>`;
+  const facts = [parts.join(" · "), dur(ms), running ? "working…" : ""].filter(Boolean).join(" · ");
+  const meta = `${facts ? `<span class="pg-facts">${esc(facts)}</span>` : ""}${fails ? `<span class="pg-fail">${svg(ICON.warn, 12)}${fails} failed</span>` : ""}${warns ? `<span class="pg-warn">${svg(ICON.warn, 12)}${plural(warns, "warning", "warnings")}</span>` : ""}`;
+  const thumbs = shots.length ? `<span class="shots">${shots.slice(0, 3).map(([x, cap]) => shotHTML(x, cap)).join("")}${shots.length > 3 ? `<span class="shot-more">+${shots.length - 3}</span>` : ""}</span>` : "";
+  const rows = segRowsHTML(seg);
+  if (!rows) return `<div class="pg flat">${lead}${meta}${thumbs}</div>`;
+  return `<details class="pg" data-seg="${i}"${fails || warns || running ? " open" : ""}><summary>${lead}${meta}${thumbs}</summary><ol class="pg-steps">${rows}</ol></details>`;
+}
+
+function actsHTML(list, ctx) {
+  return segmentsOf(list, ctx).segs.map(segHTML).join("");
+}
+
+function runHTML(list, ctx) {
+  return `<div class="acts-run" data-acts="${esc(JSON.stringify(list))}" data-ctx="${esc(ctx ? ctx.href : "")}">${actsHTML(list, ctx)}</div>`;
+}
+
+function redrawRun(run, list) {
+  const ctx = run.dataset.ctx ? safeURL(run.dataset.ctx) : null;
+  const open = new Map($$("details.pg", run).map(d => [d.dataset.seg, d.open]));
   run.dataset.acts = JSON.stringify(list);
-  run.innerHTML = actsHTML(list);
-  $$("details.acts", run).forEach((d, i) => { if (open[i]) d.open = true; });
+  run.innerHTML = actsHTML(list, ctx);
+  $$("details.pg", run).forEach(d => { if (open.has(d.dataset.seg)) d.open = open.get(d.dataset.seg); });
 }
+
+function runList(run) {
+  try { return JSON.parse(run.dataset.acts || "[]"); } catch { return []; }
+}
+
+function addTool(box, d) {
+  let run = box.lastElementChild?.classList.contains("acts-run") ? box.lastElementChild : null;
+  if (!run) {
+    const prev = [...box.querySelectorAll(".acts-run")].pop();
+    const ctx = prev ? segmentsOf(runList(prev), prev.dataset.ctx ? safeURL(prev.dataset.ctx) : null).last : null;
+    run = box.appendChild(htmlEl(runHTML([], ctx)));
+  }
+  const list = runList(run);
+  list.push(typeof d === "string" ? { text: d } : { text: d.text, id: d.id, meta: d.meta, live: true });
+  redrawRun(run, list);
+}
+
+function toolDone(box, d) {
+  for (const run of box.querySelectorAll(".acts-run")) {
+    const list = runList(run);
+    const it = list.find(x => x && x.id === d.id);
+    if (!it) continue;
+    it.meta = d.meta;
+    it.shots = d.shots || [];
+    redrawRun(run, list);
+    return;
+  }
+}
+
+function safeURL(href) {
+  try { return new URL(href); } catch { return null; }
+}
+
+function openShot(btn) {
+  const box = btn.closest(".steps-body") || btn.closest(".acts-run") || document;
+  const all = [...new Set($$("[data-shot]", box).map(b => b.dataset.shot))].map(id => ({ id, cap: $(`[data-shot="${id}"]`, box).dataset.cap }));
+  let i = Math.max(0, all.findIndex(x => x.id === btn.dataset.shot));
+  const draw = el => {
+    const x = all[i];
+    $(".shot-view", el).innerHTML = `<img src="/api/attachments/${x.id}" alt="${esc(x.cap)}"><figcaption><span>${esc(x.cap)}</span><small>${i + 1} of ${all.length}</small></figcaption>`;
+    $("[data-prev]", el).disabled = i === 0;
+    $("[data-next]", el).disabled = i === all.length - 1;
+  };
+  modal(`<figure class="shot-view"></figure><div class="actions"><button type="button" data-prev>Previous</button><button type="button" data-next>Next</button><span class="grow"></span><a class="btn" href="/api/attachments/${all[i].id}" target="_blank" rel="noopener" data-full>Open full size</a><button type="button" class="primary" data-close>Close</button></div>`, el => {
+    const go = n => { i = Math.min(all.length - 1, Math.max(0, i + n)); draw(el); $("[data-full]", el).href = `/api/attachments/${all[i].id}`; };
+    $("[data-prev]", el).onclick = () => go(-1);
+    $("[data-next]", el).onclick = () => go(1);
+    el.addEventListener("keydown", e => { if (e.key === "ArrowLeft") go(-1); if (e.key === "ArrowRight") go(1); });
+    draw(el);
+    $("[data-close]", el).focus();
+  }, { cls: "wide shot-card" });
+}
+
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-shot]");
+  if (!b) return;
+  e.preventDefault();
+  openShot(b);
+});
 
 function shortNote(text, max = 110) {
   if (text.length <= max) return text;
@@ -3190,19 +3326,27 @@ function stepsHTML(group) {
   const notes = group.filter(m => m.role === "note");
   const tools = group.filter(m => m.role === "tool");
   const body = [];
-  let pending = [];
-  const flush = () => { if (pending.length) body.push(runHTML(pending)); pending = []; };
+  let pending = [], ctx = null;
+  const flush = () => {
+    if (!pending.length) return;
+    body.push(runHTML(pending, ctx));
+    ctx = segmentsOf(pending, ctx).last;
+    pending = [];
+  };
   for (const m of group) {
-    if (m.role === "tool") { pending.push(m.content); continue; }
+    if (m.role === "tool") { pending.push({ text: m.content, id: m.id, meta: m.meta, shots: m.attachments }); continue; }
     flush();
     body.push(`<div class="note">${md(m.content)}</div>`);
   }
   flush();
   if (!notes.length) return body.join("");
   const pages = new Set(tools.map(m => actOf(m.content)).filter(a => a.t === "page").map(a => a.url.href)).size;
-  const head = [plural(notes.length, "step", "steps"), plural(tools.length, "action", "actions"), pages && plural(pages, "page", "pages")].filter(Boolean).join(" · ");
+  const fails = tools.filter(m => m.meta?.state === "err").length;
+  const warns = tools.filter(m => m.meta?.state === "warn").length;
+  const span = group.length > 1 ? Date.parse(group[group.length - 1].created_at) - Date.parse(group[0].created_at) + (group[group.length - 1].meta?.ms || 0) : 0;
+  const head = [plural(notes.length, "step", "steps"), plural(tools.length, "action", "actions"), pages && plural(pages, "page", "pages"), dur(span)].filter(Boolean).join(" · ");
   const lastNote = shortNote(stripMd(notes[notes.length - 1].content));
-  return `<details class="steps"><summary><span>${head}</span><em>${esc(lastNote)}</em></summary><div class="steps-body">${body.join("")}</div></details>`;
+  return `<details class="steps"><summary><span>${head}</span>${fails ? `<b class="pg-fail">${svg(ICON.warn, 12)}${fails} failed</b>` : ""}${warns ? `<b class="pg-warn">${svg(ICON.warn, 12)}${plural(warns, "warning", "warnings")}</b>` : ""}<em>${esc(lastNote)}</em></summary><div class="steps-body">${body.join("")}</div></details>`;
 }
 
 function renderMsgs(list) {

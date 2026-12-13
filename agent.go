@@ -535,6 +535,7 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 	var text strings.Builder
 	var resultErr string
 	var lastNote int64
+	calls := map[string]toolCall{}
 	streamed := false
 	initialAcked := false
 	flushTurn := func() {
@@ -600,7 +601,7 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 				}
 			}
 		case "assistant":
-			for _, c := range ev.Message.Content {
+			for _, c := range ev.assistantBlocks() {
 				if c.Type == "tool_use" && strings.TrimSpace(text.String()) != "" {
 					note := strings.TrimSpace(text.String())
 					if m, err := r.store.AddMessage(s.ID, "note", note); err == nil {
@@ -611,9 +612,29 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 				}
 				if c.Type == "tool_use" && c.Name != "ToolSearch" {
 					summary := toolSummary(c.Name, c.Input)
-					_, _ = r.store.AddMessage(s.ID, "tool", summary)
-					emit("tool", map[string]string{"text": summary})
+					meta := toolMeta(c.Name, c.Input)
+					m, err := r.store.AddMessage(s.ID, "tool", summary)
+					if err == nil {
+						if b, err := json.Marshal(meta); err == nil && string(b) != "{}" {
+							_ = r.store.SetMessageMeta(m.ID, string(b))
+						}
+						if c.ID != "" {
+							_, chrome := chromeTool(c.Name)
+							calls[c.ID] = toolCall{msgID: m.ID, name: c.Name, start: time.Now(), meta: meta, chrome: chrome}
+						}
+					}
+					emit("tool", map[string]any{"text": summary, "id": m.ID, "meta": meta})
 				}
+			}
+		case "user":
+			for _, res := range parseResults(ev.Message.Content) {
+				c, ok := calls[res.ToolUseID]
+				if !ok {
+					continue
+				}
+				delete(calls, res.ToolUseID)
+				meta, shots := r.finishTool(s, c, res)
+				emit("tool_done", map[string]any{"id": c.msgID, "meta": meta, "shots": shots})
 			}
 		case "result":
 			if ev.SessionID != "" && ev.SessionID != s.ClaudeID {
@@ -705,12 +726,21 @@ type streamEvent struct {
 		} `json:"delta"`
 	} `json:"event"`
 	Message struct {
-		Content []struct {
-			Type  string          `json:"type"`
-			Name  string          `json:"name"`
-			Input json.RawMessage `json:"input"`
-		} `json:"content"`
+		Content json.RawMessage `json:"content"`
 	} `json:"message"`
+}
+
+type assistantBlock struct {
+	Type  string          `json:"type"`
+	ID    string          `json:"id"`
+	Name  string          `json:"name"`
+	Input json.RawMessage `json:"input"`
+}
+
+func (ev streamEvent) assistantBlocks() []assistantBlock {
+	var out []assistantBlock
+	_ = json.Unmarshal(ev.Message.Content, &out)
+	return out
 }
 
 func replayOf(line []byte) (content string, known, ok bool) {

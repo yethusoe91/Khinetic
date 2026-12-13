@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -46,12 +47,13 @@ type Session struct {
 }
 
 type Message struct {
-	ID          int64        `json:"id"`
-	SessionID   int64        `json:"session_id"`
-	Role        string       `json:"role"`
-	Content     string       `json:"content"`
-	CreatedAt   string       `json:"created_at"`
-	Attachments []Attachment `json:"attachments,omitempty"`
+	ID          int64           `json:"id"`
+	SessionID   int64           `json:"session_id"`
+	Role        string          `json:"role"`
+	Content     string          `json:"content"`
+	CreatedAt   string          `json:"created_at"`
+	Meta        json.RawMessage `json:"meta,omitempty"`
+	Attachments []Attachment    `json:"attachments,omitempty"`
 }
 
 type Card struct {
@@ -190,6 +192,7 @@ func OpenStore(path string) (*Store, error) {
 	}
 	for _, m := range []string{
 		`ALTER TABLE projects ADD COLUMN chrome INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE messages ADD COLUMN meta TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE projects ADD COLUMN my_setup INTEGER NOT NULL DEFAULT 1`,
 		`ALTER TABLE projects ADD COLUMN default_agent TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`,
@@ -436,7 +439,7 @@ func (s *Store) DeleteSession(id int64) error {
 }
 
 func (s *Store) Messages(sessionID int64) ([]Message, error) {
-	rows, err := s.db.Query(`SELECT id,session_id,role,content,created_at FROM messages WHERE session_id=? ORDER BY id`, sessionID)
+	rows, err := s.db.Query(`SELECT id,session_id,role,content,created_at,meta FROM messages WHERE session_id=? ORDER BY id`, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -444,8 +447,12 @@ func (s *Store) Messages(sessionID int64) ([]Message, error) {
 	out := []Message{}
 	for rows.Next() {
 		var m Message
-		if err := rows.Scan(&m.ID, &m.SessionID, &m.Role, &m.Content, &m.CreatedAt); err != nil {
+		var meta string
+		if err := rows.Scan(&m.ID, &m.SessionID, &m.Role, &m.Content, &m.CreatedAt, &meta); err != nil {
 			return nil, err
+		}
+		if meta != "" {
+			m.Meta = json.RawMessage(meta)
 		}
 		out = append(out, m)
 	}
@@ -487,6 +494,11 @@ func (s *Store) Message(id int64) (Message, error) {
 		return m, ErrNotFound
 	}
 	return m, err
+}
+
+func (s *Store) SetMessageMeta(id int64, meta string) error {
+	_, err := s.db.Exec(`UPDATE messages SET meta=? WHERE id=?`, meta, id)
+	return err
 }
 
 func (s *Store) SetMessageRole(id int64, role string) error {
