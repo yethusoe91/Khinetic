@@ -27,7 +27,13 @@
     if (!sizes.includes(size)) size = 1;
     root.dataset.font = font;
     root.dataset.textSize = String(size);
-    if (root.classList.contains("native-mac")) window.__TAURI_INTERNALS__?.invoke("set_zoom", { scale: size }).catch(() => {});
+    if (root.classList.contains("native-mac")) {
+      const zoom = window.__TAURI_INTERNALS__?.invoke("set_zoom", { scale: size });
+      (zoom || Promise.reject()).then(() => { root.dataset.zoom = "on"; }, () => {
+        root.dataset.zoom = "off";
+        window.dispatchEvent(new Event("zoom-off"));
+      });
+    }
   };
   apply();
   if (new Date().getMonth() === 11) root.dataset.season = "xmas";

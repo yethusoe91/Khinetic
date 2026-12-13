@@ -1205,6 +1205,7 @@ function fontGridHTML(cur) {
 }
 
 function textSizeHTML(size) {
+  if (NATIVE && document.documentElement.dataset.zoom === "off") return `<small class="muted">Update the Khinetic app to change the text size.</small>`;
   if (!NATIVE) return `<small class="muted">Use your browser's zoom: <kbd>⌘</kbd> <kbd>+</kbd> and <kbd>⌘</kbd> <kbd>−</kbd></small>`;
   return `<div class="mode-seg size-seg" role="radiogroup" aria-label="Text size">${TEXT_SIZES.map(([k, l]) => `<button type="button" role="radio" aria-checked="${k === size}" data-size="${k}" class="${k === size ? "on" : ""}" title="${l} · ${Math.round(k * 100)}%"><span style="font-size:${Math.round(11 * k)}px">A</span></button>`).join("")}</div>`;
 }
@@ -1268,6 +1269,7 @@ function bindAppearance(el, redraw) {
   $$("[data-mode]", el).forEach(b => b.onclick = () => { save("mode", b.dataset.mode); window.applyTheme(); redraw(); });
   $$("[data-font]", el).forEach(b => b.onclick = () => { save("font", b.dataset.font); window.applyTheme(); redraw(); });
   $$("[data-size]", el).forEach(b => b.onclick = () => { save("textSize", b.dataset.size); window.applyTheme(); redraw(); });
+  if ($("[data-size]", el)) addEventListener("zoom-off", redraw, { once: true });
   const texture = $("#textureOn", el);
   if (texture) texture.onchange = () => { save("texture", texture.checked ? "on" : "off"); window.applyTheme(); };
   const breaks = $("#breaksOn", el);
