@@ -1,6 +1,6 @@
 {
   "identifier": "remote",
-  "description": "The local Khinetic server page may drag the window, show notifications and check that they are allowed.",
+  "description": "The local Khinetic server page may drag the window, show notifications, check that they are allowed and set the text size.",
   "windows": [
     "main"
   ],
@@ -13,6 +13,7 @@
     "core:window:allow-start-dragging",
     "allow-notify",
     "allow-notify-status",
-    "allow-notify-settings"
+    "allow-notify-settings",
+    "allow-set-zoom"
   ]
 }

@@ -2,6 +2,8 @@
   const root = document.documentElement;
   const dark = matchMedia("(prefers-color-scheme: dark)");
   const themes = ["rose", "dusk", "sage", "mist", "calm"];
+  const fonts = ["theme", "rounded", "inter", "system", "serif", "mono"];
+  const sizes = [0.9, 1, 1.1, 1.2, 1.35];
   const apply = () => {
     let theme = "sage", mode = "dark";
     try {
@@ -16,6 +18,16 @@
     let texture = "on";
     try { texture = localStorage.getItem("texture") === "off" ? "off" : "on"; } catch {}
     root.dataset.texture = texture;
+    let font = "theme", size = 1;
+    try {
+      font = localStorage.getItem("font") || font;
+      size = Number(localStorage.getItem("textSize")) || size;
+    } catch {}
+    if (!fonts.includes(font)) font = "theme";
+    if (!sizes.includes(size)) size = 1;
+    root.dataset.font = font;
+    root.dataset.textSize = String(size);
+    if (root.classList.contains("native-mac")) window.__TAURI_INTERNALS__?.invoke("set_zoom", { scale: size }).catch(() => {});
   };
   apply();
   if (new Date().getMonth() === 11) root.dataset.season = "xmas";

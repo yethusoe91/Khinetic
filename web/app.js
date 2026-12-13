@@ -1158,6 +1158,16 @@ const THEMES = [
   { key: "mist", name: "Mist", note: "Cool black, soft teal", dots: ["#0D1114", "#4CC9C4", "#F0F5F6"] },
 ];
 
+const FONTS = [
+  { key: "theme", name: "Theme", note: "What the theme picks" },
+  { key: "rounded", name: "Rounded", note: "Soft, friendly letters" },
+  { key: "inter", name: "Inter", note: "Clean and even" },
+  { key: "system", name: "System", note: "San Francisco, like macOS" },
+  { key: "serif", name: "Serif", note: "Bookish and calm" },
+  { key: "mono", name: "Mono", note: "Every letter the same width" },
+];
+const TEXT_SIZES = [[0.9, "Small"], [1, "Default"], [1.1, "Large"], [1.2, "Larger"], [1.35, "Largest"]];
+
 const BREAKS = [
   { key: "water", every: 30, icon: "💧", text: "Drink some water", next: "30 minutes" },
   { key: "restroom", every: 120, icon: "🚻", text: "Restroom break", next: "2 hours" },
@@ -1189,6 +1199,20 @@ function themeGridHTML(cur) {
         <span class="tname"><b>${t.name}</b><small>${t.note}</small></span></button>`).join("")}</div>`;
 }
 
+function fontGridHTML(cur) {
+  return `<div class="font-grid" role="radiogroup" aria-label="Font">${FONTS.map(f => `<button type="button" role="radio" aria-checked="${f.key === cur}" data-font="${f.key}" class="font-pick ${f.key === cur ? "on" : ""}">
+        <span class="font-prev">Aa</span><span class="tname"><b>${f.name}</b><small>${f.note}</small></span></button>`).join("")}</div>`;
+}
+
+function textSizeHTML(size) {
+  if (!NATIVE) return `<small class="muted">Use your browser's zoom: <kbd>⌘</kbd> <kbd>+</kbd> and <kbd>⌘</kbd> <kbd>−</kbd></small>`;
+  return `<div class="mode-seg size-seg" role="radiogroup" aria-label="Text size">${TEXT_SIZES.map(([k, l]) => `<button type="button" role="radio" aria-checked="${k === size}" data-size="${k}" class="${k === size ? "on" : ""}" title="${l} · ${Math.round(k * 100)}%"><span style="font-size:${Math.round(11 * k)}px">A</span></button>`).join("")}</div>`;
+}
+
+function fontPreviewHTML() {
+  return `<div class="font-sample" aria-label="Preview"><h4>Plan the week</h4><p>Agents picked up three cards overnight. The <code>release.yml</code> fix is ready for you to review, and two notes are waiting in chat.</p><small class="muted">Tuesday · 9:41 · 1,204 tokens</small></div>`;
+}
+
 function modeSegHTML(mode) {
   return `<div class="mode-seg" role="radiogroup" aria-label="Mode">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([k, l]) => `<button type="button" role="radio" aria-checked="${k === mode}" data-mode="${k}" class="${k === mode ? "on" : ""}">${l}</button>`).join("")}</div>`;
 }
@@ -1218,6 +1242,10 @@ function appearanceHTML() {
       ${themeGridHTML(cur)}
       <div class="set-list">${row("Paper texture", "A faint grain behind the page.", `<span class="switch"><input type="checkbox" role="switch" id="textureOn" aria-label="Paper texture" ${document.documentElement.dataset.texture !== "off" ? "checked" : ""}><span class="slider"></span></span>`)}${row("Mode", "Follow your Mac, or always light or dark.", modeSegHTML(mode))}</div>
     </section>
+    <section class="set-sec"><h3>Text</h3>
+      ${fontGridHTML(document.documentElement.dataset.font)}
+      <div class="set-list">${row("Text size", "Makes everything bigger or smaller, like zooming in.", textSizeHTML(Number(document.documentElement.dataset.textSize) || 1))}${row("Preview", "", fontPreviewHTML())}</div>
+    </section>
     <section class="set-sec"><h3>Reminders</h3><div class="set-list">
       ${notifyRowHTML(row)}
       ${row("Break reminders", "Drink water every 30 minutes, take a break every 2 hours.", `<span class="switch"><input type="checkbox" role="switch" id="breaksOn" aria-label="Break reminders" ${breaksOn ? "checked" : ""}><span class="slider"></span></span>`)}
@@ -1238,6 +1266,8 @@ function bindAppearance(el, redraw) {
   const save = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
   $$("[data-theme]", el).forEach(b => b.onclick = () => { save("theme", b.dataset.theme); window.applyTheme(); redraw(); drawProjectList(); drawRecent(); });
   $$("[data-mode]", el).forEach(b => b.onclick = () => { save("mode", b.dataset.mode); window.applyTheme(); redraw(); });
+  $$("[data-font]", el).forEach(b => b.onclick = () => { save("font", b.dataset.font); window.applyTheme(); redraw(); });
+  $$("[data-size]", el).forEach(b => b.onclick = () => { save("textSize", b.dataset.size); window.applyTheme(); redraw(); });
   const texture = $("#textureOn", el);
   if (texture) texture.onchange = () => { save("texture", texture.checked ? "on" : "off"); window.applyTheme(); };
   const breaks = $("#breaksOn", el);

@@ -482,6 +482,15 @@ fn notify_settings(webview: tauri::Webview) {
     }
 }
 
+#[tauri::command]
+fn set_zoom(webview: tauri::Webview, scale: f64) {
+    let app = webview.app_handle();
+    if !matches!((origin(app), webview.url()), (Some(o), Ok(u)) if same_origin(&o, &u)) {
+        return;
+    }
+    let _ = webview.set_zoom(scale.clamp(0.8, 1.5));
+}
+
 #[derive(Default)]
 struct Notifier {
     last: Mutex<Option<Instant>>,
@@ -704,7 +713,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             notify,
             notify_status,
-            notify_settings
+            notify_settings,
+            set_zoom
         ])
         .menu(menu)
         .on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()))
