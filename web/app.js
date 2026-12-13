@@ -36,6 +36,7 @@ const ICON = {
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
   retry: '<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v4h4"/>',
   down: '<path d="M12 5v14M5 12l7 7 7-7"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
   warn: '<path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
   doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
@@ -3072,7 +3073,7 @@ const ACT_WORDS = {
   hover: ["hover", "hovers", "Hovered"], zoom: ["zoom", "zooms", "Zoomed in"], script: ["script", "scripts", "Ran a script"],
   read: ["page read", "page reads", "Read the page"], form: ["field filled", "fields filled", "Filled a field"],
   back: ["", "", "Went back"], forward: ["", "", "Went forward"], tab: ["tab action", "tab actions", ""],
-  batch: ["batched action", "batched actions", ""], browser: ["browser action", "browser actions", ""],
+  batch: ["action", "actions", ""], browser: ["browser action", "browser actions", ""],
   file: ["file read", "files read", ""], edit: ["file edit", "file edits", ""], command: ["command", "commands", ""],
   search: ["search", "searches", ""], todo: ["to-do update", "to-do updates", ""],
   find: ["look-up", "look-ups", ""],
@@ -3146,6 +3147,7 @@ function segmentsOf(list, ctx) {
   const start = (url, how, local) => { cur = { url, how, local, items: [], n: 1, head: null }; segs.push(cur); return cur; };
   for (const raw of list) {
     const it = itemOf(raw), a = actOf(it.text);
+    if (a.t === "keep" && /^skill · claude-in-chrome$/.test(it.text)) continue;
     if (a.t === "keep") {
       const prev = segs[segs.length - 1];
       if (prev && prev.keep) prev.keep.push(it.text); else segs.push({ keep: [it.text] });
@@ -3177,7 +3179,19 @@ function shotHTML(x, cap) {
   return `<button type="button" class="shot" data-shot="${x.id}" data-cap="${esc(cap)}" title="Open screenshot"><img src="/api/attachments/${x.id}" alt="" loading="lazy"></button>`;
 }
 
-const STATE_ICON = { ok: ICON.check, err: ICON.x, warn: ICON.warn };
+function siteBadge(u) {
+  const host = u.host.replace(/^www\./, "");
+  let h = 0;
+  for (const ch of host) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return `<span class="site" style="--h:${h % 360}" aria-hidden="true">${esc(host[0].toUpperCase())}</span>`;
+}
+
+function stepText(line) {
+  const m = line.match(/^Opened (https?:\/\/\S+)$/);
+  const u = m && safeURL(m[1]);
+  if (!u) return esc(line);
+  return `Opened <a href="${esc(u.href)}" target="_blank" rel="noopener noreferrer" title="${esc(u.href)}">${esc(shortURL(u))}${u.search ? `<small>${esc(u.search.length > 40 ? u.search.slice(0, 40) + "…" : u.search)}</small>` : ""}</a>`;
+}
 
 function segRowsHTML(seg) {
   const rows = [];
@@ -3205,12 +3219,12 @@ function segRowsHTML(seg) {
     shots.forEach((x, k) => per[at.length ? at[Math.max(0, Math.min(at.length - 1, k + skip))] : lines.length - 1].push(x));
     lines.forEach((x, i) => push(x.t, it, i === lines.length - 1, per[i], lines.length === 1 ? it.meta?.ms || 0 : 0, x.st));
   }
-  return rows.map(r => `<li class="st" data-st="${r.st}"><i class="st-i">${r.st === "run" ? "" : STATE_ICON[r.st] ? svg(STATE_ICON[r.st], 11) : ""}</i><span class="st-t">${esc(r.line)}${r.n > 1 ? ` <i class="times">×${r.n}</i>` : ""}</span>${r.st === "skip" ? `<small>not run</small>` : ""}${r.ms ? `<small>${dur(r.ms)}</small>` : ""}${r.err ? `<em class="st-err">${esc(r.err)}</em>` : ""}${r.shots.length ? `<span class="shots">${r.shots.map(x => shotHTML(x, r.line)).join("")}</span>` : ""}</li>`).join("");
+  return rows.map(r => `<li class="st" data-st="${r.st || "none"}"><i class="st-i" aria-hidden="true"></i><span class="st-t">${stepText(r.line)}${r.n > 1 ? ` <i class="times">×${r.n}</i>` : ""}</span>${r.st === "skip" ? `<small>not run</small>` : ""}${r.ms ? `<small>${dur(r.ms)}</small>` : ""}${r.shots.map(x => `<button type="button" class="shot-ic" data-shot="${x.id}" data-cap="${esc(r.line)}" title="See screenshot" aria-label="See screenshot">${svg(ICON.camera, 13)}</button>`).join("")}${r.err ? `<em class="st-err">${esc(r.err)}</em>` : ""}</li>`).join("");
 }
 
 function segHTML(seg, i) {
   if (seg.keep) return `<div class="act-row"><div class="tools">${chipsHTML(seg.keep)}</div></div>`;
-  if (!seg.url && !seg.head && seg.items.every(({ it, a }) => a.t === "count" && a.k === "tab" && it.meta?.state !== "err")) return "";
+  if (!seg.head && seg.items.every(({ it, a }) => a.t === "count" && a.k === "tab" && it.meta?.state !== "err")) return "";
   const all = [seg.head, ...seg.items.map(x => x.it)].filter(Boolean);
   const totals = new Map();
   const add = (k, n) => totals.set(k, (totals.get(k) || 0) + n);
@@ -3226,7 +3240,7 @@ function segHTML(seg, i) {
   const ms = all.reduce((t, it) => t + (it.meta?.ms || 0), 0);
   const shots = all.flatMap(it => shotsOf(it).map(x => [x, it.meta?.say || "Screenshot"]));
   const lead = seg.url
-    ? `<a class="act-page" href="${esc(seg.url.href)}" target="_blank" rel="noopener noreferrer" title="Open ${esc(seg.url.href)} in a new tab">${svg(ICON.globe, 13)}<span>${seg.how === "on" ? "On" : "Opened"} <u>${esc(shortURL(seg.url))}</u></span>${svg(ICON.out, 12)}${seg.n > 1 ? `<i class="times">×${seg.n}</i>` : ""}</a>`
+    ? `${siteBadge(seg.url)}<a class="act-page" href="${esc(seg.url.href)}" target="_blank" rel="noopener noreferrer" title="Open ${esc(seg.url.href)} in a new tab"><span>${seg.how === "on" ? "On" : "Opened"} <u>${esc(shortURL(seg.url))}</u></span>${svg(ICON.out, 12)}${seg.n > 1 ? `<i class="times">×${seg.n}</i>` : ""}</a><button type="button" class="copy-url" data-copy-url="${esc(seg.url.href)}" title="Copy link" aria-label="Copy link">${svg(ICON.copy, 12)}</button>`
     : `<span class="pg-lead">${svg(seg.local ? ICON.lines : ICON.globe, 13)}<span>${seg.local ? "On this computer" : "In the browser"}</span></span>`;
   const facts = [parts.join(" · "), dur(ms), running ? "working…" : ""].filter(Boolean).join(" · ");
   const meta = `${facts ? `<span class="pg-facts">${esc(facts)}</span>` : ""}${fails ? `<span class="pg-fail">${svg(ICON.warn, 12)}${fails} failed</span>` : ""}${warns ? `<span class="pg-warn">${svg(ICON.warn, 12)}${plural(warns, "warning", "warnings")}</span>` : ""}`;
@@ -3305,6 +3319,12 @@ function openShot(btn) {
 }
 
 document.addEventListener("click", e => {
+  const c = e.target.closest("[data-copy-url]");
+  if (c) {
+    e.preventDefault();
+    navigator.clipboard.writeText(c.dataset.copyUrl).then(() => toast("Link copied", "ok"), () => toast("Couldn't copy the link"));
+    return;
+  }
   const b = e.target.closest("[data-shot]");
   if (!b) return;
   e.preventDefault();
@@ -3340,13 +3360,22 @@ function stepsHTML(group) {
   }
   flush();
   if (!notes.length) return body.join("");
-  const pages = new Set(tools.map(m => actOf(m.content)).filter(a => a.t === "page").map(a => a.url.href)).size;
-  const fails = tools.filter(m => m.meta?.state === "err").length;
+  const hosts = new Set();
+  for (const m of tools) {
+    const a = actOf(m.content);
+    if (a.t === "page") hosts.add(a.url.host.replace(/^www\./, ""));
+    const u = m.meta?.url && safeURL(m.meta.url);
+    if (u) hosts.add(u.host.replace(/^www\./, ""));
+  }
+  const acts = tools.filter(m => !/^skill · claude-in-chrome$/.test(m.content) && actOf(m.content).k !== "tab").reduce((n, m) => n + (m.meta?.steps?.filter(Boolean).length || 1), 0);
+  const fails = tools.filter(m => m.meta?.state === "err");
   const warns = tools.filter(m => m.meta?.state === "warn").length;
   const span = group.length > 1 ? Date.parse(group[group.length - 1].created_at) - Date.parse(group[0].created_at) + (group[group.length - 1].meta?.ms || 0) : 0;
-  const head = [plural(notes.length, "step", "steps"), plural(tools.length, "action", "actions"), pages && plural(pages, "page", "pages"), dur(span)].filter(Boolean).join(" · ");
-  const lastNote = shortNote(stripMd(notes[notes.length - 1].content));
-  return `<details class="steps"><summary><span>${head}</span>${fails ? `<b class="pg-fail">${svg(ICON.warn, 12)}${fails} failed</b>` : ""}${warns ? `<b class="pg-warn">${svg(ICON.warn, 12)}${plural(warns, "warning", "warnings")}</b>` : ""}<em>${esc(lastNote)}</em></summary><div class="steps-body">${body.join("")}</div></details>`;
+  const head = [plural(acts, "action", "actions") + (hosts.size ? ` on ${plural(hosts.size, "site", "sites")}` : ""), dur(span)].filter(Boolean).join(" · ");
+  const firstFail = fails[0] && (fails[0].meta.say || fails[0].meta.steps?.find(Boolean) || fails[0].content.replace(/^in Chrome: /, ""));
+  const firstWarn = tools.find(m => m.meta?.state === "warn")?.meta.err;
+  const outcome = firstFail ? `Failed at: ${firstFail}` : firstWarn ? firstWarn : shortNote(stripMd(notes[notes.length - 1].content));
+  return `<details class="steps"><summary><span>${head}</span>${fails.length ? `<b class="pg-fail">${svg(ICON.warn, 12)}${fails.length} failed</b>` : ""}${warns ? `<b class="pg-warn">${svg(ICON.warn, 12)}${warns}</b>` : ""}<em${firstFail ? ' class="out-fail"' : firstWarn ? ' class="out-warn"' : ""}>${esc(outcome)}</em></summary><div class="steps-body">${body.join("")}</div></details>`;
 }
 
 function renderMsgs(list) {

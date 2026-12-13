@@ -1985,3 +1985,27 @@ html[data-scheme="dark"]:not([data-theme="calm"]) .modal-card { border-color: co
 .shot-view img { width: 100%; max-height: 70vh; object-fit: contain; border-radius: 10px; background: var(--sunk); border: 1px solid var(--line); }
 .shot-view figcaption { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--ink-2); }
 .shot-view figcaption small { color: var(--muted); white-space: nowrap; }
+
+.site { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 5px; font-size: 10.5px; font-weight: 700; color: hsl(var(--h) 45% 92%); background: hsl(var(--h) 35% 38%); }
+:root[data-scheme="light"] .site { color: hsl(var(--h) 45% 28%); background: hsl(var(--h) 55% 88%); }
+.pg > summary { gap: 4px 8px; }
+.copy-url { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); opacity: 0; transition: opacity .15s; }
+.pg:hover .copy-url, .pg.flat:hover .copy-url, .copy-url:focus-visible { opacity: 1; }
+.copy-url:hover { color: var(--ink); background: var(--chip); }
+.pg-steps { border-left: 2px solid var(--line-3); margin-left: 8px; padding-left: 14px; }
+.st { position: relative; }
+.st-i { position: absolute; left: -19px; top: .62em; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); box-shadow: 0 0 0 3px var(--panel); }
+.st[data-st="ok"] .st-i { background: var(--ok); }
+.st[data-st="warn"] .st-i { background: #D9A23A; }
+.st[data-st="err"] .st-i { background: var(--danger); }
+.st[data-st="skip"] .st-i { background: transparent; border: 1.5px solid var(--faint); }
+.st[data-st="run"] .st-i { background: var(--accent); animation: pulse 1s ease-in-out infinite; }
+.st[data-st="run"] .st-i::before { content: none; }
+@keyframes pulse { 50% { opacity: .35; } }
+.st-err { margin-left: 0; }
+.st-t a { color: var(--lead-ink); font-weight: 600; }
+.st-t a small { font-weight: 400; color: var(--muted); margin-left: 2px; }
+.shot-ic { width: 22px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); align-self: center; }
+.shot-ic:hover { color: var(--accent-ink); background: var(--chip); }
+.steps > summary em.out-fail { color: var(--danger); }
+.steps > summary em.out-warn { color: #C98A1E; }
