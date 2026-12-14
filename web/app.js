@@ -1479,31 +1479,88 @@ function homeProjectHTML(r, i) {
   </a>`;
 }
 
+const NOTE_W = 210, NOTE_H = 150, NOTE_GAP = 18, NOTE_EDGE = 18;
+const NOTE_COLORS = ["yellow", "pink", "blue", "green", "purple"];
+const noteColor = x => NOTE_COLORS.includes(x.color) ? x.color : NOTE_COLORS[x.id % NOTE_COLORS.length];
+const noteTilt = x => ((x.id * 37) % 7 - 3) * .45;
+
+const NOTE_MIN_W = 160, NOTE_MAX_W = 720, NOTE_MIN_H = 110, NOTE_MAX_H = 900;
+
+function layoutNotes(notes, width) {
+  const step = NOTE_W + NOTE_GAP;
+  const cols = Math.max(1, Math.floor((width - NOTE_EDGE * 2 + NOTE_GAP) / step));
+  const pos = new Map(), taken = [];
+  for (const n of notes) {
+    if (n.x < 0) continue;
+    const p = { x: Math.max(0, Math.min(n.x, width - n.w - NOTE_EDGE)), y: n.y };
+    pos.set(n.id, p);
+    taken.push({ ...p, w: n.w, h: n.h });
+  }
+  const hit = (x, y, w, h) => taken.find(r => x < r.x + r.w + NOTE_GAP && r.x < x + w + NOTE_GAP && y < r.y + r.h + NOTE_GAP && r.y < y + h + NOTE_GAP);
+  for (const n of notes) {
+    if (n.x >= 0) continue;
+    let best = null;
+    for (let c = 0; c < cols; c++) {
+      const x = NOTE_EDGE + c * step;
+      if (c > 0 && x + n.w > width - NOTE_EDGE) break;
+      let y = NOTE_EDGE, r;
+      while ((r = hit(x, y, n.w, n.h))) y = r.y + r.h + NOTE_GAP;
+      if (!best || y < best.y) best = { x, y };
+    }
+    pos.set(n.id, best);
+    taken.push({ ...best, w: n.w, h: n.h });
+  }
+  return pos;
+}
+
 function stickyPad(el) {
-  let items = [];
+  let items = [], stale = false, drag = null, swallowClick = false;
   const save = (method, path, body) => api(method, path, body).catch(err => { toast(err.message || "Couldn't save the note"); load(); });
-  const itemHTML = x => `<li class="pad-item${x.done ? " done" : ""}" data-id="${x.id}">
-      <button type="button" class="pad-box" role="checkbox" aria-checked="${x.done}" aria-label="${x.done ? "Uncheck" : "Check"} ${esc(x.text)}"></button>
-      <span class="pad-body"><span class="pad-text" contenteditable="plaintext-only" spellcheck="false" autocorrect="off" autocapitalize="off" enterkeyhint="done">${esc(x.text)}</span>${x.remind_at && !x.done ? `<button type="button" class="pad-when${x.reminded ? " due" : ""}" title="Change reminder">${svg(ICON.bell, 12)}${esc(stamp(x.remind_at))}</button>` : ""}</span>
-      <button type="button" class="pad-bell${x.remind_at ? " on" : ""}" aria-label="Remind me about ${esc(x.text)}" title="Remind me">${svg(ICON.bell, 14)}</button>
-      <button type="button" class="pad-del" aria-label="Tear off ${esc(x.text)}">${svg(ICON.x, 14)}</button>
-    </li>`;
-  let showDone = false;
-  const draw = () => {
-    const open = items.filter(x => !x.done), done = items.filter(x => x.done);
-    const timed = open.filter(x => x.remind_at).sort((p, q) => p.remind_at.localeCompare(q.remind_at));
-    const rest = open.filter(x => !x.remind_at);
-    el.innerHTML = `<div class="paper">
-      <header class="pad-head"><h2 id="padHead">Notes</h2>${items.length ? `<span class="pad-count">${open.length ? `${open.length} to do` : "all done"}</span>` : ""}</header>
-      <ul class="pad-list">${[...timed, ...rest].map(itemHTML).join("")}
-        <li class="pad-item pad-new"><span class="pad-box ghost" aria-hidden="true"></span><textarea id="padInput" rows="1" maxlength="500" placeholder="Write something to do…" aria-label="New note. Enter saves, Shift+Enter starts a new line." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea></li>
-      </ul>
-      ${done.length ? `<button type="button" class="pad-fold" id="padFold" aria-expanded="${showDone}">${showDone ? "Hide" : "Show"} ${done.length} done</button>${showDone ? `<ul class="pad-list pad-done">${done.map(itemHTML).join("")}</ul>` : ""}` : ""}
-      ${items.length ? `<footer class="pad-foot">${done.length ? `<button type="button" class="pad-clear" id="padClear">Tear off done</button>` : ""}<button type="button" class="pad-all" id="padAll">Clear all</button></footer>` : ""}
+  const noteHTML = x => `<div class="note c-${noteColor(x)}${x.done ? " done" : ""}${x.h ? " sized" : ""}" data-id="${x.id}" style="--tilt:${noteTilt(x)}deg${x.w ? `;width:${x.w}px` : ""}${x.h ? `;height:${x.h}px` : ""}">
+      <div class="note-top">
+        <button type="button" class="note-box" role="checkbox" aria-checked="${x.done}" aria-label="${x.done ? "Uncheck" : "Check"} ${esc(x.text)}"></button>
+        <span class="note-tools">
+          <button type="button" class="note-color" aria-label="Change colour of ${esc(x.text)}" title="Change colour"><i></i></button>
+          <button type="button" class="note-bell${x.remind_at ? " on" : ""}" aria-label="Remind me about ${esc(x.text)}" title="Remind me">${svg(ICON.bell, 14)}</button>
+          <button type="button" class="note-del" aria-label="Tear off ${esc(x.text)}" title="Tear off">${svg(ICON.x, 14)}</button>
+        </span>
+      </div>
+      <div class="note-text" contenteditable="plaintext-only" spellcheck="false" autocorrect="off" autocapitalize="off" enterkeyhint="done">${esc(x.text)}</div>
+      ${x.remind_at && !x.done ? `<button type="button" class="note-when${x.reminded ? " due" : ""}" title="Change reminder">${svg(ICON.bell, 12)}${esc(stamp(x.remind_at))}</button>` : ""}
+      <span class="note-size" title="Drag to resize. Double-click to reset." aria-hidden="true"></span>
     </div>`;
+  const draw = () => {
+    const open = items.filter(x => !x.done).length, done = items.length - open;
+    el.innerHTML = `<header class="pad-head">
+        <h2 id="padHead">Notes</h2>${items.length ? `<span class="pad-count">${open ? `${open} to do` : "all done"}</span>` : ""}
+        <span class="pad-acts">${items.length > 1 ? `<button type="button" id="padTidy" title="Line the notes up again">Tidy</button>` : ""}${done ? `<button type="button" id="padClear">Tear off done</button>` : ""}${items.length ? `<button type="button" id="padAll" class="pad-all">Clear all</button>` : ""}</span>
+      </header>
+      <div class="pad-compose"><textarea id="padInput" rows="1" maxlength="500" placeholder="Write a note and press Enter…" aria-label="New note. Enter saves, Shift+Enter starts a new line." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea></div>
+      <div class="pad-board" id="padBoard"><div class="pad-canvas">${items.map(noteHTML).join("")}${items.length ? "" : `<p class="pad-empty">No notes yet. Write one above, or double-click anywhere here.</p>`}</div></div>`;
+    place();
+  };
+  const place = () => {
+    const board = $("#padBoard", el), canvas = board && $(".pad-canvas", board);
+    if (!canvas) return;
+    const width = board.clientWidth, sizes = new Map(), widths = new Map();
+    $$(".note", canvas).forEach(n => {
+      const w = Math.min(n.offsetWidth, Math.max(NOTE_MIN_W, width - NOTE_EDGE * 2));
+      if (w < n.offsetWidth) n.style.width = w + "px";
+      widths.set(+n.dataset.id, w);
+      sizes.set(+n.dataset.id, Math.max(NOTE_MIN_H, n.offsetHeight));
+    });
+    const pos = layoutNotes(items.map(x => ({ id: x.id, x: x.x ?? -1, y: x.y ?? -1, w: widths.get(x.id) || NOTE_W, h: sizes.get(x.id) || NOTE_H })), width);
+    let bottom = 0;
+    $$(".note", canvas).forEach(n => {
+      const p = pos.get(+n.dataset.id);
+      if (!p) return;
+      n.style.left = p.x + "px";
+      n.style.top = p.y + "px";
+      bottom = Math.max(bottom, p.y + sizes.get(+n.dataset.id));
+    });
+    canvas.style.height = Math.max(board.clientHeight, bottom + NOTE_H + NOTE_EDGE) + "px";
   };
   const find = node => items.find(x => x.id === +node.closest("[data-id]")?.dataset.id);
-  let stale = false;
   const load = async () => {
     let next;
     try { next = await api("GET", "/api/sticky"); } catch { next = []; }
@@ -1512,15 +1569,18 @@ function stickyPad(el) {
     draw();
   };
   const reload = () => {
-    if (el.contains(document.activeElement)) { stale = true; return; }
+    if (drag || el.contains(document.activeElement)) { stale = true; return; }
     load();
   };
-  el.addEventListener("focusout", e => {
-    if (stale && !el.contains(e.relatedTarget)) { stale = false; setTimeout(load, 0); }
-  });
+  const settle = () => { if (stale && !drag && !el.contains(document.activeElement)) { stale = false; setTimeout(load, 0); } };
+  el.addEventListener("focusout", e => { if (!el.contains(e.relatedTarget)) settle(); });
+  const add = async (text, at) => {
+    try { items.push(await api("POST", "/api/sticky", { text, ...at })); } catch (err) { toast(err.message || "Couldn't save the note"); }
+    draw();
+  };
   const clearAll = async () => {
     const n = items.length;
-    if (!(await askConfirm({ title: "Clear all notes?", body: `All ${n} note${n === 1 ? "" : "s"} on this page will be thrown away. This can't be undone.`, ok: "Clear all", danger: true }))) return;
+    if (!(await askConfirm({ title: "Clear all notes?", body: `All ${n} note${n === 1 ? "" : "s"} will be thrown away. This can't be undone.`, ok: "Clear all", danger: true }))) return;
     items = [];
     draw();
     save("POST", "/api/sticky/clear", { all: true });
@@ -1532,8 +1592,32 @@ function stickyPad(el) {
     save("PATCH", `/api/sticky/${x.id}`, { remind_at: at });
     if (at) toast(`Reminder set for ${stamp(at)}`, "ok");
   };
+  const draft = (left, top) => {
+    const canvas = $(".pad-canvas", el);
+    $(".pad-empty", canvas)?.remove();
+    const d = htmlEl(`<div class="note note-draft c-${NOTE_COLORS[items.length % NOTE_COLORS.length]}" style="left:${left}px;top:${top}px"><div class="note-text" contenteditable="plaintext-only" spellcheck="false" aria-label="New note" data-placeholder="Write something…"></div></div>`);
+    canvas.append(d);
+    const t = $(".note-text", d);
+    t.focus();
+    let done = false;
+    const finish = keep => {
+      if (done) return;
+      done = true;
+      const text = t.innerText.trim();
+      d.remove();
+      if (keep && text) add(text, { x: Math.round(left), y: Math.round(top), color: d.className.match(/c-(\w+)/)[1] });
+      else if (!items.length) draw();
+    };
+    t.addEventListener("keydown", e => {
+      if (e.isComposing) return;
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); finish(true); }
+      else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+    });
+    t.addEventListener("blur", () => finish(true));
+  };
   el.addEventListener("click", e => {
-    const box = e.target.closest("button.pad-box"), del = e.target.closest(".pad-del"), bell = e.target.closest(".pad-bell, .pad-when");
+    if (swallowClick) { swallowClick = false; e.preventDefault(); return; }
+    const box = e.target.closest(".note-box"), del = e.target.closest(".note-del"), bell = e.target.closest(".note-bell, .note-when"), color = e.target.closest(".note-color");
     if (bell) {
       const x = find(bell), r = bell.getBoundingClientRect();
       remindMenu(x.remind_at, r.left, r.bottom + 6, at => setReminder(x, at));
@@ -1542,6 +1626,11 @@ function stickyPad(el) {
       x.done = !x.done;
       draw();
       save("PATCH", `/api/sticky/${x.id}`, { done: x.done });
+    } else if (color) {
+      const x = find(color);
+      x.color = NOTE_COLORS[(NOTE_COLORS.indexOf(noteColor(x)) + 1) % NOTE_COLORS.length];
+      draw();
+      save("PATCH", `/api/sticky/${x.id}`, { color: x.color });
     } else if (del) {
       const x = find(del);
       items = items.filter(y => y !== x);
@@ -1551,102 +1640,128 @@ function stickyPad(el) {
       items = items.filter(x => !x.done);
       draw();
       save("POST", "/api/sticky/clear");
-    } else if (e.target.closest("#padFold")) {
-      showDone = !showDone;
+    } else if (e.target.closest("#padTidy")) {
+      items.forEach(x => { x.x = -1; x.y = -1; });
       draw();
+      save("POST", "/api/sticky/tidy");
     } else if (e.target.closest("#padAll")) {
       clearAll();
-    } else if (e.target.closest(".paper") && !e.target.closest(".pad-text, textarea")) {
-      $("#padInput", el)?.focus();
     }
   });
-  const fields = () => $$(".pad-text, #padInput", el);
-  const focusField = (f, atEnd) => {
-    if (!f) return;
-    f.focus();
-    if (f.tagName === "TEXTAREA") {
-      const at = atEnd ? f.value.length : 0;
-      f.setSelectionRange(at, at);
-      return;
-    }
-    const r = document.createRange();
-    r.selectNodeContents(f);
-    r.collapse(!atEnd);
-    getSelection().removeAllRanges();
-    getSelection().addRange(r);
-  };
-  const caretEdge = (f, up) => {
-    if (f.tagName === "TEXTAREA") {
-      return up ? !f.value.slice(0, f.selectionStart).includes("\n") : !f.value.slice(f.selectionEnd).includes("\n");
-    }
-    const sel = getSelection();
-    if (!sel.rangeCount) return true;
-    const r = sel.getRangeAt(0).cloneRange();
-    r.collapse(up);
-    const rect = r.getClientRects()[0], box = f.getBoundingClientRect(), line = parseFloat(getComputedStyle(f).lineHeight) || 32;
-    if (!rect) {
-      if (f.offsetHeight < line * 1.5) return true;
-      const before = document.createRange();
-      before.selectNodeContents(f);
-      before.setEnd(r.startContainer, r.startOffset);
-      return up ? before.toString() === "" : before.toString() === f.textContent;
-    }
-    return up ? rect.top - box.top < line * .8 : box.bottom - rect.bottom < line * .8;
-  };
-  el.addEventListener("keydown", async e => {
-    if (e.isComposing) return;
-    const f = e.target, list = fields(), i = list.indexOf(f);
-    if (i >= 0 && (e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey && !e.metaKey) {
-      const up = e.key === "ArrowUp", to = list[i + (up ? -1 : 1)];
-      if (to && caretEdge(f, up)) {
-        e.preventDefault();
-        focusField(to, up);
-      }
-      return;
-    }
-    if (i >= 0 && e.key === "Backspace" && !e.metaKey && !e.altKey) {
-      const empty = (f.tagName === "TEXTAREA" ? f.value : f.innerText).trim() === "";
-      if (!empty || (f.tagName === "TEXTAREA" && i === 0)) return;
-      e.preventDefault();
-      if (f.tagName === "TEXTAREA") return focusField(list[i - 1], true);
-      const x = find(f);
-      items = items.filter(y => y !== x);
+  el.addEventListener("dblclick", e => {
+    const grip = e.target.closest(".note-size");
+    if (grip) {
+      const x = find(grip);
+      x.w = 0;
+      x.h = 0;
       draw();
-      save("DELETE", `/api/sticky/${x.id}`);
-      const now = fields();
-      focusField(now[Math.max(0, i - 1)], true);
+      save("PATCH", `/api/sticky/${x.id}`, { w: 0, h: 0 });
       return;
     }
+    if (e.target.closest(".note") || !e.target.closest(".pad-canvas, .pad-board")) return;
+    const canvas = $(".pad-canvas", el), r = canvas.getBoundingClientRect();
+    const maxX = Math.max(NOTE_EDGE, canvas.clientWidth - NOTE_W - NOTE_EDGE);
+    draft(Math.min(maxX, Math.max(0, e.clientX - r.left - NOTE_W / 2)), Math.max(0, e.clientY - r.top - 20));
+  });
+  el.addEventListener("pointerdown", e => {
+    const grip = e.target.closest(".note-size");
+    if (grip && e.button === 0) {
+      const n = grip.closest(".note");
+      e.preventDefault();
+      grip.setPointerCapture(e.pointerId);
+      drag = { n, id: +n.dataset.id, sx: e.clientX, sy: e.clientY, w: n.offsetWidth, h: n.offsetHeight, resize: true, moved: false };
+      return;
+    }
+    const n = e.target.closest(".note:not(.note-draft)");
+    if (!n || e.button !== 0 || e.target.closest("button") || (e.target.closest(".note-text") && document.activeElement === e.target.closest(".note-text"))) return;
+    drag = { n, id: +n.dataset.id, sx: e.clientX, sy: e.clientY, x: n.offsetLeft, y: n.offsetTop, moved: false };
+  });
+  el.addEventListener("pointermove", e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+    if (drag.resize) {
+      e.preventDefault();
+      if (!drag.moved) { drag.moved = true; drag.n.classList.add("resizing", "sized"); }
+      const canvas = drag.n.parentElement, room = canvas.clientWidth - drag.n.offsetLeft - NOTE_EDGE;
+      drag.width = Math.round(Math.max(NOTE_MIN_W, Math.min(NOTE_MAX_W, room, drag.w + dx)));
+      drag.height = Math.round(Math.max(NOTE_MIN_H, Math.min(NOTE_MAX_H, drag.h + dy)));
+      drag.n.style.width = drag.width + "px";
+      drag.n.style.height = drag.height + "px";
+      const need = drag.n.offsetTop + drag.height + NOTE_H;
+      if (canvas.offsetHeight < need) canvas.style.height = need + "px";
+      return;
+    }
+    if (!drag.moved) {
+      if (Math.hypot(dx, dy) < 5) return;
+      drag.moved = true;
+      drag.n.setPointerCapture(e.pointerId);
+      drag.n.classList.add("dragging");
+      getSelection().removeAllRanges();
+      if (drag.n.contains(document.activeElement)) document.activeElement.blur();
+    }
+    e.preventDefault();
+    const canvas = drag.n.parentElement, maxX = Math.max(0, canvas.clientWidth - drag.n.offsetWidth);
+    drag.left = Math.round(Math.min(maxX, Math.max(0, drag.x + dx)));
+    drag.top = Math.round(Math.max(0, drag.y + dy));
+    drag.n.style.left = drag.left + "px";
+    drag.n.style.top = drag.top + "px";
+    const need = drag.top + drag.n.offsetHeight + NOTE_H;
+    if (canvas.offsetHeight < need) canvas.style.height = need + "px";
+  });
+  const drop = () => {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    if (!d.moved) return settle();
+    swallowClick = true;
+    setTimeout(() => { swallowClick = false; }, 0);
+    d.n.classList.remove("dragging", "resizing");
+    const x = items.find(y => y.id === d.id);
+    if (x && d.resize) {
+      x.w = d.width;
+      x.h = d.height;
+      save("PATCH", `/api/sticky/${x.id}`, { w: x.w, h: x.h });
+      place();
+    } else if (x) {
+      x.x = d.left;
+      x.y = d.top;
+      items = [...items.filter(y => y !== x), x];
+      d.n.parentElement.append(d.n);
+      save("PATCH", `/api/sticky/${x.id}`, { x: x.x, y: x.y });
+    }
+    settle();
+  };
+  el.addEventListener("pointerup", drop);
+  el.addEventListener("pointercancel", drop);
+  el.addEventListener("keydown", e => {
+    if (e.isComposing) return;
     if (e.target.id === "padInput" && e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       const text = e.target.value.trim();
       if (!text) return;
       e.target.value = "";
-      try { items.push(await api("POST", "/api/sticky", { text })); } catch (err) { toast(err.message || "Couldn't save the note"); }
-      draw();
-      $("#padInput", el)?.focus();
-    } else if (e.target.classList.contains("pad-text") && e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      focusField(list[i + 1], false);
-    } else if (e.target.classList.contains("pad-text") && e.key === "Escape") {
-      e.preventDefault();
-      e.target.textContent = find(e.target).text;
-      e.target.blur();
+      add(text).then(() => $("#padInput", el)?.focus());
+    } else if (e.target.classList.contains("note-text") && !e.target.closest(".note-draft")) {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.target.blur(); }
+      else if (e.key === "Escape") { e.preventDefault(); e.target.textContent = find(e.target).text; e.target.blur(); }
     }
   });
   el.addEventListener("input", e => {
-    if (e.target.id !== "padInput") return;
-    e.target.style.height = "auto";
-    e.target.style.height = e.target.scrollHeight + "px";
+    if (e.target.id === "padInput") {
+      e.target.style.height = "auto";
+      e.target.style.height = e.target.scrollHeight + "px";
+    } else if (e.target.classList.contains("note-text") && !e.target.closest(".note-draft")) place();
   });
   el.addEventListener("focusout", e => {
-    if (!e.target.classList.contains("pad-text")) return;
+    if (!e.target.classList.contains("note-text") || e.target.closest(".note-draft")) return;
     const x = find(e.target), text = e.target.innerText.split("\n").map(l => l.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n");
     if (!x || text === x.text) return;
     if (!text) { e.target.textContent = x.text; return; }
     x.text = text;
     save("PATCH", `/api/sticky/${x.id}`, { text });
   });
+  const ro = new ResizeObserver(() => { if (!el.isConnected) return ro.disconnect(); if (!drag) place(); });
+  ro.observe(el);
   window.padReload = () => el.isConnected ? reload() : (window.padReload = null);
   draw();
   load();

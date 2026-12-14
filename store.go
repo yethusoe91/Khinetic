@@ -237,6 +237,11 @@ BEGIN UPDATE cards SET done_at=CASE WHEN NEW.col='done' THEN strftime('%Y-%m-%dT
 )`,
 		`ALTER TABLE sticky ADD COLUMN remind_at TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE sticky ADD COLUMN reminded INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE sticky ADD COLUMN pos_x INTEGER NOT NULL DEFAULT -1`,
+		`ALTER TABLE sticky ADD COLUMN pos_y INTEGER NOT NULL DEFAULT -1`,
+		`ALTER TABLE sticky ADD COLUMN color TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE sticky ADD COLUMN size_w INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE sticky ADD COLUMN size_h INTEGER NOT NULL DEFAULT 0`,
 		`UPDATE projects SET emoji='' WHERE emoji IN ('📁','🌱','🌷','🌿','🌙','💧','☁️') AND NOT EXISTS (SELECT 1 FROM counters WHERE name='default_icons')`,
 		`INSERT OR IGNORE INTO counters(name, value) VALUES ('default_icons', 1)`,
 	} {

@@ -160,3 +160,50 @@ func TestStickyReminders(t *testing.T) {
 		t.Fatalf("cleared %+v", x)
 	}
 }
+
+func TestStickyCanvas(t *testing.T) {
+	a := newTestApp(t)
+	h := a.routes()
+	var x StickyItem
+	do(t, h, "POST", "/api/sticky", map[string]string{"text": "plain"}).json(t, &x)
+	if x.X != -1 || x.Y != -1 || x.Color != "" {
+		t.Fatalf("new note should be unplaced: %+v", x)
+	}
+	var placed StickyItem
+	do(t, h, "POST", "/api/sticky", map[string]any{"text": "here", "x": 40, "y": 90, "color": "pink"}).json(t, &placed)
+	if placed.X != 40 || placed.Y != 90 || placed.Color != "pink" {
+		t.Fatalf("placed note: %+v", placed)
+	}
+	do(t, h, "PATCH", fmt.Sprintf("/api/sticky/%d", x.ID), map[string]any{"x": 300, "y": 99999, "color": "blue"}).json(t, &x)
+	if x.X != 300 || x.Y != maxStickyPos || x.Color != "blue" || x.Text != "plain" {
+		t.Fatalf("moved note: %+v", x)
+	}
+	if r := do(t, h, "PATCH", fmt.Sprintf("/api/sticky/%d", x.ID), map[string]string{"color": "red"}); r.Code != http.StatusBadRequest {
+		t.Fatalf("bad color: %d", r.Code)
+	}
+	if r := do(t, h, "POST", "/api/sticky", map[string]string{"text": "x", "color": "red"}); r.Code != http.StatusBadRequest {
+		t.Fatalf("bad color on add: %d", r.Code)
+	}
+	do(t, h, "PATCH", fmt.Sprintf("/api/sticky/%d", x.ID), map[string]int{"w": 5000, "h": 10}).json(t, &x)
+	if x.W != maxStickyW || x.H != minStickyH || x.X != 300 {
+		t.Fatalf("sized note: %+v", x)
+	}
+	do(t, h, "PATCH", fmt.Sprintf("/api/sticky/%d", x.ID), map[string]int{"w": 0, "h": 0}).json(t, &x)
+	if x.W != 0 || x.H != 0 {
+		t.Fatalf("size reset: %+v", x)
+	}
+	do(t, h, "PATCH", fmt.Sprintf("/api/sticky/%d", x.ID), map[string]int{"w": 400}).json(t, &x)
+	do(t, h, "POST", "/api/sticky/tidy", nil)
+	xs, err := a.store.Sticky()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range xs {
+		if n.X != -1 || n.Y != -1 {
+			t.Fatalf("tidy left a position: %+v", n)
+		}
+		if n.ID == x.ID && (n.Color != "blue" || n.W != 400) {
+			t.Fatalf("tidy should keep color: %+v", n)
+		}
+	}
+}
