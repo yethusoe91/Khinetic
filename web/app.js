@@ -4544,6 +4544,7 @@ async function loadUpdate(given) {
     return;
   }
   const appUpdatesItself = !u?.can_apply && document.documentElement.classList.contains("native-mac");
+  if (appUpdatesItself && state.appUpdate) { drawAppUpdate(); return; }
   if (!u || !u.available || appUpdatesItself) { box.hidden = true; return; }
   box.hidden = false;
   box.innerHTML = `<b>Khinetic ${esc(u.latest)} is available</b><small>You have ${esc(u.current)}.</small>` +
@@ -4551,6 +4552,29 @@ async function loadUpdate(given) {
   const btn = $("#updateNow", box);
   if (btn) btn.onclick = () => applyUpdate(u);
 }
+
+const mb = n => (n / 1048576).toFixed(1);
+
+function drawAppUpdate() {
+  const s = state.appUpdate, box = $("#updateBox");
+  if (!s) { box.hidden = true; return; }
+  const v = esc(s.version || "");
+  const pct = s.total ? Math.min(100, Math.round(s.got * 100 / s.total)) : null;
+  const body = {
+    downloading: () => `<b>Downloading Khinetic ${v}…</b><progress max="100"${pct === null ? "" : ` value="${pct}"`}></progress><small>${s.total ? `${mb(s.got)} of ${mb(s.total)} MB · ${pct}%` : `${mb(s.got || 0)} MB`}</small>`,
+    installing: () => `<b>Installing Khinetic ${v}…</b><progress max="100" value="100"></progress><small>Khinetic restarts by itself when it's done.</small>`,
+    waiting: () => `<b>Khinetic ${v} is ready</b><small>Restarts when ${s.working === 1 ? "the working agent finishes" : `the ${s.working} working agents finish`}.</small>`,
+    restarting: () => `<b>Restarting to Khinetic ${v}…</b><small>Back in a few seconds.</small>`,
+  }[s.state];
+  if (!body) { box.hidden = true; return; }
+  box.hidden = false;
+  box.innerHTML = body();
+}
+
+window.khUpdate = s => {
+  state.appUpdate = s && s.state !== "idle" ? s : null;
+  drawAppUpdate();
+};
 
 async function applyUpdate(u) {
   const ok = await askConfirm({ title: `Update to ${u.latest}?`, body: "Khinetic restarts for a few seconds. Your projects and chats stay as they are.", ok: "Update and restart" });

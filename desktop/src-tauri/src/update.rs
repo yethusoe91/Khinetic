@@ -1,10 +1,12 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use serde_json::json;
 
 use tauri::menu::MenuItem;
 use tauri::{AppHandle, Manager, Wry};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_updater::UpdaterExt;
 
 use crate::{MAIN, Server, get, lock, notice, origin, stop_server};
@@ -12,6 +14,8 @@ use crate::{MAIN, Server, get, lock, notice, origin, stop_server};
 const FIRST_CHECK: Duration = Duration::from_secs(90);
 const EVERY: Duration = Duration::from_secs(6 * 3600);
 const WAIT_FOR_AGENTS: Duration = Duration::from_secs(30);
+const PROGRESS_EVERY: Duration = Duration::from_millis(250);
+const RESTART_PAUSE: Duration = Duration::from_secs(3);
 
 pub const MENU_ID: &str = "update";
 const CHECK_LABEL: &str = "Check for Updates…";
@@ -81,15 +85,32 @@ fn tell(app: &AppHandle, title: &str, body: &str, kind: MessageDialogKind) {
     dialog(app, body).title(title).kind(kind).blocking_show();
 }
 
-fn ask_restart(app: &AppHandle, version: &str) -> bool {
-    dialog(app, "The update is installed. Restart Khinetic now to use it, or later from the Khinetic menu. If agents are working, Khinetic waits for them to finish.")
-        .title(format!("Khinetic {version} is ready"))
-        .kind(MessageDialogKind::Info)
-        .buttons(MessageDialogButtons::OkCancelCustom(
-            "Restart Now".into(),
-            "Later".into(),
-        ))
-        .blocking_show()
+fn show_in_app(app: &AppHandle, state: serde_json::Value) {
+    if let Some(w) = app.get_webview_window(MAIN) {
+        let _ = w.eval(format!("window.khUpdate && window.khUpdate({state})"));
+    }
+}
+
+struct Progress {
+    got: u64,
+    total: Option<u64>,
+    shown: Option<Instant>,
+}
+
+impl Progress {
+    fn add(&mut self, chunk: usize, total: Option<u64>) -> bool {
+        self.got += chunk as u64;
+        self.total = total.filter(|&t| t > 0);
+        let due = self.shown.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY);
+        if due {
+            self.shown = Some(Instant::now());
+        }
+        due
+    }
+
+    fn percent(&self) -> Option<u64> {
+        self.total.map(|t| (self.got * 100 / t).min(100))
+    }
 }
 
 fn check(app: &AppHandle, manual: bool) {
@@ -108,10 +129,31 @@ fn check(app: &AppHandle, manual: bool) {
         else {
             return Ok::<_, String>(None);
         };
-        update
-            .download_and_install(|_, _| {}, || {})
-            .await
-            .map_err(|e| e.to_string())?;
+        let version = update.version.clone();
+        let mut p = Progress { got: 0, total: None, shown: None };
+        show_in_app(app, json!({"state": "downloading", "version": version, "got": 0}));
+        set_item(app, "Downloading Update…", false);
+        let res = update
+            .download_and_install(
+                |chunk, total| {
+                    if !p.add(chunk, total) {
+                        return;
+                    }
+                    show_in_app(app, json!({"state": "downloading", "version": version, "got": p.got, "total": p.total}));
+                    if let Some(pct) = p.percent() {
+                        set_item(app, &format!("Downloading Update… {pct}%"), false);
+                    }
+                },
+                || {
+                    show_in_app(app, json!({"state": "installing", "version": version}));
+                    set_item(app, "Installing Update…", false);
+                },
+            )
+            .await;
+        if let Err(e) = res {
+            show_in_app(app, json!({"state": "idle"}));
+            return Err(e.to_string());
+        }
         Ok(Some(update.version))
     });
     st.busy.store(false, Ordering::SeqCst);
@@ -119,17 +161,7 @@ fn check(app: &AppHandle, manual: bool) {
         Ok(Some(version)) => {
             *lock(&st.ready) = Some(version.clone());
             set_item(app, &format!("Restart to Update to {version}"), true);
-            if manual {
-                if ask_restart(app, &version) {
-                    restart_when_idle(app);
-                }
-            } else {
-                notice::show(
-                    &format!("Khinetic {version} is ready"),
-                    "Restart Khinetic from its menu to use it, or it updates the next time you open it.",
-                    "",
-                );
-            }
+            restart_when_idle(app);
         }
         Ok(None) => {
             set_item(app, CHECK_LABEL, true);
@@ -179,12 +211,14 @@ fn restart_when_idle(app: &AppHandle) {
     if st.restarting.swap(true, Ordering::SeqCst) {
         return;
     }
+    let version = lock(&st.ready).clone().unwrap_or_default();
     let mut told = false;
     loop {
         let n = working_agents(app);
         if n == 0 {
             break;
         }
+        show_in_app(app, json!({"state": "waiting", "version": version, "working": n}));
         if !told {
             told = true;
             notice::show(
@@ -198,6 +232,8 @@ fn restart_when_idle(app: &AppHandle) {
         }
         std::thread::sleep(WAIT_FOR_AGENTS);
     }
+    show_in_app(app, json!({"state": "restarting", "version": version}));
+    std::thread::sleep(RESTART_PAUSE);
     stop_server(app);
     app.restart();
 }
@@ -205,6 +241,18 @@ fn restart_when_idle(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn progress_throttles_and_caps_percent() {
+        let mut p = Progress { got: 0, total: None, shown: None };
+        assert!(p.add(10, Some(40)));
+        assert!(!p.add(10, Some(40)));
+        assert_eq!(p.percent(), Some(50));
+        p.add(100, Some(40));
+        assert_eq!(p.percent(), Some(100));
+        p.add(1, None);
+        assert_eq!(p.percent(), None);
+    }
 
     #[test]
     fn counts_working_agents() {
