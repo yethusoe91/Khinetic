@@ -1513,10 +1513,54 @@ function layoutNotes(notes, width) {
   return pos;
 }
 
+const PAD_MIN_W = 320, PAD_LEFT_MIN = 332;
+
+function padResizer(split, grip, pad) {
+  const apply = w => {
+    if (w) split.style.setProperty("--pad-w", `min(${w}px, calc(100% - ${PAD_LEFT_MIN}px))`);
+    else split.style.removeProperty("--pad-w");
+  };
+  const clamp = w => Math.round(Math.max(PAD_MIN_W, Math.min(split.clientWidth - PAD_LEFT_MIN, w)));
+  const keep = w => { try { w ? localStorage.setItem("padWidth", w) : localStorage.removeItem("padWidth"); } catch {} };
+  let saved = 0;
+  try { saved = +localStorage.getItem("padWidth") || 0; } catch {}
+  apply(saved);
+  let drag = null;
+  grip.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    drag = { sx: e.clientX, w: pad.offsetWidth };
+    split.classList.add("pad-resizing");
+  });
+  grip.addEventListener("pointermove", e => {
+    if (!drag) return;
+    drag.now = clamp(drag.w - (e.clientX - drag.sx));
+    apply(drag.now);
+  });
+  const end = () => {
+    if (!drag) return;
+    if (drag.now) keep(drag.now);
+    drag = null;
+    split.classList.remove("pad-resizing");
+  };
+  grip.addEventListener("pointerup", end);
+  grip.addEventListener("pointercancel", end);
+  grip.addEventListener("dblclick", () => { apply(0); keep(0); });
+  grip.addEventListener("keydown", e => {
+    const d = { ArrowLeft: 1, ArrowRight: -1 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const w = clamp(pad.offsetWidth + d * (e.shiftKey ? 80 : 20));
+    apply(w);
+    keep(w);
+  });
+}
+
 function stickyPad(el) {
   let items = [], stale = false, drag = null, swallowClick = false;
   const save = (method, path, body) => api(method, path, body).catch(err => { toast(err.message || "Couldn't save the note"); load(); });
-  const noteHTML = x => `<div class="note c-${noteColor(x)}${x.done ? " done" : ""}${x.h ? " sized" : ""}" data-id="${x.id}" style="--tilt:${noteTilt(x)}deg${x.w ? `;width:${x.w}px` : ""}${x.h ? `;height:${x.h}px` : ""}">
+  const noteHTML = x => `<div tabindex="0" aria-label="Note: ${esc(x.text)}. Arrow keys move it." class="note c-${noteColor(x)}${x.done ? " done" : ""}${x.h ? " sized" : ""}" data-id="${x.id}" style="--tilt:${noteTilt(x)}deg${x.w ? `;width:${x.w}px` : ""}${x.h ? `;height:${x.h}px` : ""}">
       <div class="note-top">
         <button type="button" class="note-box" role="checkbox" aria-checked="${x.done}" aria-label="${x.done ? "Uncheck" : "Check"} ${esc(x.text)}"></button>
         <span class="note-tools">
@@ -1733,8 +1777,21 @@ function stickyPad(el) {
   };
   el.addEventListener("pointerup", drop);
   el.addEventListener("pointercancel", drop);
+  let nudgeSave = null;
   el.addEventListener("keydown", e => {
     if (e.isComposing) return;
+    const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (arrow && e.target.classList.contains("note") && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      const n = e.target, x = find(n), step = e.shiftKey ? 50 : 10, canvas = n.parentElement;
+      x.x = Math.round(Math.max(0, Math.min(canvas.clientWidth - n.offsetWidth, n.offsetLeft + arrow[0] * step)));
+      x.y = Math.round(Math.max(0, n.offsetTop + arrow[1] * step));
+      n.style.left = x.x + "px";
+      n.style.top = x.y + "px";
+      clearTimeout(nudgeSave);
+      nudgeSave = setTimeout(() => save("PATCH", `/api/sticky/${x.id}`, { x: x.x, y: x.y }), 400);
+      return;
+    }
     if (e.target.id === "padInput" && e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       const text = e.target.value.trim();
@@ -1835,7 +1892,8 @@ async function homeView() {
     </header>
     <div class="home-grid"><section class="home-needs" id="homeNeeds"></section><section class="home-card" id="homeNow" aria-live="polite"></section></div>
     <section class="home-sec" aria-labelledby="projHead"><h2 id="projHead">Projects <a class="home-sec-link" href="#/floor">Garden</a></h2><div class="proj-grid" id="homeProjects"></div></section>
-    </div><aside class="pad" id="pad" aria-labelledby="padHead"></aside></div>`;
+    </div><div class="pad-resize" id="padResize" role="separator" aria-orientation="vertical" aria-label="Resize notes. Arrow keys change the width, double-click resets it." tabindex="0" title="Drag to resize. Double-click to reset."></div><aside class="pad" id="pad" aria-labelledby="padHead"></aside></div>`;
+  padResizer($(".home-split"), $("#padResize"), $("#pad"));
   stickyPad($("#pad"));
   let needs = null, cardSig = "", lastNow = "", lastProj = "", week = null;
   const line = () => {
