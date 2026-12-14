@@ -1,6 +1,7 @@
 @font-face { font-family: "Inter"; font-style: normal; font-weight: 400 700; font-display: swap; src: url("fonts/inter.woff2") format("woff2"); }
 @font-face { font-family: "Space Grotesk"; font-style: normal; font-weight: 500 700; font-display: swap; src: url("fonts/space-grotesk.woff2") format("woff2"); }
 
+html { --text: var(--ink); }
 :root {
   --bg: #FFFCFA;
   --panel: #FFFFFF; --panel-solid: #FFFFFF;
@@ -1290,9 +1291,10 @@ body.focus .pane-chat .sessions { display: none; }
 .pad-all:focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; }
 .pad-list { list-style: none; margin: 0; padding: 0; position: relative; z-index: 1; }
 .pad-item { display: flex; align-items: flex-start; gap: 12px; min-height: var(--rule); margin-left: -40px; padding-right: 52px; position: relative; }
-.pad-box { all: unset; box-sizing: border-box; flex: none; width: 18px; height: 18px; margin-top: 7px; border: 2px solid var(--ink); border-radius: 3px 5px 2px 4px; transform: rotate(-2deg); cursor: pointer; position: relative; opacity: .8; }
+.pad-box { all: unset; }
+.pad-box { box-sizing: border-box; flex: none; width: 18px; height: 18px; margin-top: 7px; border: 2px solid var(--ink); border-radius: 3px 5px 2px 4px; transform: rotate(-2deg); cursor: pointer; position: relative; opacity: .8; }
 .pad-box:focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; }
-.pad-box.ghost { opacity: .25; border-style: dashed; cursor: text; }
+.pad-box.ghost { opacity: .25; cursor: text; }
 .pad-item.done .pad-box::after { content: "✓"; position: absolute; left: -1px; top: -16px; font: 700 28px/1 "Noteworthy", "Bradley Hand", cursive; color: var(--pen); transform: rotate(8deg); }
 .pad-body { flex: 1; min-width: 0; margin-left: 14px; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; }
 .pad-text { flex: 0 1 auto; min-width: 1ch; outline: none; overflow-wrap: anywhere; white-space: pre-wrap; border-radius: 2px; }
@@ -1338,7 +1340,7 @@ a.home-row:hover { background: var(--sunk); color: var(--ink); }
 .home-row.need .need-open:hover b { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
 .home-row.need .need-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .need-ic { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; flex: none; }
-.need-ic.review { background: var(--accent-soft); color: var(--accent-ink); }
+.need-ic.ready { background: var(--accent-soft); color: var(--accent-ink); }
 .need-ic.bug { background: var(--danger-soft); color: var(--danger); }
 .home-more { font-size: 13px; font-weight: 700; padding: 6px 0 2px; }
 .home-sec { display: flex; flex-direction: column; }

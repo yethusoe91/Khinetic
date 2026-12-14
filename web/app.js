@@ -1454,7 +1454,7 @@ function homeNeedsHTML(items) {
   const row = ({ r, c }) => {
     const bug = c.kind === "bug" && c.column !== "qa";
     return `<div class="home-row need">
-      <span class="need-ic ${bug ? "bug" : "review"}" aria-hidden="true">${svg(bug ? ICON.warn : ICON.check, 16)}</span>
+      <span class="need-ic ${bug ? "bug" : "ready"}" aria-hidden="true">${svg(bug ? ICON.warn : ICON.check, 16)}</span>
       <button type="button" class="home-txt need-open" data-pid="${r.id}" data-cid="${c.id}" title="Open card #${c.id}"><b>${esc(c.title)}</b><span>${esc(r.name)} · ${bug ? "open bug" : "ready for review"} · <time datetime="${esc(c.updated_at)}" title="${esc(new Date(c.updated_at).toLocaleString())}">${ago(c.updated_at)}</time></span></button>
       <button type="button" class="${bug ? "" : "primary"}" data-pid="${r.id}" data-cid="${c.id}" tabindex="-1">${bug ? "Look" : "Review"}</button>
     </div>`;
