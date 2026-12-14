@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"encoding/xml"
 	"net/http"
 	"os"
@@ -15,9 +16,10 @@ import (
 )
 
 const (
-	updateEvery      = 6 * time.Hour
-	checkAgainAfter  = 20 * time.Second
-	updateFailedFile = "update-failed.txt"
+	updateEvery        = 6 * time.Hour
+	checkAgainAfter    = 20 * time.Second
+	updateFailedFile   = "update-failed.txt"
+	updateProgressFile = "update-progress.json"
 )
 
 type updateInfo struct {
@@ -29,6 +31,8 @@ type updateInfo struct {
 	Failed    string `json:"failed,omitempty"`
 	CanCheck  bool   `json:"can_check"`
 	CheckedAt string `json:"checked_at,omitempty"`
+	Got       int64  `json:"got,omitempty"`
+	Total     int64  `json:"total,omitempty"`
 }
 
 type updater struct {
@@ -152,6 +156,12 @@ func (a *App) updateInfo() updateInfo {
 	if !a.updates.checked.IsZero() {
 		info.CheckedAt = a.updates.checked.UTC().Format(time.RFC3339)
 	}
+	if info.Updating {
+		var p downloadProgress
+		if raw, err := os.ReadFile(filepath.Join(a.runner.dataDir, updateProgressFile)); err == nil && json.Unmarshal(raw, &p) == nil {
+			info.Got, info.Total = p.Got, p.Total
+		}
+	}
 	return info
 }
 
@@ -162,6 +172,7 @@ var startUpdate = func(exe, logPath string) error {
 	}
 	defer log.Close()
 	cmd := exec.Command(exe, "update")
+	cmd.Env = append(os.Environ(), progressEnv+"="+filepath.Join(filepath.Dir(logPath), updateProgressFile))
 	cmd.Stdout, cmd.Stderr = log, log
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {

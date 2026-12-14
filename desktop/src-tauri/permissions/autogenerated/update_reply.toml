@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-update-reply"
+description = "Enables the update_reply command without any pre-configured scope."
+commands.allow = ["update_reply"]
+
+[[permission]]
+identifier = "deny-update-reply"
+description = "Denies the update_reply command without any pre-configured scope."
+commands.deny = ["update_reply"]

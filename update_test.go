@@ -7,7 +7,9 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -181,5 +183,30 @@ func TestAppBundle(t *testing.T) {
 	}
 	if _, err := os.Stat(root); !os.IsNotExist(err) {
 		t.Fatal("app not removed")
+	}
+}
+
+func TestDownloadWritesProgress(t *testing.T) {
+	body := strings.Repeat("x", 3000)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", fmt.Sprint(len(body)))
+		_, _ = io.WriteString(w, body)
+	}))
+	defer srv.Close()
+	path := filepath.Join(t.TempDir(), updateProgressFile)
+	data, err := downloadWith(srv.URL, progressWriter(path))
+	if err != nil || len(data) != len(body) {
+		t.Fatalf("download: %v %d", err, len(data))
+	}
+	var p downloadProgress
+	raw, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(raw, &p) != nil {
+		t.Fatalf("progress file: %v %s", err, raw)
+	}
+	if p.Got != int64(len(body)) || p.Total != int64(len(body)) {
+		t.Fatalf("progress %+v", p)
+	}
+	if progressWriter("") != nil {
+		t.Fatal("no path should mean no progress")
 	}
 }

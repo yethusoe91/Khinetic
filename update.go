@@ -28,7 +28,47 @@ var (
 	httpClient  = &http.Client{Timeout: 5 * time.Minute}
 )
 
-const maxDownload = 200 << 20
+const (
+	maxDownload   = 200 << 20
+	progressEnv   = "KHINETIC_UPDATE_PROGRESS"
+	progressEvery = 250 * time.Millisecond
+)
+
+type downloadProgress struct {
+	Got   int64 `json:"got"`
+	Total int64 `json:"total"`
+}
+
+func progressWriter(path string) func(got, total int64) {
+	if path == "" {
+		return nil
+	}
+	var last time.Time
+	return func(got, total int64) {
+		if got < total && time.Since(last) < progressEvery {
+			return
+		}
+		last = time.Now()
+		b, _ := json.Marshal(downloadProgress{Got: got, Total: total})
+		_ = os.WriteFile(path, b, 0o600)
+	}
+}
+
+type countingReader struct {
+	r        io.Reader
+	got      int64
+	total    int64
+	progress func(got, total int64)
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.got += int64(n)
+	if n > 0 {
+		c.progress(c.got, c.total)
+	}
+	return n, err
+}
 
 type updateOpts struct {
 	force     bool
@@ -79,7 +119,11 @@ func selfUpdate(o updateOpts) error {
 	if err != nil {
 		return err
 	}
-	archive, err := download(base + asset)
+	progressPath := os.Getenv(progressEnv)
+	if progressPath != "" {
+		defer os.Remove(progressPath)
+	}
+	archive, err := downloadWith(base+asset, progressWriter(progressPath))
 	if err != nil {
 		return err
 	}
@@ -148,6 +192,10 @@ func latestTag() (string, error) {
 }
 
 func download(url string) ([]byte, error) {
+	return downloadWith(url, nil)
+}
+
+func downloadWith(url string, progress func(got, total int64)) ([]byte, error) {
 	res, err := httpClient.Get(url)
 	if err != nil {
 		return nil, err
@@ -156,7 +204,11 @@ func download(url string) ([]byte, error) {
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("download %s: %s", url, res.Status)
 	}
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxDownload+1))
+	var body io.Reader = res.Body
+	if progress != nil {
+		body = &countingReader{r: res.Body, total: max(res.ContentLength, 0), progress: progress}
+	}
+	data, err := io.ReadAll(io.LimitReader(body, maxDownload+1))
 	if err != nil {
 		return nil, err
 	}

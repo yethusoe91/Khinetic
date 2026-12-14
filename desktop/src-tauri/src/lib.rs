@@ -714,7 +714,8 @@ pub fn run() {
             notify,
             notify_status,
             notify_settings,
-            set_zoom
+            set_zoom,
+            update::update_reply
         ])
         .menu(menu)
         .on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()))

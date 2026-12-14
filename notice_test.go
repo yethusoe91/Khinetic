@@ -71,6 +71,13 @@ func TestUpdateNotice(t *testing.T) {
 	if r := do(t, h, "POST", "/api/update", nil); r.Code != 409 {
 		t.Fatalf("second update should refuse: %d", r.Code)
 	}
+	if err := os.WriteFile(filepath.Join(a.runner.dataDir, updateProgressFile), []byte(`{"got":5,"total":20}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	do(t, h, "GET", "/api/update", nil).json(t, &u)
+	if !u.Updating || u.Got != 5 || u.Total != 20 {
+		t.Fatalf("progress not reported: %+v", u)
+	}
 
 	version = "v9.0.0"
 	a.updates.updating = false

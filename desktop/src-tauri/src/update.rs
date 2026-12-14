@@ -9,13 +9,16 @@ use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_updater::UpdaterExt;
 
-use crate::{MAIN, Server, get, lock, notice, origin, stop_server};
+use crate::{MAIN, Server, get, lock, notice, origin, same_origin, stop_server};
 
 const FIRST_CHECK: Duration = Duration::from_secs(90);
 const EVERY: Duration = Duration::from_secs(6 * 3600);
 const WAIT_FOR_AGENTS: Duration = Duration::from_secs(30);
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
-const RESTART_PAUSE: Duration = Duration::from_secs(3);
+const RESTART_PAUSE: Duration = Duration::from_secs(2);
+const COUNTDOWN: Duration = Duration::from_secs(10);
+const HOLD_FOR: Duration = Duration::from_secs(3);
+const TICK: Duration = Duration::from_millis(250);
 
 pub const MENU_ID: &str = "update";
 const CHECK_LABEL: &str = "Check for Updates…";
@@ -26,6 +29,9 @@ pub struct Updates {
     ready: Mutex<Option<String>>,
     busy: AtomicBool,
     restarting: AtomicBool,
+    now: AtomicBool,
+    later: AtomicBool,
+    hold: Mutex<Option<Instant>>,
     item: Mutex<Option<MenuItem<Wry>>>,
 }
 
@@ -56,7 +62,7 @@ pub fn on_menu(app: &AppHandle) {
     let app = app.clone();
     let ready = lock(&app.state::<Updates>().ready).clone();
     std::thread::spawn(move || match ready {
-        Some(_) => restart_when_idle(&app),
+        Some(_) => restart_when_idle(&app, false),
         None => check(&app, true),
     });
 }
@@ -161,7 +167,7 @@ fn check(app: &AppHandle, manual: bool) {
         Ok(Some(version)) => {
             *lock(&st.ready) = Some(version.clone());
             set_item(app, &format!("Restart to Update to {version}"), true);
-            restart_when_idle(app);
+            restart_when_idle(app, true);
         }
         Ok(None) => {
             set_item(app, CHECK_LABEL, true);
@@ -206,11 +212,15 @@ fn count_working(floor: &str) -> usize {
     floor.matches(r#""state":"working""#).count()
 }
 
-fn restart_when_idle(app: &AppHandle) {
+fn restart_when_idle(app: &AppHandle, countdown: bool) {
     let st = app.state::<Updates>();
     if st.restarting.swap(true, Ordering::SeqCst) {
+        st.now.store(true, Ordering::SeqCst);
         return;
     }
+    st.now.store(false, Ordering::SeqCst);
+    st.later.store(false, Ordering::SeqCst);
+    *lock(&st.hold) = None;
     let version = lock(&st.ready).clone().unwrap_or_default();
     let mut told = false;
     loop {
@@ -232,10 +242,66 @@ fn restart_when_idle(app: &AppHandle) {
         }
         std::thread::sleep(WAIT_FOR_AGENTS);
     }
+    if countdown && !count_down(app, &version) {
+        st.restarting.store(false, Ordering::SeqCst);
+        show_in_app(app, json!({"state": "ready", "version": version}));
+        return;
+    }
     show_in_app(app, json!({"state": "restarting", "version": version}));
     std::thread::sleep(RESTART_PAUSE);
     stop_server(app);
     app.restart();
+}
+
+fn count_down(app: &AppHandle, version: &str) -> bool {
+    let st = app.state::<Updates>();
+    let mut deadline = Instant::now() + COUNTDOWN;
+    let mut shown = Instant::now() - Duration::from_secs(1);
+    loop {
+        if st.later.swap(false, Ordering::SeqCst) {
+            return false;
+        }
+        if st.now.swap(false, Ordering::SeqCst) {
+            return true;
+        }
+        let held = lock(&st.hold).filter(|&h| h > Instant::now());
+        if let Some(h) = held {
+            deadline = deadline.max(h);
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return true;
+        }
+        if shown.elapsed() >= Duration::from_secs(1) {
+            shown = Instant::now();
+            show_in_app(
+                app,
+                json!({"state": "countdown", "version": version, "seconds": left.as_secs_f64().ceil() as u64, "held": held.is_some()}),
+            );
+        }
+        std::thread::sleep(TICK);
+    }
+}
+
+#[tauri::command]
+pub fn update_reply(webview: tauri::Webview, action: String) {
+    let app = webview.app_handle().clone();
+    if !matches!((origin(&app), webview.url()), (Some(o), Ok(u)) if same_origin(&o, &u)) {
+        return;
+    }
+    let st = app.state::<Updates>();
+    match action.as_str() {
+        "hold" => *lock(&st.hold) = Some(Instant::now() + HOLD_FOR),
+        "later" => st.later.store(true, Ordering::SeqCst),
+        "now" if lock(&st.ready).is_some() => {
+            if st.restarting.load(Ordering::SeqCst) {
+                st.now.store(true, Ordering::SeqCst);
+            } else {
+                std::thread::spawn(move || restart_when_idle(&app, false));
+            }
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]

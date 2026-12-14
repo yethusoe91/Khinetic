@@ -4670,20 +4670,45 @@ async function loadUpdate(given) {
 
 const mb = n => (n / 1048576).toFixed(1);
 
+const updateBar = (got, total) => {
+  const pct = total ? Math.min(100, Math.round(got * 100 / total)) : null;
+  return { pct, html: `<progress max="100"${pct === null ? "" : ` value="${pct}"`}></progress><small>${total ? `${mb(got)} of ${mb(total)} MB · ${pct}%` : `${mb(got || 0)} MB`}</small>` };
+};
+
+function unsentText() {
+  const a = document.activeElement;
+  if (a?.isContentEditable) return true;
+  return $$("textarea, input[type=text], input:not([type])").some(e => e.value.trim() && e.offsetParent !== null && !e.closest("#updateBox, .menu, .side-search"));
+}
+
+function appUpdateReply(action) {
+  window.__TAURI_INTERNALS__?.invoke("update_reply", { action }).catch(() => {});
+}
+
 function drawAppUpdate() {
   const s = state.appUpdate, box = $("#updateBox");
+  box.classList.remove("app-up");
   if (!s) { box.hidden = true; return; }
   const v = esc(s.version || "");
-  const pct = s.total ? Math.min(100, Math.round(s.got * 100 / s.total)) : null;
+  const bar = updateBar(s.got || 0, s.total || 0);
+  const held = s.state === "countdown" && unsentText();
+  if (held) appUpdateReply("hold");
   const body = {
-    downloading: () => `<b>Downloading Khinetic ${v}…</b><progress max="100"${pct === null ? "" : ` value="${pct}"`}></progress><small>${s.total ? `${mb(s.got)} of ${mb(s.total)} MB · ${pct}%` : `${mb(s.got || 0)} MB`}</small>`,
+    downloading: () => `<b>Downloading Khinetic ${v}…</b>${bar.html}`,
     installing: () => `<b>Installing Khinetic ${v}…</b><progress max="100" value="100"></progress><small>Khinetic restarts by itself when it's done.</small>`,
     waiting: () => `<b>Khinetic ${v} is ready</b><small>Restarts when ${s.working === 1 ? "the working agent finishes" : `the ${s.working} working agents finish`}.</small>`,
+    countdown: () => `<b>Restarting for Khinetic ${v}${held ? "" : ` in ${s.seconds}s`}</b><small>${held ? "Waiting while you have unsent text. Send or clear it, or restart now." : "Anything unsent is kept waiting first."}</small><span class="side-update-acts"><button type="button" class="primary" data-up="now">Restart now</button><button type="button" data-up="later">Later</button></span>`,
+    ready: () => `<b>Khinetic ${v} is ready</b><small>It starts the next time Khinetic opens.</small><span class="side-update-acts"><button type="button" class="primary" data-up="now">Restart now</button></span>`,
     restarting: () => `<b>Restarting to Khinetic ${v}…</b><small>Back in a few seconds.</small>`,
   }[s.state];
   if (!body) { box.hidden = true; return; }
   box.hidden = false;
+  box.classList.add("app-up");
+  box.dataset.state = s.state;
+  box.style.setProperty("--pct", s.state === "downloading" ? (bar.pct ?? 0) : 100);
   box.innerHTML = body();
+  box.title = box.innerText.replace(/\s+/g, " ").trim();
+  $$("[data-up]", box).forEach(b => { b.onclick = () => { appUpdateReply(b.dataset.up); if (b.dataset.up === "later") { state.appUpdate = { ...s, state: "ready" }; drawAppUpdate(); } }; });
 }
 
 window.khUpdate = s => {
@@ -4698,11 +4723,19 @@ async function applyUpdate(u) {
   if (!r) return;
   const box = $("#updateBox");
   box.innerHTML = `<b>Updating to ${esc(u.latest)}…</b><small>The page reloads when Khinetic is back.</small>`;
+  let shown = false;
   const end = Date.now() + 120000;
   let wentDown = false;
   const t = setInterval(async () => {
     const m = await fetch("/api/meta").then(x => x.ok ? x.json() : null).catch(() => null);
     if (!m) wentDown = true;
+    if (m && !wentDown) {
+      const now = await api("GET", "/api/update").catch(() => null);
+      if (now?.got) {
+        shown = true;
+        box.innerHTML = `<b>Downloading Khinetic ${esc(u.latest)}…</b>${updateBar(now.got, now.total).html}`;
+      } else if (shown && now?.updating) box.innerHTML = `<b>Installing Khinetic ${esc(u.latest)}…</b><progress max="100" value="100"></progress><small>The page reloads when Khinetic is back.</small>`;
+    }
     if (m && m.version === u.latest) { clearInterval(t); location.reload(); }
     else if (m && wentDown && m.version === u.current) {
       const now = await api("GET", "/api/update").catch(() => null);
