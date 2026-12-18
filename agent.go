@@ -286,7 +286,7 @@ func findClaude() string {
 	return ""
 }
 
-func claudeEnv() []string {
+func claudeEnv(apiKey string) []string {
 	out := []string{}
 	for _, kv := range os.Environ() {
 		k := kv[:strings.IndexByte(kv, '=')+1]
@@ -295,6 +295,9 @@ func claudeEnv() []string {
 			continue
 		}
 		out = append(out, kv)
+	}
+	if apiKey != "" {
+		out = append(out, "ANTHROPIC_API_KEY="+apiKey)
 	}
 	return out
 }
@@ -499,7 +502,7 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
-	cmd.Env = claudeEnv()
+	cmd.Env = claudeEnv(loadAPIKey(r.dataDir))
 	killGroup(cmd)
 	stdin, memTop := r.memoryPrompt(p, s, prompt)
 	pipe, err := cmd.StdinPipe()

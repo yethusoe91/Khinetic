@@ -1295,11 +1295,34 @@ function bindAppearance(el, redraw) {
 }
 
 function generalView() {
-  $("#main").innerHTML = `${settingsHead("settings")}<div class="set-page" id="genGrid"></div><div class="set-page" id="dataSec"></div>`;
+  $("#main").innerHTML = `${settingsHead("settings")}<div class="set-page" id="genGrid"></div><div class="set-page" id="keySec"></div><div class="set-page" id="dataSec"></div>`;
   const grid = $("#genGrid");
   const draw = () => { grid.innerHTML = appearanceHTML(); bindAppearance(grid, draw); };
   draw();
+  apiKeySection($("#keySec"));
   dataSection($("#dataSec"));
+}
+
+async function apiKeySection(box) {
+  const k = await api("GET", "/api/api-key").catch(() => null);
+  if (!box.isConnected) return;
+  if (!k) { box.innerHTML = ""; return; }
+  box.innerHTML = `<section class="set-sec"><h3>Claude</h3>
+    <p class="muted">${k.set ? `Agents use your API key <code>${esc(k.hint)}</code>. Usage is billed to that key.` : "Agents use your Claude Code login. To bill an API key from the Claude Console instead, add it here."} The key stays on this Mac in <code>~/.khinetic</code> and is not included in backups.</p>
+    <form class="set-list" id="keyForm"><div class="set-row"><span><b>API key</b><small>${k.set ? "Paste a new key to replace it." : "Starts with sk-ant-."}</small></span>
+      <span class="row"><input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="${k.set ? esc(k.hint) : "sk-ant-…"}" aria-label="Claude API key">
+      <button class="primary">Save</button>${k.set ? `<button type="button" id="keyRemove">Remove</button>` : ""}</span></div></form>
+  </section>`;
+  $("#keyForm", box).onsubmit = async e => {
+    e.preventDefault();
+    const key = $("#apiKey", box).value.trim();
+    if (!key) { toast("Paste your API key first"); return; }
+    try { await api("PUT", "/api/api-key", { key }); toast("API key saved", "ok"); apiKeySection(box); } catch (err) { toast(err.message); }
+  };
+  const rm = $("#keyRemove", box);
+  if (rm) rm.onclick = async () => {
+    try { await api("DELETE", "/api/api-key"); toast("API key removed. Agents use your Claude Code login.", "ok"); apiKeySection(box); } catch (err) { toast(err.message); }
+  };
 }
 
 const BACKUP_KIND = { auto: "Automatic", manual: "Made by you", safety: "Before a restore", imported: "From a file" };

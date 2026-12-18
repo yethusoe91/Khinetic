@@ -76,6 +76,9 @@ func decode(r *http.Request, v any) error {
 
 func (a *App) apiRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/meta", a.meta)
+	mux.HandleFunc("GET /api/api-key", a.apiKeyStatus)
+	mux.HandleFunc("PUT /api/api-key", a.setAPIKey)
+	mux.HandleFunc("DELETE /api/api-key", a.deleteAPIKey)
 	mux.HandleFunc("GET /api/floor", a.floor)
 	a.updateRoutes(mux)
 	mux.HandleFunc("GET /api/digest", a.digest)

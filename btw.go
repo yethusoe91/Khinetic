@@ -89,7 +89,7 @@ func (r *Runner) side(ctx context.Context, s Session, question, input string) (b
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
-	cmd.Env = claudeEnv()
+	cmd.Env = claudeEnv(loadAPIKey(r.dataDir))
 	killGroup(cmd)
 	cmd.Stdin = strings.NewReader(input)
 	var stderr strings.Builder
