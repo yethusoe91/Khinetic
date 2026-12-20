@@ -16,6 +16,7 @@ const ICON = {
   pm: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 9h6M9 13h6M9 17h3"/>',
   qa: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
   qapm: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3"/><path d="M7.5 15h9"/>',
+  dev: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16"/>',
   helper: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
   chat: '<path d="M4 5h16v11H9l-5 4z"/>',
   bubble: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
@@ -52,7 +53,7 @@ const ICON = {
   gear: '<path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.7l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.7v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   flower: '<path d="M12 3c2 3 2 6 0 9-2-3-2-6 0-9z"/><path d="M12 12c3-2 6-2 9 0-3 2-6 2-9 0z"/><path d="M12 12c-3-2-6-2-9 0 3 2 6 2 9 0z"/><path d="M12 12v9"/>',
 };
-const INITIALS = { lead: "LD", pm: "PM", qa: "QA", qapm: "QP", helper: "HP" };
+const INITIALS = { lead: "LD", pm: "PM", qa: "QA", qapm: "QP", dev: "DV", helper: "HP" };
 
 async function api(method, path, body) {
   const r = await fetch(path, {
@@ -2558,6 +2559,7 @@ const STARTERS = {
   pm: ["Write user stories for ", "Draft release notes from the Done cards", "Summarize what changed this week"],
   qa: ["Write test cases for ", "Run a smoke test on ", "List the riskiest areas to test next"],
   qapm: ["Write test cases for ", "Write a user story with acceptance criteria for ", "Review this requirement for gaps: ", "Write a bug report: ", "Draft my status update for this week"],
+  dev: ["Fix this bug: ", "Add a small feature: ", "Explain how this part of the code works: ", "Add tests for "],
   helper: ["Summarize this project's board", "Explain ", "Draft a short update for the team about "],
 };
 
@@ -2695,7 +2697,7 @@ function linkCards(root, cards, sel = ".msg .body, .note, .btw-a") {
 }
 
 async function chatView(p, pane, sid) {
-  const roles = { lead: "Plans and hands out work", pm: "Stories, notes, updates", qa: "Tests and bug reports", qapm: "Tests, stories and updates", helper: "Anything else" };
+  const roles = { lead: "Plans and hands out work", pm: "Stories, notes, updates", qa: "Tests and bug reports", qapm: "Tests, stories and updates", dev: "Code changes and fixes", helper: "Anything else" };
   localStorage.removeItem("chatsMini");
   const listPref = localStorage.getItem("chatList");
   const mini = listPref === "mini";
