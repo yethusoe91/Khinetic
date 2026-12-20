@@ -556,7 +556,7 @@ func (a *App) saveProject(w http.ResponseWriter, r *http.Request) {
 		bad(w, "unknown permission mode")
 		return
 	}
-	if p.ChromeMode != "" && p.ChromeMode != chromeMine {
+	if p.ChromeMode != "" && p.ChromeMode != chromeMine && p.ChromeMode != chromeTest {
 		bad(w, "unknown Chrome mode")
 		return
 	}

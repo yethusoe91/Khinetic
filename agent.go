@@ -326,20 +326,24 @@ var devtoolsPortFile = func() string {
 }
 
 // chromeRun is how an API-key run drives Chrome: bin is chrome-devtools-mcp
-// ("" for none), mine attaches to the user's Chrome, note is said in the chat.
+// ("" for none), mine attaches to the user's Chrome, browserURL to the test
+// Chrome, note is said in the chat.
 type chromeRun struct {
-	bin, note string
-	mine      bool
+	bin, note, browserURL string
+	mine                  bool
 }
 
 // devtoolsServer is the MCP config for chrome-devtools-mcp: auto-connect to
-// the user's Chrome, or with no flags its own Chrome and profile. Its folder
+// the user's Chrome, connect to the test Chrome's port, or with no flags its
+// own Chrome and profile. Its folder
 // goes first on PATH so `env node` finds the node it was installed with, even
 // when the app starts with a short PATH.
 func devtoolsServer(c chromeRun) map[string]any {
 	args := []string{}
 	if c.mine {
 		args = append(args, "--autoConnect")
+	} else if c.browserURL != "" {
+		args = append(args, "--browserUrl", c.browserURL)
 	}
 	return map[string]any{
 		"type":    "stdio",
@@ -481,7 +485,7 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 	}
 	mode, savedKey := loadKeyMode(r.dataDir), loadAPIKey(r.dataDir)
 	apiKey := runKey(mode, savedKey, false)
-	devtools, err := chromeDevtools(p, apiKey)
+	devtools, err := chromeDevtools(p, apiKey, r.dataDir)
 	if err != nil {
 		return err
 	}
@@ -540,7 +544,7 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 	if err != nil && isUsageLimit(err.Error()) && apiKey == "" && savedKey != "" && mode == keyOnLimit && ctx.Err() == nil {
 		// One re-run on the key, from where the chat was before this message.
 		// Nothing is remembered: the next run tries the subscription again.
-		if devtools, err = chromeDevtools(p, savedKey); err != nil {
+		if devtools, err = chromeDevtools(p, savedKey, r.dataDir); err != nil {
 			r.finished(runID)
 			return err
 		}
@@ -564,8 +568,9 @@ func (r *Runner) finished(runID int64) {
 // chromeDevtools picks chrome-devtools-mcp when a Chrome project runs on an
 // API key (--chrome needs a subscription); zero otherwise. "Use my Chrome"
 // falls back to a separate test browser, with a note, when Chrome's port file
-// can't be read (no Full Disk Access, or remote debugging off).
-func chromeDevtools(p Project, apiKey string) (chromeRun, error) {
+// can't be read (no Full Disk Access, or remote debugging off). The test
+// Chrome is started or reused; if it can't start, a separate test browser.
+func chromeDevtools(p Project, apiKey, dataDir string) (chromeRun, error) {
 	if !p.Chrome || apiKey == "" {
 		return chromeRun{}, nil
 	}
@@ -573,11 +578,18 @@ func chromeDevtools(p Project, apiKey string) (chromeRun, error) {
 	if c.bin == "" {
 		return chromeRun{}, errors.New("Chrome with an API key needs chrome-devtools-mcp: install it with `npm i -g chrome-devtools-mcp`")
 	}
-	if p.ChromeMode == chromeMine {
+	switch p.ChromeMode {
+	case chromeMine:
 		if _, err := os.ReadFile(devtoolsPortFile()); err == nil {
 			c.mine = true
 		} else {
 			c.note = chromeFallbackNote
+		}
+	case chromeTest:
+		if u, err := ensureTestChrome(dataDir); err == nil {
+			c.browserURL = u
+		} else {
+			c.note = chromeTestFallbackNote(err)
 		}
 	}
 	return c, nil
