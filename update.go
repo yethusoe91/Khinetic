@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -108,7 +109,11 @@ func selfUpdate(o updateOpts) error {
 	raw, plistErr := os.ReadFile(agentPath())
 	installed := plistErr == nil
 	if installed && !o.force {
-		if n := workingAgents(plistArg(raw, "-addr")); n > 0 {
+		n, err := workingAgents(plistArg(raw, "-addr"))
+		if err != nil {
+			return fmt.Errorf("could not check whether agents are working (%w); try again or run khinetic update -force", err)
+		}
+		if n > 0 {
 			return fmt.Errorf("%d agent(s) are working; wait for them to finish or run khinetic update -force", n)
 		}
 	}
@@ -272,23 +277,29 @@ func replaceFile(dst string, data []byte) error {
 	return os.Rename(tmp.Name(), dst)
 }
 
-func workingAgents(addr string) int {
+func workingAgents(addr string) (int, error) {
 	if addr == "" {
-		return 0
+		return 0, nil
 	}
 	client := &http.Client{Timeout: 3 * time.Second}
 	res, err := client.Get("http://" + addr + "/api/floor")
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		return 0, nil
+	}
 	if err != nil {
-		return 0
+		return 0, err
 	}
 	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("Khinetic answered %s", res.Status)
+	}
 	var floor []struct {
 		Agents []struct {
 			State string `json:"state"`
 		} `json:"agents"`
 	}
-	if json.NewDecoder(res.Body).Decode(&floor) != nil {
-		return 0
+	if err := json.NewDecoder(res.Body).Decode(&floor); err != nil {
+		return 0, err
 	}
 	n := 0
 	for _, p := range floor {
@@ -298,5 +309,5 @@ func workingAgents(addr string) int {
 			}
 		}
 	}
-	return n
+	return n, nil
 }

@@ -52,6 +52,10 @@ When the desktop app is in `/Applications`, `khinetic install` skips its own bro
 
 The app checks GitHub releases 90 seconds after launch and then every 6 hours. It downloads and installs a new version in the background, then shows a notification. **Khinetic → Restart to Update** applies it right away, waiting for running agents to finish first. Otherwise the new version starts the next time you open the app. **Khinetic → Check for Updates…** checks on demand.
 
+Before a new version opens your data, Khinetic saves a copy of it (**Before an update** in Settings → General → Backups) and keeps the last 3. Database changes are applied all together or not at all. The app waits if the server doesn't say whether agents are working, for up to about 5 minutes, and checks again after the restart countdown.
+
+A build that isn't exactly a release tag is a local build: it doesn't look for updates by itself, and **Check for Updates…** asks before a release replaces it.
+
 Updates are signed with the key in `~/.tauri/khinetic-updater.key`. `npm run build` and `npm run dmg` sign with it when it exists, and take the app version from the latest git tag. The release workflow needs the key and its password as the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. It publishes `Khinetic.app.tar.gz`, the versioned `.dmg`, a copy named `Khinetic.dmg` (so `releases/latest/download/Khinetic.dmg` always gets the newest) and `latest.json` next to the server archives.
 
 To sign and notarize, the release workflow also needs these repository secrets; without them it warns and builds an ad-hoc signed app:

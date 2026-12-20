@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -102,6 +103,16 @@ func main() {
 	}
 }
 
+const versionFile = "last-version"
+
+func startBackupKind(dataDir string) string {
+	last, err := os.ReadFile(filepath.Join(dataDir, versionFile))
+	if err == nil && strings.TrimSpace(string(last)) == version {
+		return "auto"
+	}
+	return "upgrade"
+}
+
 func newApp(cfg config) (*App, error) {
 	if err := os.MkdirAll(cfg.dataDir, 0o700); err != nil {
 		return nil, err
@@ -115,7 +126,7 @@ func newApp(cfg config) (*App, error) {
 	_, statErr := os.Stat(dbPath)
 	firstRun := errors.Is(statErr, os.ErrNotExist)
 	if !firstRun {
-		if _, err := backups.snapshot("auto", time.Now()); err != nil {
+		if _, err := backups.snapshot(startBackupKind(cfg.dataDir), time.Now()); err != nil {
 			log.Printf("backup before start: %v", err)
 		}
 	}
@@ -125,6 +136,9 @@ func newApp(cfg config) (*App, error) {
 		return nil, err
 	}
 	backups.db = store.db
+	if err := os.WriteFile(filepath.Join(cfg.dataDir, versionFile), []byte(version), 0o600); err != nil {
+		log.Printf("version file: %v", err)
+	}
 	for _, f := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
 		_ = os.Chmod(f, 0o600)
 	}

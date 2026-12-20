@@ -6,7 +6,7 @@ use serde_json::json;
 
 use tauri::menu::MenuItem;
 use tauri::{AppHandle, Manager, Wry};
-use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_updater::UpdaterExt;
 
 use crate::{MAIN, Server, get, lock, notice, origin, same_origin, stop_server};
@@ -14,6 +14,8 @@ use crate::{MAIN, Server, get, lock, notice, origin, same_origin, stop_server};
 const FIRST_CHECK: Duration = Duration::from_secs(90);
 const EVERY: Duration = Duration::from_secs(6 * 3600);
 const WAIT_FOR_AGENTS: Duration = Duration::from_secs(30);
+const UNKNOWN_LIMIT: u32 = 10;
+const LOCAL_BUILD: Option<&str> = option_env!("KHINETIC_LOCAL_BUILD");
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 const RESTART_PAUSE: Duration = Duration::from_secs(2);
 const COUNTDOWN: Duration = Duration::from_secs(10);
@@ -46,7 +48,7 @@ fn enabled() -> bool {
 }
 
 pub fn spawn(app: AppHandle) {
-    if !enabled() {
+    if !enabled() || LOCAL_BUILD.is_some() {
         return;
     }
     std::thread::spawn(move || {
@@ -136,6 +138,11 @@ fn check(app: &AppHandle, manual: bool) {
             return Ok::<_, String>(None);
         };
         let version = update.version.clone();
+        if let Some(local) = LOCAL_BUILD
+            && !replace_local(app, local, &version)
+        {
+            return Err(String::new());
+        }
         let mut p = Progress { got: 0, total: None, shown: None };
         show_in_app(app, json!({"state": "downloading", "version": version, "got": 0}));
         set_item(app, "Downloading Update…", false);
@@ -185,7 +192,7 @@ fn check(app: &AppHandle, manual: bool) {
         }
         Err(e) => {
             set_item(app, CHECK_LABEL, true);
-            if manual {
+            if manual && !e.is_empty() {
                 tell(
                     app,
                     "Couldn't check for updates",
@@ -197,15 +204,50 @@ fn check(app: &AppHandle, manual: bool) {
     }
 }
 
-fn working_agents(app: &AppHandle) -> usize {
+fn replace_local(app: &AppHandle, local: &str, version: &str) -> bool {
+    dialog(
+        app,
+        &format!(
+            "This is a local build ({local}). Installing Khinetic {version} replaces it, and changes that aren't in that release go away."
+        ),
+    )
+    .title("Replace your local build?")
+    .kind(MessageDialogKind::Warning)
+    .buttons(MessageDialogButtons::OkCancelCustom(
+        "Install".into(),
+        "Keep Local Build".into(),
+    ))
+    .blocking_show()
+}
+
+fn working_agents(app: &AppHandle) -> Option<usize> {
     if lock(&app.state::<Server>().child).is_none() {
-        return 0;
+        return Some(0);
     }
     origin(app)
         .and_then(|o| o.port())
         .and_then(|port| get(port, "/api/floor"))
         .map(|body| count_working(&body))
-        .unwrap_or(0)
+}
+
+#[derive(Default)]
+struct IdleCheck {
+    unknown: u32,
+}
+
+impl IdleCheck {
+    fn idle(&mut self, working: Option<usize>) -> bool {
+        match working {
+            Some(n) => {
+                self.unknown = 0;
+                n == 0
+            }
+            None => {
+                self.unknown += 1;
+                self.unknown >= UNKNOWN_LIMIT
+            }
+        }
+    }
 }
 
 fn count_working(floor: &str) -> usize {
@@ -223,13 +265,24 @@ fn restart_when_idle(app: &AppHandle, countdown: bool) {
     *lock(&st.hold) = None;
     let version = lock(&st.ready).clone().unwrap_or_default();
     let mut told = false;
+    let mut check = IdleCheck::default();
     loop {
-        let n = working_agents(app);
-        if n == 0 {
-            break;
+        let working = working_agents(app);
+        if check.idle(working) {
+            if countdown && !count_down(app, &version) {
+                st.restarting.store(false, Ordering::SeqCst);
+                show_in_app(app, json!({"state": "ready", "version": version}));
+                return;
+            }
+            let after = working_agents(app);
+            if after.is_none_or(|n| n == 0) {
+                break;
+            }
+            continue;
         }
+        let n = working.unwrap_or(0);
         show_in_app(app, json!({"state": "waiting", "version": version, "working": n}));
-        if !told {
+        if !told && n > 0 {
             told = true;
             notice::show(
                 "Khinetic will restart soon",
@@ -241,11 +294,6 @@ fn restart_when_idle(app: &AppHandle, countdown: bool) {
             );
         }
         std::thread::sleep(WAIT_FOR_AGENTS);
-    }
-    if countdown && !count_down(app, &version) {
-        st.restarting.store(false, Ordering::SeqCst);
-        show_in_app(app, json!({"state": "ready", "version": version}));
-        return;
     }
     show_in_app(app, json!({"state": "restarting", "version": version}));
     std::thread::sleep(RESTART_PAUSE);
@@ -318,6 +366,19 @@ mod tests {
         assert_eq!(p.percent(), Some(100));
         p.add(1, None);
         assert_eq!(p.percent(), None);
+    }
+
+    #[test]
+    fn silent_server_is_not_idle_right_away() {
+        let mut c = IdleCheck::default();
+        assert!(c.idle(Some(0)));
+        assert!(!c.idle(Some(1)));
+        for _ in 1..UNKNOWN_LIMIT {
+            assert!(!c.idle(None));
+        }
+        assert!(c.idle(None));
+        assert!(!c.idle(Some(2)));
+        assert!(!c.idle(None));
     }
 
     #[test]

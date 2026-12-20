@@ -188,77 +188,94 @@ func OpenStore(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema + runsSchema + attachSchema + depsSchema + templatesSchema + cardEventsSchema + agentNotesSchema + scheduleSchema); err != nil {
+	if err := migrate(db, migrations); err != nil {
+		db.Close()
 		return nil, err
 	}
-	for _, m := range []string{
-		`ALTER TABLE projects ADD COLUMN chrome INTEGER NOT NULL DEFAULT 0`,
-		`ALTER TABLE messages ADD COLUMN meta TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE projects ADD COLUMN my_setup INTEGER NOT NULL DEFAULT 1`,
-		`ALTER TABLE projects ADD COLUMN default_agent TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`,
-		`ALTER TABLE sessions ADD COLUMN card_id INTEGER REFERENCES cards(id) ON DELETE SET NULL`,
-		`ALTER TABLE runs ADD COLUMN seen INTEGER NOT NULL DEFAULT 0`,
-		`ALTER TABLE runs ADD COLUMN side INTEGER NOT NULL DEFAULT 0`,
-		`ALTER TABLE schedules ADD COLUMN trial INTEGER NOT NULL DEFAULT 0`,
-		`ALTER TABLE schedules ADD COLUMN post_card INTEGER NOT NULL DEFAULT 0`,
-		`ALTER TABLE schedule_runs ADD COLUMN card_id INTEGER REFERENCES cards(id) ON DELETE SET NULL`,
-		`ALTER TABLE schedule_runs ADD COLUMN tokens INTEGER NOT NULL DEFAULT 0`,
-		`ALTER TABLE schedule_budgets ADD COLUMN monthly_tokens INTEGER NOT NULL DEFAULT 0`,
-		`ALTER TABLE cards ADD COLUMN origin TEXT NOT NULL DEFAULT ''`,
-		`CREATE TABLE IF NOT EXISTS queued (
+	st := &Store{db: db}
+	if err := st.interruptRuns(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := st.seedTemplates(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return st, nil
+}
+
+func migrate(db *sql.DB, steps []string) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(schema + runsSchema + attachSchema + depsSchema + templatesSchema + cardEventsSchema + agentNotesSchema + scheduleSchema); err != nil {
+		return fmt.Errorf("update the database: %w", err)
+	}
+	for _, m := range steps {
+		if _, err := tx.Exec(m); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			return fmt.Errorf("update the database: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
+var migrations = []string{
+	`ALTER TABLE projects ADD COLUMN chrome INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE messages ADD COLUMN meta TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE projects ADD COLUMN my_setup INTEGER NOT NULL DEFAULT 1`,
+	`ALTER TABLE projects ADD COLUMN default_agent TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE sessions ADD COLUMN card_id INTEGER REFERENCES cards(id) ON DELETE SET NULL`,
+	`ALTER TABLE runs ADD COLUMN seen INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE runs ADD COLUMN side INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE schedules ADD COLUMN trial INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE schedules ADD COLUMN post_card INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE schedule_runs ADD COLUMN card_id INTEGER REFERENCES cards(id) ON DELETE SET NULL`,
+	`ALTER TABLE schedule_runs ADD COLUMN tokens INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE schedule_budgets ADD COLUMN monthly_tokens INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE cards ADD COLUMN origin TEXT NOT NULL DEFAULT ''`,
+	`CREATE TABLE IF NOT EXISTS queued (
   id INTEGER PRIMARY KEY,
   session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
   text TEXT NOT NULL,
   attachments TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL
 )`,
-		`ALTER TABLE sessions ADD COLUMN mem_seen INTEGER NOT NULL DEFAULT 0`,
-		`ALTER TABLE memories ADD COLUMN seq INTEGER NOT NULL DEFAULT 0`,
-		`CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL)`,
-		`UPDATE memories SET seq = id + COALESCE((SELECT value FROM counters WHERE name='memory'), 0) WHERE seq=0`,
-		`UPDATE counters SET value = (SELECT MAX(seq) FROM memories) WHERE name='memory' AND value < (SELECT MAX(seq) FROM memories)`,
-		`ALTER TABLE cards ADD COLUMN done_at TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE cards ADD COLUMN run_agent TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE cards ADD COLUMN auto_pending INTEGER NOT NULL DEFAULT 0`,
-		`UPDATE cards SET done_at=updated_at WHERE col='done' AND done_at=''`,
-		`CREATE TRIGGER IF NOT EXISTS cards_done_insert AFTER INSERT ON cards WHEN NEW.col='done'
+	`ALTER TABLE sessions ADD COLUMN mem_seen INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE memories ADD COLUMN seq INTEGER NOT NULL DEFAULT 0`,
+	`CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL)`,
+	`UPDATE memories SET seq = id + COALESCE((SELECT value FROM counters WHERE name='memory'), 0) WHERE seq=0`,
+	`UPDATE counters SET value = (SELECT MAX(seq) FROM memories) WHERE name='memory' AND value < (SELECT MAX(seq) FROM memories)`,
+	`ALTER TABLE cards ADD COLUMN done_at TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE cards ADD COLUMN run_agent TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE cards ADD COLUMN auto_pending INTEGER NOT NULL DEFAULT 0`,
+	`UPDATE cards SET done_at=updated_at WHERE col='done' AND done_at=''`,
+	`CREATE TRIGGER IF NOT EXISTS cards_done_insert AFTER INSERT ON cards WHEN NEW.col='done'
 BEGIN UPDATE cards SET done_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=NEW.id; END`,
-		`CREATE TRIGGER IF NOT EXISTS cards_done_update AFTER UPDATE OF col ON cards WHEN (NEW.col='done') <> (OLD.col='done')
+	`CREATE TRIGGER IF NOT EXISTS cards_done_update AFTER UPDATE OF col ON cards WHEN (NEW.col='done') <> (OLD.col='done')
 BEGIN UPDATE cards SET done_at=CASE WHEN NEW.col='done' THEN strftime('%Y-%m-%dT%H:%M:%SZ','now') ELSE '' END WHERE id=NEW.id; END`,
-		`UPDATE runs SET seen=1 WHERE seen=0 AND card_id IS NULL AND NOT EXISTS (SELECT 1 FROM counters WHERE name='chat_unseen')`,
-		`INSERT OR IGNORE INTO counters(name, value) VALUES ('chat_unseen', 1)`,
-		`ALTER TABLE artifacts ADD COLUMN session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL`,
-		`ALTER TABLE sessions ADD COLUMN icon TEXT NOT NULL DEFAULT ''`,
-		`CREATE TABLE IF NOT EXISTS sticky (
+	`UPDATE runs SET seen=1 WHERE seen=0 AND card_id IS NULL AND NOT EXISTS (SELECT 1 FROM counters WHERE name='chat_unseen')`,
+	`INSERT OR IGNORE INTO counters(name, value) VALUES ('chat_unseen', 1)`,
+	`ALTER TABLE artifacts ADD COLUMN session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL`,
+	`ALTER TABLE sessions ADD COLUMN icon TEXT NOT NULL DEFAULT ''`,
+	`CREATE TABLE IF NOT EXISTS sticky (
   id INTEGER PRIMARY KEY,
   text TEXT NOT NULL,
   done INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 )`,
-		`ALTER TABLE sticky ADD COLUMN remind_at TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE sticky ADD COLUMN reminded INTEGER NOT NULL DEFAULT 0`,
-		`ALTER TABLE sticky ADD COLUMN pos_x INTEGER NOT NULL DEFAULT -1`,
-		`ALTER TABLE sticky ADD COLUMN pos_y INTEGER NOT NULL DEFAULT -1`,
-		`ALTER TABLE sticky ADD COLUMN color TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE sticky ADD COLUMN size_w INTEGER NOT NULL DEFAULT 0`,
-		`ALTER TABLE sticky ADD COLUMN size_h INTEGER NOT NULL DEFAULT 0`,
-		`ALTER TABLE projects ADD COLUMN chrome_mode TEXT NOT NULL DEFAULT ''`,
-		`UPDATE projects SET emoji='' WHERE emoji IN ('📁','🌱','🌷','🌿','🌙','💧','☁️') AND NOT EXISTS (SELECT 1 FROM counters WHERE name='default_icons')`,
-		`INSERT OR IGNORE INTO counters(name, value) VALUES ('default_icons', 1)`,
-	} {
-		if _, err := db.Exec(m); err != nil && !strings.Contains(err.Error(), "duplicate column") {
-			return nil, err
-		}
-	}
-	st := &Store{db: db}
-	if err := st.interruptRuns(); err != nil {
-		return nil, err
-	}
-	if err := st.seedTemplates(); err != nil {
-		return nil, err
-	}
-	return st, nil
+	`ALTER TABLE sticky ADD COLUMN remind_at TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sticky ADD COLUMN reminded INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE sticky ADD COLUMN pos_x INTEGER NOT NULL DEFAULT -1`,
+	`ALTER TABLE sticky ADD COLUMN pos_y INTEGER NOT NULL DEFAULT -1`,
+	`ALTER TABLE sticky ADD COLUMN color TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sticky ADD COLUMN size_w INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE sticky ADD COLUMN size_h INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE projects ADD COLUMN chrome_mode TEXT NOT NULL DEFAULT ''`,
+	`UPDATE projects SET emoji='' WHERE emoji IN ('📁','🌱','🌷','🌿','🌙','💧','☁️') AND NOT EXISTS (SELECT 1 FROM counters WHERE name='default_icons')`,
+	`INSERT OR IGNORE INTO counters(name, value) VALUES ('default_icons', 1)`,
 }
 
 func (s *Store) MemSeen(sessionID int64) int64 {

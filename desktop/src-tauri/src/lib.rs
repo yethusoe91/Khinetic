@@ -205,6 +205,8 @@ enum Start {
     Spawned(u16, Child),
 }
 
+const START_LIMIT: Duration = Duration::from_secs(120);
+
 fn start_server(dir: &Path) -> Result<Start, String> {
     if let Some(p) = running_port(dir) {
         return Ok(Start::Running(p));
@@ -239,7 +241,7 @@ fn start_server(dir: &Path) -> Result<Start, String> {
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("Couldn't start the server: {e}"))?;
-    let end = Instant::now() + Duration::from_secs(20);
+    let end = Instant::now() + START_LIMIT;
     while Instant::now() < end {
         if let Ok(Some(st)) = child.try_wait() {
             if st.code() == Some(EXIT_ALREADY_RUNNING) {

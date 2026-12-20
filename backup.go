@@ -22,6 +22,7 @@ const (
 	backupKeepWeekly = 4
 	backupKeepManual = 10
 	backupKeepSafety = 3
+	backupKeepUpdate = 3
 	backupKeepRecent = 10
 	backupRecent     = 24 * time.Hour
 	backupEvery      = 24 * time.Hour
@@ -30,7 +31,7 @@ const (
 	restoreSuffix    = ".restore"
 )
 
-var backupName = regexp.MustCompile(`^khinetic-(\d{4}-\d{2}-\d{2}T\d{6}Z)-(auto|manual|safety|imported)\.db$`)
+var backupName = regexp.MustCompile(`^khinetic-(\d{4}-\d{2}-\d{2}T\d{6}Z)-(auto|manual|safety|imported|upgrade)\.db$`)
 
 type Backup struct {
 	Name    string         `json:"name"`
@@ -168,10 +169,13 @@ func keepBackups(xs []Backup, loc *time.Location, now time.Time) map[string]bool
 	recent := 0
 	for _, x := range xs {
 		switch x.Kind {
-		case "manual", "safety", "imported":
+		case "manual", "safety", "imported", "upgrade":
 			limit := backupKeepManual
 			if x.Kind == "imported" {
 				limit = backupKeepImport
+			}
+			if x.Kind == "upgrade" {
+				limit = backupKeepUpdate
 			}
 			if x.Kind == "safety" {
 				limit = backupKeepSafety
@@ -232,7 +236,7 @@ func (b *Backups) prune(at time.Time) {
 
 func (b *Backups) newestAuto() time.Time {
 	for _, x := range b.list() {
-		if x.Kind == "auto" {
+		if x.Kind == "auto" || x.Kind == "upgrade" {
 			t, _ := time.Parse(time.RFC3339, x.At)
 			return t
 		}
@@ -331,7 +335,7 @@ func (a *App) backupRoutes(mux *http.ServeMux) {
 		b.mu.Unlock()
 		writeJSON(w, map[string]any{"dir": b.dir, "items": b.listWithSummary(), "current": b.current(), "pending_restore": b.pendingRestore(), "error": lastErr,
 			"copy_to": b.settings().CopyTo, "copy_folder": copyFolderName, "copy": cs, "icloud": iCloudDir(),
-			"keep": map[string]int{"recent": backupKeepRecent, "daily": backupKeepDaily, "weekly": backupKeepWeekly, "manual": backupKeepManual}})
+			"keep": map[string]int{"recent": backupKeepRecent, "daily": backupKeepDaily, "weekly": backupKeepWeekly, "manual": backupKeepManual, "update": backupKeepUpdate}})
 	})
 	mux.HandleFunc("POST /api/backups", func(w http.ResponseWriter, r *http.Request) {
 		x, err := b.snapshot("manual", time.Now())
