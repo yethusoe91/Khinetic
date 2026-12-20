@@ -1303,16 +1303,24 @@ function generalView() {
   dataSection($("#dataSec"));
 }
 
+const KEY_MODES = [["subscription", "Subscription only"], ["on_limit", "Switch to API key when the limit is hit"], ["always", "API key always"]];
+
 async function apiKeySection(box) {
   const k = await api("GET", "/api/api-key").catch(() => null);
   if (!box.isConnected) return;
   if (!k) { box.innerHTML = ""; return; }
   box.innerHTML = `<section class="set-sec"><h3>Claude</h3>
-    <p class="muted">${k.set ? `Agents use your API key <code>${esc(k.hint)}</code>. Usage is billed to that key.` : "Agents use your Claude Code login. To bill an API key from the Claude Console instead, add it here."} The key stays on this Mac in <code>~/.khinetic</code> and is not included in backups.</p>
+    <p class="muted">${k.set ? `API key <code>${esc(k.hint)}</code> is saved. Usage on it is billed to that key.` : "Agents use your Claude Code login. To bill an API key from the Claude Console instead, add it here."} The key stays on this Mac in <code>~/.khinetic</code> and is not included in backups.</p>
     <form class="set-list" id="keyForm"><div class="set-row"><span><b>API key</b><small>${k.set ? "Paste a new key to replace it." : "Starts with sk-ant-."}</small></span>
       <span class="row"><input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="${k.set ? esc(k.hint) : "sk-ant-…"}" aria-label="Claude API key">
       <button class="primary">Save</button>${k.set ? `<button type="button" id="keyRemove">Remove</button>` : ""}</span></div></form>
+    ${k.set ? `<div class="set-list"><div class="set-row"><span><b>When to use it</b><small>Switching re-runs the message once on the key; the next message tries your subscription again.</small></span>
+      <select id="keyMode" aria-label="When to use the API key">${KEY_MODES.map(([v, l]) => `<option value="${v}"${v === k.mode ? " selected" : ""}>${l}</option>`).join("")}</select></div></div>` : ""}
   </section>`;
+  const mode = $("#keyMode", box);
+  if (mode) mode.onchange = async () => {
+    try { await api("PUT", "/api/api-key/mode", { mode: mode.value }); toast("Saved", "ok"); apiKeySection(box); } catch (err) { toast(err.message); }
+  };
   $("#keyForm", box).onsubmit = async e => {
     e.preventDefault();
     const key = $("#apiKey", box).value.trim();
@@ -3086,6 +3094,7 @@ async function renderChat(p, session) {
         else if (ev === "tool") { addTool(liveSteps(msgs, bubble), d); const u = pageURL(d.text); if (u) $("#pageSlot", chat).innerHTML = pageLinkHTML(u); }
         else if (ev === "user") { msgs.insertBefore(htmlEl(msgHTML({ role: "user", content: d.text, attachments: d.attachments, created_at: new Date().toISOString() })), bubble); refreshPending(); }
         else if (ev === "turn") { bubble.classList.remove("typing", "streaming"); if (!acc) bubble.remove(); acc = ""; bubble = newBubble(); }
+        else if (ev === "system") msgs.insertBefore(htmlEl(msgHTML({ role: "system", content: d.text })), bubble);
         else if (ev === "title") $(".chat-head .title", chat).textContent = d.title;
         else if (ev === "error") msgs.insertAdjacentHTML("beforeend", d.message === "stopped" ? msgHTML({ role: "system", content: "Stopped." }) : msgHTML({ role: "error", content: d.message }));
         if (stick) msgs.scrollTop = msgs.scrollHeight;

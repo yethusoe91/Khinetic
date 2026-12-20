@@ -87,16 +87,32 @@ func (r *Runner) side(ctx context.Context, s Session, question, input string) (b
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
+	mode, key := loadKeyMode(r.dataDir), loadAPIKey(r.dataDir)
+	ev, err := r.sideOnce(ctx, s, bin, dir, args, input, runKey(mode, key, false))
+	if err != nil && isUsageLimit(err.Error()) && mode == keyOnLimit && key != "" && ctx.Err() == nil {
+		ev, err = r.sideOnce(ctx, s, bin, dir, args, input, key)
+	}
+	if err != nil {
+		return out, err
+	}
+	usage := ev.usage()
+	out.A, out.Cost, out.Tokens = strings.TrimSpace(ev.Result), usage.CostUSD, usage.Tokens()
+	return out, nil
+}
+
+// sideOnce runs one side question with the given key ("" = Claude login) and
+// records it as a side run.
+func (r *Runner) sideOnce(ctx context.Context, s Session, bin, dir string, args []string, input, apiKey string) (streamEvent, error) {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
-	cmd.Env = claudeEnv(loadAPIKey(r.dataDir))
+	cmd.Env = claudeEnv(apiKey)
 	killGroup(cmd)
 	cmd.Stdin = strings.NewReader(input)
 	var stderr strings.Builder
 	cmd.Stderr = &limitedWriter{w: &stderr, n: 4096}
 	runID, err := r.store.StartSideRun(s)
 	if err != nil {
-		return out, err
+		return streamEvent{}, err
 	}
 	raw, err := cmd.Output()
 	var ev streamEvent
@@ -110,15 +126,17 @@ func (r *Runner) side(ctx context.Context, s Session, question, input string) (b
 		if msg == "" {
 			msg = err.Error()
 		}
+		if ev.IsError && ev.Result != "" {
+			msg = ev.Result
+		}
 		_ = r.store.FinishRun(runID, RunError, msg, usage)
-		return out, errors.New(msg)
+		return ev, errors.New(msg)
 	case ev.IsError:
 		_ = r.store.FinishRun(runID, RunError, ev.Result, usage)
-		return out, errors.New(ev.Result)
+		return ev, errors.New(ev.Result)
 	}
 	_ = r.store.FinishRun(runID, RunOK, "", usage)
-	out.A, out.Cost, out.Tokens = strings.TrimSpace(ev.Result), usage.CostUSD, usage.Tokens()
-	return out, nil
+	return ev, nil
 }
 
 func (a *App) answerAside(r *http.Request, s Session, text string) (btwResult, bool) {

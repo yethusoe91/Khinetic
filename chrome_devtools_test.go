@@ -62,6 +62,9 @@ echo '{"type":"result","session_id":"x","result":"ok"}'
 		if err := saveAPIKey(a.runner.dataDir, key); err != nil {
 			t.Fatal(err)
 		}
+		if err := saveKeyMode(a.runner.dataDir, keyAlways); err != nil {
+			t.Fatal(err)
+		}
 	}
 	p, err := a.store.SaveProject(Project{Name: "Web", Chrome: true})
 	if err != nil {

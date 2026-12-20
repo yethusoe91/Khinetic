@@ -79,6 +79,7 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/api-key", a.apiKeyStatus)
 	mux.HandleFunc("PUT /api/api-key", a.setAPIKey)
 	mux.HandleFunc("DELETE /api/api-key", a.deleteAPIKey)
+	mux.HandleFunc("PUT /api/api-key/mode", a.setKeyMode)
 	mux.HandleFunc("GET /api/floor", a.floor)
 	a.updateRoutes(mux)
 	mux.HandleFunc("GET /api/digest", a.digest)

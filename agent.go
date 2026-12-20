@@ -437,7 +437,6 @@ func (r *Runner) Run(ctx context.Context, s Session, prompt string, emit Emit) e
 }
 
 func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit) error {
-	prompt := in.Prompt
 	p, err := r.store.Project(s.ProjectID)
 	if err != nil {
 		return err
@@ -450,12 +449,11 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 	if err != nil {
 		return err
 	}
-	apiKey := loadAPIKey(r.dataDir)
-	devtools := ""
-	if p.Chrome && apiKey != "" {
-		if devtools = findDevtools(); devtools == "" {
-			return errors.New("Chrome with an API key needs chrome-devtools-mcp: install it with `npm i -g chrome-devtools-mcp`, then turn on remote debugging in Chrome at chrome://inspect/#remote-debugging")
-		}
+	mode, savedKey := loadKeyMode(r.dataDir), loadAPIKey(r.dataDir)
+	apiKey := runKey(mode, savedKey, false)
+	devtools, err := chromeDevtools(p, apiKey)
+	if err != nil {
+		return err
 	}
 
 	r.mu.Lock()
@@ -506,6 +504,47 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 		emit("title", map[string]string{"title": t})
 	}
 
+	claudeID := s.ClaudeID
+	runID, err := r.attempt(ctx, s, p, in, bin, dir, apiKey, devtools, emit)
+	if err != nil && isUsageLimit(err.Error()) && apiKey == "" && savedKey != "" && mode == keyOnLimit && ctx.Err() == nil {
+		// One re-run on the key, from where the chat was before this message.
+		// Nothing is remembered: the next run tries the subscription again.
+		if devtools, err = chromeDevtools(p, savedKey); err != nil {
+			r.finished(runID)
+			return err
+		}
+		_, _ = r.store.AddMessage(s.ID, "system", limitNote)
+		emit("turn", map[string]bool{"more": true})
+		emit("system", map[string]string{"text": limitNote})
+		s.ClaudeID = claudeID
+		runID, err = r.attempt(ctx, s, p, in, bin, dir, savedKey, devtools, emit)
+	}
+	r.finished(runID)
+	return err
+}
+
+func (r *Runner) finished(runID int64) {
+	if runID != 0 && r.onFinish != nil {
+		r.onFinish(runID)
+	}
+}
+
+// chromeDevtools returns chrome-devtools-mcp's path when a Chrome project
+// runs on an API key (--chrome needs a subscription), else "".
+func chromeDevtools(p Project, apiKey string) (string, error) {
+	if !p.Chrome || apiKey == "" {
+		return "", nil
+	}
+	if d := findDevtools(); d != "" {
+		return d, nil
+	}
+	return "", errors.New("Chrome with an API key needs chrome-devtools-mcp: install it with `npm i -g chrome-devtools-mcp`, then turn on remote debugging in Chrome at chrome://inspect/#remote-debugging")
+}
+
+// attempt runs claude once for in and records it as one run. It returns the
+// run id (0 if none was started) so the caller can report it when done.
+func (r *Runner) attempt(ctx context.Context, s Session, p Project, in RunInput, bin, dir, apiKey, devtools string, emit Emit) (int64, error) {
+	prompt := in.Prompt
 	servers := map[string]any{
 		"khinetic": map[string]any{"type": "http", "url": fmt.Sprintf("%s/mcp/%d/%d", r.baseURL, p.ID, s.ID)},
 	}
@@ -553,22 +592,22 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 	stdin, memTop := r.memoryPrompt(p, s, prompt)
 	pipe, err := cmd.StdinPipe()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var stderr strings.Builder
 	cmd.Stderr = &limitedWriter{w: &stderr, n: 8192}
 	runID, err := r.store.StartRun(s)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var usage RunUsage
 	if err := cmd.Start(); err != nil {
 		_ = r.store.FinishRun(runID, RunError, err.Error(), usage)
-		return err
+		return runID, err
 	}
 	r.mu.Lock()
 	wmu := &sync.Mutex{}
@@ -726,10 +765,10 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 	if memTop > 0 && (status == RunOK || strings.TrimSpace(text.String()) != "") {
 		_ = r.store.SetMemSeen(s.ID, memTop)
 	}
-	if r.store.FinishRun(runID, status, msg, usage) == nil && r.onFinish != nil {
-		r.onFinish(runID)
+	if r.store.FinishRun(runID, status, msg, usage) != nil {
+		runID = 0
 	}
-	return runErr
+	return runID, runErr
 }
 
 func runOutcome(ctx context.Context, resultErr string, waitErr error, stderr string) error {
