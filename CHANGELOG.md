@@ -1,6 +1,6 @@
 # Changelog
 
-## Next
+## v0.8.24
 
 - A release appears only when every download is ready, so checking for updates no longer fails while one is being built.
 - The update notice links to what's new, and replacing a local build shows the changes first.
