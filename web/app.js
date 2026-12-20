@@ -3276,6 +3276,7 @@ const ACT_WORDS = {
 };
 
 const COMPUTER_ACT = { type: "typed", key: "key", screenshot: "screenshot", scroll: "scroll", scroll_to: "scroll", wait: "wait", hover: "hover", zoom: "zoom" };
+const DEVTOOLS_ACT = { click: "click", "click at": "click", "type text": "typed", "press key": "key", "take screenshot": "screenshot", hover: "hover", "wait for": "wait", "evaluate script": "script", "take snapshot": "read", fill: "form", "fill form": "form", "list pages": "tab", "select page": "tab" };
 const LOCAL_ACT = { Read: "file", Edit: "edit", Write: "edit", MultiEdit: "edit", NotebookEdit: "edit", Bash: "command", Grep: "search", Glob: "search", TodoWrite: "todo" };
 
 function actOf(text) {
@@ -3285,17 +3286,18 @@ function actOf(text) {
   const name = cut < 0 ? rest : rest.slice(0, cut);
   const detail = cut < 0 ? "" : rest.slice(cut + 3);
   const count = (k, n = 1) => ({ t: "count", k, n, chrome, step: ACT_WORDS[k][2] || (chrome ? rest : text) });
-  if (name === "navigate") {
+  if (name === "navigate" || name === "navigate page" || name === "new page") {
     const url = pageURL(text);
     if (url) return { t: "page", url };
     if (detail === "back" || detail === "forward") return count(detail);
-    return { t: "keep" };
+    return name === "navigate" ? { t: "keep" } : count("browser");
   }
   if (!chrome) return LOCAL_ACT[name] ? count(LOCAL_ACT[name]) : { t: "keep" };
   if (name === "computer") {
     if (/click|mouse/.test(detail)) return count("click");
     return count(COMPUTER_ACT[detail] || "browser");
   }
+  if (DEVTOOLS_ACT[name]) return count(DEVTOOLS_ACT[name]);
   if (name === "find") return { t: "find", q: detail };
   if (name === "javascript tool") return count("script");
   if (name === "read page" || name === "get page text") return count("read");

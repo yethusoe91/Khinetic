@@ -51,14 +51,24 @@ type resultBlock struct {
 	} `json:"source"`
 }
 
+const devtoolsPrefix = "mcp__chrome-devtools__"
+
+// chromeTool reports whether name is a browser tool, from the Claude in
+// Chrome extension (subscription runs) or chrome-devtools-mcp (API-key runs).
 func chromeTool(name string) (string, bool) {
-	return strings.CutPrefix(name, "mcp__claude-in-chrome__")
+	if short, ok := strings.CutPrefix(name, "mcp__claude-in-chrome__"); ok {
+		return short, true
+	}
+	return strings.CutPrefix(name, devtoolsPrefix)
 }
 
 func toolMeta(name string, input json.RawMessage) ToolMeta {
 	short, ok := chromeTool(name)
 	if !ok {
 		return ToolMeta{}
+	}
+	if strings.HasPrefix(name, devtoolsPrefix) {
+		return ToolMeta{Say: devtoolsSay(short, input)}
 	}
 	var m map[string]any
 	_ = json.Unmarshal(input, &m)
@@ -139,6 +149,78 @@ func chromeSay(short string, input json.RawMessage) string {
 	}
 	if strings.HasPrefix(short, "tabs_") {
 		return ""
+	}
+	return strings.ReplaceAll(short, "_", " ")
+}
+
+// devtoolsSay turns a chrome-devtools-mcp call into a short readable step.
+func devtoolsSay(short string, input json.RawMessage) string {
+	var m map[string]any
+	_ = json.Unmarshal(input, &m)
+	str := func(k string) string { v, _ := m[k].(string); return v }
+	switch short {
+	case "click", "click_at":
+		if d, _ := m["dblClick"].(bool); d {
+			return "Double-clicked"
+		}
+		return "Clicked"
+	case "hover":
+		return "Hovered"
+	case "drag":
+		return "Dragged"
+	case "fill":
+		return fmt.Sprintf("Set a field to “%s”", clip(str("value"), 60))
+	case "fill_form":
+		if list, _ := m["elements"].([]any); len(list) > 1 {
+			return fmt.Sprintf("Filled %d fields", len(list))
+		}
+		return "Filled a field"
+	case "type_text":
+		return fmt.Sprintf("Typed “%s”", clip(str("text"), 60))
+	case "press_key":
+		return "Pressed " + clip(str("key"), 40)
+	case "upload_file":
+		return "Uploaded a file"
+	case "handle_dialog":
+		if str("action") == "dismiss" {
+			return "Dismissed a dialog"
+		}
+		return "Accepted a dialog"
+	case "navigate_page":
+		switch t := str("type"); t {
+		case "back", "forward":
+			return "Went " + t
+		case "reload":
+			return "Reloaded the page"
+		}
+		if u := str("url"); u != "" {
+			return "Opened " + clip(u, 120)
+		}
+	case "new_page":
+		if u := str("url"); u != "" {
+			return "Opened " + clip(u, 120) + " in a new tab"
+		}
+	case "close_page":
+		return "Closed a tab"
+	case "list_pages", "select_page":
+		return ""
+	case "take_screenshot":
+		return "Took a screenshot"
+	case "take_snapshot":
+		return "Read the page"
+	case "evaluate_script":
+		return "Ran a script"
+	case "wait_for":
+		if t := str("text"); t != "" {
+			return fmt.Sprintf("Waited for “%s”", clip(t, 60))
+		}
+		return "Waited"
+	case "list_console_messages", "get_console_message":
+		return "Read the console"
+	case "list_network_requests", "get_network_request":
+		return "Read network requests"
+	case "resize_page":
+		return "Resized the page"
 	}
 	return strings.ReplaceAll(short, "_", " ")
 }

@@ -59,7 +59,7 @@ func taskPrompt(c Card) string {
 
 func activityLabel(tool string) string {
 	tool = strings.TrimPrefix(tool, "mcp__khinetic__")
-	if t, ok := strings.CutPrefix(tool, "mcp__claude-in-chrome__"); ok {
+	if t, ok := chromeTool(tool); ok {
 		return "in Chrome: " + strings.ReplaceAll(t, "_", " ")
 	}
 	if strings.HasPrefix(tool, "mcp__") {
@@ -286,6 +286,39 @@ func findClaude() string {
 	return ""
 }
 
+// findDevtools finds chrome-devtools-mcp, which drives the user's open Chrome
+// for API-key runs (--chrome needs a claude.ai subscription). A var so tests
+// can stub it.
+var findDevtools = func() string {
+	if p, err := exec.LookPath("chrome-devtools-mcp"); err == nil {
+		return p
+	}
+	home, _ := os.UserHomeDir()
+	for _, p := range []string{
+		filepath.Join(home, ".npm-global/bin/chrome-devtools-mcp"),
+		filepath.Join(home, ".local/bin/chrome-devtools-mcp"),
+		"/opt/homebrew/bin/chrome-devtools-mcp",
+		"/usr/local/bin/chrome-devtools-mcp",
+	} {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	return ""
+}
+
+// devtoolsServer is the MCP config for chrome-devtools-mcp in auto-connect
+// mode. Its folder goes first on PATH so `env node` finds the node it was
+// installed with, even when the app starts with a short PATH.
+func devtoolsServer(bin string) map[string]any {
+	return map[string]any{
+		"type":    "stdio",
+		"command": bin,
+		"args":    []string{"--autoConnect"},
+		"env":     map[string]string{"PATH": filepath.Dir(bin) + string(os.PathListSeparator) + agentPATH()},
+	}
+}
+
 func claudeEnv(apiKey string) []string {
 	out := []string{}
 	for _, kv := range os.Environ() {
@@ -417,6 +450,13 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 	if err != nil {
 		return err
 	}
+	apiKey := loadAPIKey(r.dataDir)
+	devtools := ""
+	if p.Chrome && apiKey != "" {
+		if devtools = findDevtools(); devtools == "" {
+			return errors.New("Chrome with an API key needs chrome-devtools-mcp: install it with `npm i -g chrome-devtools-mcp`, then turn on remote debugging in Chrome at chrome://inspect/#remote-debugging")
+		}
+	}
 
 	r.mu.Lock()
 	if r.closed {
@@ -466,9 +506,13 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 		emit("title", map[string]string{"title": t})
 	}
 
-	mcp, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
+	servers := map[string]any{
 		"khinetic": map[string]any{"type": "http", "url": fmt.Sprintf("%s/mcp/%d/%d", r.baseURL, p.ID, s.ID)},
-	}})
+	}
+	if devtools != "" {
+		servers["chrome-devtools"] = devtoolsServer(devtools)
+	}
+	mcp, _ := json.Marshal(map[string]any{"mcpServers": servers})
 	args := []string{"-p",
 		"--output-format", "stream-json",
 		"--input-format", "stream-json",
@@ -487,7 +531,9 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 	if pp := projectPluginDir(r.dataDir, p.ID); hasSkills(filepath.Join(pp, "skills")) {
 		args = append(args, "--plugin-dir", pp)
 	}
-	if p.Chrome {
+	if devtools != "" {
+		args = append(args, "--allowedTools", "mcp__chrome-devtools")
+	} else if p.Chrome {
 		args = append(args, "--chrome", "--allowedTools", "mcp__claude-in-chrome")
 	}
 	if p.Model != "" {
@@ -502,7 +548,7 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
-	cmd.Env = claudeEnv(loadAPIKey(r.dataDir))
+	cmd.Env = claudeEnv(apiKey)
 	killGroup(cmd)
 	stdin, memTop := r.memoryPrompt(p, s, prompt)
 	pipe, err := cmd.StdinPipe()
