@@ -598,6 +598,14 @@ type floorAgent struct {
 	UpdatedAt string `json:"updated_at"`
 }
 
+func newFloorAgent(s Session, active map[int64]RunState) floorAgent {
+	fa := floorAgent{SessionID: s.ID, ProjectID: s.ProjectID, Title: s.Title, Agent: s.Agent, Icon: s.Icon, State: "idle", UpdatedAt: s.UpdatedAt}
+	if st, running := active[s.ID]; running {
+		fa.State, fa.Activity, fa.Seconds = "working", st.Activity, int(time.Since(st.StartedAt).Seconds())
+	}
+	return fa
+}
+
 func (a *App) floor(w http.ResponseWriter, r *http.Request) {
 	ps, err := a.store.Projects()
 	if err != nil {
@@ -611,13 +619,14 @@ func (a *App) floor(w http.ResponseWriter, r *http.Request) {
 	type room struct {
 		Project
 		Agents []floorAgent   `json:"agents"`
+		Chats  []floorAgent   `json:"chats"`
 		Counts map[string]int `json:"counts"`
 	}
 	out := []room{}
 	cutoff := time.Now().Add(-72 * time.Hour).UTC().Format(time.RFC3339)
 	for _, p := range ps {
-		rm := room{Project: p, Agents: []floorAgent{}, Counts: map[string]int{}}
-		ss, _ := a.store.RecentSessions(p.ID, cutoff, 6)
+		rm := room{Project: p, Agents: []floorAgent{}, Chats: []floorAgent{}, Counts: map[string]int{}}
+		ss, _ := a.store.RecentSessions(p.ID, cutoff, 6, false)
 		seen := map[int64]bool{}
 		for _, s := range ss {
 			seen[s.ID] = true
@@ -632,11 +641,11 @@ func (a *App) floor(w http.ResponseWriter, r *http.Request) {
 		}
 		sort.SliceStable(ss, func(i, j int) bool { return ss[i].UpdatedAt > ss[j].UpdatedAt })
 		for _, s := range ss {
-			fa := floorAgent{SessionID: s.ID, ProjectID: p.ID, Title: s.Title, Agent: s.Agent, Icon: s.Icon, State: "idle", UpdatedAt: s.UpdatedAt}
-			if st, running := active[s.ID]; running {
-				fa.State, fa.Activity, fa.Seconds = "working", st.Activity, int(time.Since(st.StartedAt).Seconds())
-			}
-			rm.Agents = append(rm.Agents, fa)
+			rm.Agents = append(rm.Agents, newFloorAgent(s, active))
+		}
+		mains, _ := a.store.RecentSessions(p.ID, cutoff, 4, true)
+		for _, s := range mains {
+			rm.Chats = append(rm.Chats, newFloorAgent(s, active))
 		}
 		if counts, err := a.store.CardCounts(p.ID); err == nil {
 			rm.Counts = counts

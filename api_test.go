@@ -326,3 +326,39 @@ func TestFloorCountsAndRecentChats(t *testing.T) {
 		t.Fatalf("want 6 recent chats, got %d", len(rooms[0].Agents))
 	}
 }
+
+func TestFloorKeepsMainChatsWhenTasksAreNewer(t *testing.T) {
+	a := newTestApp(t)
+	p := mustProject(t, a.store, "Shop")
+	card := mustCard(t, a.store, p.ID, "Check login", "doing")
+	session := func(title string, card *int64, at string) Session {
+		s, err := a.store.CreateSession(p.ID, title, "qa", card)
+		if err != nil {
+			t.Fatal(err)
+		}
+		when, _ := time.ParseDuration(at)
+		if _, err := a.store.db.Exec(`UPDATE sessions SET updated_at=? WHERE id=?`, time.Now().Add(-when).UTC().Format(time.RFC3339), s.ID); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	lead := session("Plan the release", nil, "5h")
+	pinned := session("Pinned task", &card.ID, "4h")
+	if _, err := a.store.db.Exec(`UPDATE sessions SET pinned=1 WHERE id=?`, pinned.ID); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 8; i++ {
+		session("task", &card.ID, "1h")
+	}
+	var rooms []struct {
+		Agents []floorAgent `json:"agents"`
+		Chats  []floorAgent `json:"chats"`
+	}
+	do(t, a.routes(), "GET", "/api/floor", nil).json(t, &rooms)
+	if len(rooms) != 1 || len(rooms[0].Agents) != 6 {
+		t.Fatalf("floor: %+v", rooms)
+	}
+	if c := rooms[0].Chats; len(c) != 2 || c[0].SessionID != pinned.ID || c[1].SessionID != lead.ID {
+		t.Fatalf("chats: %+v", c)
+	}
+}

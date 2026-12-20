@@ -1081,6 +1081,9 @@ html:not([data-theme="rose"]) button.primary { box-shadow: 0 8px 24px -10px var(
 .menu.tasks-menu { width: min(440px, 86vw); max-height: 60vh; overflow-y: auto; }
 .tasks-menu .task-row { padding: 9px 10px; border-radius: 10px; }
 .tasks-menu .task-row:hover, .tasks-menu .task-row:focus-visible { background: var(--chip); color: var(--ink); }
+.tasks-menu .task-more { align-self: flex-start; height: 28px; margin-left: 2px; padding: 0 8px; color: var(--muted); font-size: 12px; }
+.tasks-menu .old-run { margin-left: 10px; padding: 7px 10px; }
+.tasks-menu .old-run .task-t { color: var(--ink-2); font-weight: 500; }
 #tasksDD summary { display: inline-flex; align-items: center; gap: 8px; width: auto; height: 36px; padding: 0 12px; border-radius: 12px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .chat-back { display: inline-flex; gap: 5px; max-width: 100%; font-size: 12px; font-weight: 600; color: var(--accent-ink); }
 .chat-back span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

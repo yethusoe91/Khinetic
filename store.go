@@ -384,8 +384,8 @@ func (s *Store) Sessions(projectID int64) ([]Session, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) RecentSessions(projectID int64, since string, limit int) ([]Session, error) {
-	rows, err := s.db.Query(`SELECT `+sessionCols+` FROM sessions WHERE project_id=? AND updated_at>=? ORDER BY updated_at DESC LIMIT ?`, projectID, since, limit)
+func (s *Store) RecentSessions(projectID int64, since string, limit int, mainOnly bool) ([]Session, error) {
+	rows, err := s.db.Query(`SELECT `+sessionCols+` FROM sessions WHERE project_id=? AND updated_at>=? AND (NOT ? OR card_id IS NULL OR pinned) ORDER BY updated_at DESC LIMIT ?`, projectID, since, mainOnly, limit)
 	if err != nil {
 		return nil, err
 	}

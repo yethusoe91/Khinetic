@@ -693,6 +693,39 @@ await uc("24 Main chats only in the list, tasks inside, settings sections fit", 
   return `task #${card.id} shown live in chat ${lead.id}, hidden from the list; 5 settings sections`;
 });
 
+await uc("26 Repeat runs of a card share one row, home and overview show main chats", async () => {
+  const all = await api(`/api/projects/${ctx.pid}/sessions`);
+  const first = all.find(s => s.title.includes("logout") && s.parent_id);
+  const lead = first.parent_id;
+  await go(`#/p/${ctx.pid}/chat/${lead}`);
+  await waitFor("document.querySelector('#tasksDD summary')?.textContent.includes('Tasks 1')", "one task");
+  check(!(await ev("!!document.querySelector('#tasksDD .task-more')")), "other runs offered after a single run");
+  await type("#input", `Please start card #${first.card_id} again`);
+  await enter();
+  await waitFor("document.querySelector('#tasksDD .task-more')?.textContent === 'Show 1 other run'", "other run offered", 15000);
+  await waitFor(`fetch('/api/projects/${ctx.pid}/sessions').then(r => r.json()).then(l => l.every(s => !s.running))`, "runs finished", 15000);
+  await sleep(600);
+  check(await ev("document.querySelector('#tasksDD summary').textContent.includes('Tasks 1')"), "counted twice");
+  await ev("document.querySelector('#tasksDD summary').click()");
+  await ev("document.querySelector('#tasksDD .task-more').click()");
+  check(await ev("document.querySelector('#tasksDD details').open"), "menu closed");
+  const rows = await ev("[...document.querySelectorAll('#tasksDD .task-row')].map(a => +a.href.split('/').pop())");
+  const runs = (await api(`/api/projects/${ctx.pid}/sessions`)).filter(s => s.card_id === first.card_id);
+  check(rows.length === 2 && rows[0] === Math.max(...runs.map(s => s.id)) && rows[1] === first.id, "rows " + rows);
+  await sleep(200); await shot("26-runs");
+  const tasks = (await api(`/api/projects/${ctx.pid}/sessions`)).filter(s => s.card_id && !s.pinned).map(s => s.id);
+  await go("#/");
+  await waitFor(`document.querySelector('#homeNow .resume[data-sid="${lead}"]')`, "main chat on home");
+  const home = await ev("[...document.querySelectorAll('#homeNow .resume')].map(a => +a.dataset.sid)");
+  check(!home.some(id => tasks.includes(id)), "task chat on home " + home);
+  await shot("26-home");
+  await go(`#/p/${ctx.pid}/overview`);
+  await waitFor(`document.querySelector('.ov-list a.rc[href$="/chat/${lead}"]')`, "main chat on overview");
+  const ov = await ev("[...document.querySelectorAll('.ov-list a.rc')].map(a => +a.href.split('/').pop())");
+  check(!ov.some(id => tasks.includes(id)), "task chat on overview " + ov);
+  return `2 runs in one row; home ${home.length} and overview ${ov.length} main chats`;
+});
+
 await uc("25 Update notice links to what's new", async () => {
   await go("#/floor");
   const mini = await ev("document.body.classList.contains('side-mini')");

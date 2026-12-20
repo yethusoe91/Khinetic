@@ -1493,9 +1493,9 @@ function greeting(d = new Date()) {
 }
 
 function homeNowHTML(rooms) {
-  const all = rooms.flatMap(r => r.agents.map(a => ({ r, a })));
-  const live = all.filter(x => x.a.state === "working");
-  const recent = all.filter(x => x.a.state !== "working").sort((x, y) => (y.a.updated_at || "").localeCompare(x.a.updated_at || "")).slice(0, Math.max(0, 4 - live.length));
+  const from = key => rooms.flatMap(r => r[key].map(a => ({ r, a })));
+  const live = from("agents").filter(x => x.a.state === "working");
+  const recent = from("chats").filter(x => x.a.state !== "working").sort((x, y) => (y.a.updated_at || "").localeCompare(x.a.updated_at || "")).slice(0, Math.max(0, 4 - live.length));
   const tile = ({ r, a }) => {
     const working = a.state === "working";
     return `<a class="resume${working ? " live" : ""} ${pc(a.agent)}" href="#/p/${r.id}/chat/${a.session_id}" data-sid="${a.session_id}">
@@ -1997,14 +1997,14 @@ async function homeView() {
     const now = $("#homeNow");
     if (!now) return;
     state.floor = rooms;
-    if (rooms.map(r => r.id).join() !== state.projects.map(p => p.id).join()) state.projects = rooms.map(({ agents, counts, ...p }) => p);
+    if (rooms.map(r => r.id).join() !== state.projects.map(p => p.id).join()) state.projects = rooms.map(({ agents, chats, counts, ...p }) => p);
     drawProjectList();
     if (!rooms.length) {
       main.querySelector(".home-grid").innerHTML = `<div class="empty"><div class="empty-icon">${svg(ICON.sprout, 26)}</div><h3>Nothing here yet</h3><p>Create a project and its agents will show up here.</p><button type="button" class="primary" id="firstProject">New project</button></div>`;
       $("#firstProject").onclick = newProject;
       return;
     }
-    const nowSig = JSON.stringify(rooms.map(r => r.agents.map(a => [a.session_id, a.state, a.activity, a.title])));
+    const nowSig = JSON.stringify(rooms.map(r => [...r.agents, ...r.chats].map(a => [a.session_id, a.state, a.activity, a.title])));
     if (nowSig !== lastNow) { lastNow = nowSig; now.innerHTML = homeNowHTML(rooms); line(); }
     else rooms.forEach(r => r.agents.forEach(a => { const t = now.querySelector(`[data-sid="${a.session_id}"] .home-time`); if (t) t.textContent = dur(a.seconds); }));
     const projSig = JSON.stringify(rooms.map(r => [r.id, r.name, r.emoji, r.counts, r.agents.filter(a => a.state === "working").length]));
@@ -2050,7 +2050,7 @@ async function floorView(filter = "") {
     try { rooms = await api("GET", "/api/floor"); } catch (err) { if (el && !last) { errorState(el, err, route); last = "error"; } return; }
     if (!el) return;
     state.floor = rooms;
-    if (rooms.map(r => r.id).join() !== state.projects.map(p => p.id).join()) state.projects = rooms.map(({ agents, counts, ...p }) => p);
+    if (rooms.map(r => r.id).join() !== state.projects.map(p => p.id).join()) state.projects = rooms.map(({ agents, chats, counts, ...p }) => p);
     drawProjectList();
     const sum = k => rooms.reduce((n, r) => n + (r.counts[k] || 0), 0);
     const working = rooms.reduce((n, r) => n + r.agents.filter(a => a.state === "working").length, 0);
@@ -2140,7 +2140,8 @@ async function overviewView(p, pane) {
     const pct = total ? Math.round(c.done * 100 / total) : 0;
     const needs = cards.filter(x => x.column === "qa" || (x.kind === "bug" && x.column !== "done"))
       .sort((x, y) => (x.column === "qa" ? 0 : 1) - (y.column === "qa" ? 0 : 1) || y.id - x.id).map(x => ({ r: p, c: x }));
-    const chats = [...sessions].sort((a, b) => (live.has(b.id) - live.has(a.id)) || b.updated_at.localeCompare(a.updated_at)).slice(0, 6);
+    sessions.forEach(s => { if (s.parent_id && live.has(s.id)) live.add(s.parent_id); });
+    const chats = sessions.filter(s => !s.card_id || s.pinned).sort((a, b) => (live.has(b.id) - live.has(a.id)) || b.updated_at.localeCompare(a.updated_at)).slice(0, 6);
     const def = p.default_agent && state.meta.personas.some(x => x.key === p.default_agent) ? p.default_agent : "";
     const nextUp = scheds.filter(x => !x.paused && x.next_at).sort((a, b) => a.next_at.localeCompare(b.next_at))[0];
     el.innerHTML = `<section class="ov-head">
@@ -2597,9 +2598,18 @@ function taskState(s) {
   return ["old", CARD_COL[c.column] || c.column];
 }
 
+function taskRuns(sid) {
+  const byCard = new Map();
+  for (const s of tasksOf(sid)) byCard.set(s.card_id, [...(byCard.get(s.card_id) || []), s]);
+  return [...byCard.values()].map(runs => {
+    const top = runs.find(s => s.running) || runs[0];
+    return { top, older: runs.filter(s => s !== top) };
+  });
+}
+
 function taskCounts(sid) {
   const n = { working: 0, needs: 0, total: 0 };
-  for (const s of tasksOf(sid)) { n.total++; const [k] = taskState(s); if (k in n) n[k]++; }
+  for (const { top } of taskRuns(sid)) { n.total++; const [k] = taskState(top); if (k in n) n[k]++; }
   return n;
 }
 
@@ -2612,7 +2622,20 @@ function taskInner(s) {
 
 function taskForCard(sid, card) {
   const all = (state.tasks?.sessions || []).filter(s => s.card_id === card);
-  return all.find(s => s.parent_id === sid) || all[0];
+  return taskRuns(sid).find(t => t.top.card_id === card)?.top || all[0];
+}
+
+const openRuns = new Set();
+
+function taskMenuHTML(p, sid) {
+  const href = s => `href="#/p/${p.id}/chat/${s.id}"`;
+  return taskRuns(sid).map(({ top, older }) => {
+    const row = `<a class="task-row" role="menuitem" ${href(top)}>${taskInner(top)}</a>`;
+    if (!older.length) return row;
+    const open = openRuns.has(top.card_id);
+    return row + `<button type="button" class="task-more" role="menuitem" data-runs="${top.card_id}" aria-expanded="${open}">${open ? "Hide" : "Show"} ${older.length} other run${older.length === 1 ? "" : "s"}</button>` +
+      (open ? older.map(s => `<a class="task-row old-run" role="menuitem" ${href(s)}><span class="task-t">${esc(persona(s.agent).name)} · ${ago(s.updated_at)}</span>${s.running ? `<i class="task-st working">Working</i>` : ""}</a>`).join("") : "");
+  }).join("");
 }
 
 function fillTasks(p, sid) {
@@ -2621,7 +2644,16 @@ function fillTasks(p, sid) {
     dd.hidden = !n.total;
     const note = taskNote(n);
     setHTML($("summary", dd), `${svg(ICON.lines, 15)}<span>Tasks ${n.total}</span>${note ? `<i class="task-st ${n.working ? "working" : "needs"}">${note}</i>` : ""}`);
-    setHTML($(".menu", dd), tasksOf(sid).map(s => `<a class="task-row" role="menuitem" href="#/p/${p.id}/chat/${s.id}">${taskInner(s)}</a>`).join(""));
+    const menu = $(".menu", dd);
+    setHTML(menu, taskMenuHTML(p, sid));
+    menu.onclick = e => {
+      const card = +e.target.closest("[data-runs]")?.dataset.runs;
+      if (!card) return;
+      e.stopPropagation();
+      if (!openRuns.delete(card)) openRuns.add(card);
+      setHTML(menu, taskMenuHTML(p, sid));
+      $(`[data-runs="${card}"]`, menu)?.focus();
+    };
   }
   $$("#msgs .task-row[data-card]").forEach(a => {
     const s = taskForCard(sid, +a.dataset.card);
