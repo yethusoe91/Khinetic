@@ -693,6 +693,22 @@ await uc("24 Main chats only in the list, tasks inside, settings sections fit", 
   return `task #${card.id} shown live in chat ${lead.id}, hidden from the list; 5 settings sections`;
 });
 
+await uc("25 Update notice links to what's new", async () => {
+  await go("#/floor");
+  const mini = await ev("document.body.classList.contains('side-mini')");
+  await ev("document.body.classList.remove('side-mini')");
+  for (const s of ["countdown", "ready"]) {
+    await ev(`window.khUpdate({ state: "${s}", version: "9.9.9", seconds: 10 })`);
+    check(await ev("document.querySelector('#updateBox a')?.href.endsWith('/releases/tag/v9.9.9') && document.querySelector('#updateBox a').offsetParent !== null"), `no link while ${s}`);
+    check(await ev("!!document.querySelector('#updateBox [data-up=now]')"), `no restart button while ${s}`);
+  }
+  await sleep(400); await shot("25-update");
+  await ev("window.khUpdate({ state: 'idle' })");
+  check(await ev("document.querySelector('#updateBox').hidden"), "notice stays");
+  await ev(`document.body.classList.toggle('side-mini', ${mini})`);
+  return "link shown during the countdown and when ready";
+});
+
 await uc("23 Delete the project", async () => {
   await go(`#/p/${ctx.pid}/settings`);
   await ev("document.querySelector('#delProj').click()");

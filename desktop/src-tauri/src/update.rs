@@ -21,6 +21,7 @@ const RESTART_PAUSE: Duration = Duration::from_secs(2);
 const COUNTDOWN: Duration = Duration::from_secs(10);
 const HOLD_FOR: Duration = Duration::from_secs(3);
 const TICK: Duration = Duration::from_millis(250);
+const NOTES_SHOWN: usize = 8;
 
 pub const MENU_ID: &str = "update";
 const CHECK_LABEL: &str = "Check for Updates…";
@@ -139,7 +140,7 @@ fn check(app: &AppHandle, manual: bool) {
         };
         let version = update.version.clone();
         if let Some(local) = LOCAL_BUILD
-            && !replace_local(app, local, &version)
+            && !replace_local(app, local, &version, update.body.as_deref())
         {
             return Err(String::new());
         }
@@ -204,11 +205,31 @@ fn check(app: &AppHandle, manual: bool) {
     }
 }
 
-fn replace_local(app: &AppHandle, local: &str, version: &str) -> bool {
+fn whats_new(notes: Option<&str>) -> String {
+    let lines: Vec<&str> = notes
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    if lines.is_empty() {
+        return String::new();
+    }
+    let shown: Vec<String> = lines
+        .iter()
+        .take(NOTES_SHOWN)
+        .map(|l| l.strip_prefix("- ").map_or_else(|| l.to_string(), |t| format!("• {t}")))
+        .collect();
+    let more = if lines.len() > NOTES_SHOWN { "\n…" } else { "" };
+    format!("\n\nWhat's new:\n{}{more}", shown.join("\n"))
+}
+
+fn replace_local(app: &AppHandle, local: &str, version: &str, notes: Option<&str>) -> bool {
     dialog(
         app,
         &format!(
-            "This is a local build ({local}). Installing Khinetic {version} replaces it, and changes that aren't in that release go away."
+            "This is a local build ({local}). Installing Khinetic {version} replaces it, and changes that aren't in that release go away.{}",
+            whats_new(notes)
         ),
     )
     .title("Replace your local build?")
@@ -379,6 +400,16 @@ mod tests {
         assert!(c.idle(None));
         assert!(!c.idle(Some(2)));
         assert!(!c.idle(None));
+    }
+
+    #[test]
+    fn notes_are_listed_and_capped() {
+        assert_eq!(whats_new(None), "");
+        assert_eq!(whats_new(Some("\n \n")), "");
+        assert_eq!(whats_new(Some("- One\n\n- Two\n")), "\n\nWhat's new:\n• One\n• Two");
+        let long = whats_new(Some(&"- x\n".repeat(NOTES_SHOWN + 1)));
+        assert_eq!(long.matches('•').count(), NOTES_SHOWN);
+        assert!(long.ends_with("\n…"));
     }
 
     #[test]

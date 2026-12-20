@@ -15,6 +15,8 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Read the release notes
+        run: sh scripts/release-notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
       - run: go vet ./... && go test ./...
       - name: Build
         run: |
@@ -24,10 +26,6 @@ jobs:
             tar -czf dist/khinetic-darwin-$arch.tar.gz -C dist/$arch khinetic
           done
           cd dist && shasum -a 256 khinetic-darwin-*.tar.gz > checksums.txt && cat checksums.txt
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/khinetic-darwin-*.tar.gz dist/checksums.txt --title "$GITHUB_REF_NAME" --generate-notes
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -87,7 +85,7 @@ jobs:
               xcrun stapler validate "$dmg"
             fi
           fi
-      - name: Publish desktop app
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -95,8 +93,12 @@ jobs:
           V="${GITHUB_REF_NAME#v}"
           URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/Khinetic.app.tar.gz"
           SIG="$(cat "$B/macos/Khinetic.app.tar.gz.sig")"
-          jq -n --arg v "$V" --arg url "$URL" --arg sig "$SIG" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            '{version: $v, pub_date: $date, platforms: {"darwin-aarch64": {url: $url, signature: $sig}, "darwin-x86_64": {url: $url, signature: $sig}}}' > latest.json
+          jq -n --arg v "$V" --arg url "$URL" --arg sig "$SIG" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --rawfile notes "$RUNNER_TEMP/notes.md" \
+            '{version: $v, notes: $notes, pub_date: $date, platforms: {"darwin-aarch64": {url: $url, signature: $sig}, "darwin-x86_64": {url: $url, signature: $sig}}}' > latest.json
           dmg=$(ls "$B/dmg/"*.dmg)
           cp "$dmg" Khinetic.dmg
-          gh release upload "$GITHUB_REF_NAME" "$B/macos/Khinetic.app.tar.gz" "$dmg" Khinetic.dmg latest.json
+          set -- dist/khinetic-darwin-arm64.tar.gz dist/khinetic-darwin-amd64.tar.gz dist/checksums.txt "$B/macos/Khinetic.app.tar.gz" "$dmg" Khinetic.dmg latest.json
+          for f in "$@"; do
+            test -s "$f" || { echo "::error::$f is missing or empty"; exit 1; }
+          done
+          gh release create "$GITHUB_REF_NAME" "$@" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes

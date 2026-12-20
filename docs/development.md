@@ -92,7 +92,9 @@ Flags:
 
 ## Release
 
-Push a tag such as `v0.1.0`. The release workflow tests, builds `khinetic-darwin-arm64` and `khinetic-darwin-amd64`, and publishes them with `checksums.txt`, then builds, signs and notarizes the desktop app (see [Updates](#updates)). The install script needs the repository (or its releases) to be public.
+List changes under `## Next` in `CHANGELOG.md` as you make them. To release, rename that heading to the version (`## v0.1.0`), commit, and push a tag with the same name. Check the notes first with `sh scripts/release-notes.sh v0.1.0`; the workflow stops at once if they are missing.
+
+The release workflow tests, builds `khinetic-darwin-arm64` and `khinetic-darwin-amd64`, then builds, signs and notarizes the desktop app (see [Updates](#updates)). It publishes everything in one last step, so if any part fails the previous release stays the latest. The install script needs the repository (or its releases) to be public.
 
 ## Test
 

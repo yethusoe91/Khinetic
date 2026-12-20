@@ -928,6 +928,7 @@ body.side-mini .side-search .label { display: none; }
 .side-update small { color: var(--ink-2); }
 .side-update button { margin-top: 6px; align-self: flex-start; height: 30px; padding: 0 14px; border-radius: 10px; font-size: 12.5px; }
 body.side-mini .side-update:not(.app-up) { display: none; }
+.side-update a { align-self: flex-start; color: var(--accent); }
 .side-update-acts { display: flex; gap: 6px; flex-wrap: wrap; }
 .side-update-acts button { margin-top: 6px; }
 body.side-mini .side-update.app-up { position: relative; box-sizing: border-box; width: 34px; height: 34px; margin: 12px auto 0; padding: 0; border: 0; border-radius: 50%; background: conic-gradient(var(--accent) calc(var(--pct, 0) * 1%), var(--accent-soft) 0); }

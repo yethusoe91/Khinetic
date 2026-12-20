@@ -4887,7 +4887,7 @@ async function loadUpdate(given) {
   if (appUpdatesItself && state.appUpdate) { drawAppUpdate(); return; }
   if (!u || !u.available || appUpdatesItself) { box.hidden = true; return; }
   box.hidden = false;
-  box.innerHTML = `<b>Khinetic ${esc(u.latest)} is available</b><small>You have ${esc(u.current)}.</small>` +
+  box.innerHTML = `<b>Khinetic ${esc(u.latest)} is available</b><small>You have ${esc(u.current)}.</small>${whatsNew(u.latest)}` +
     (u.can_apply ? `<button type="button" class="primary" id="updateNow">Update</button>` : `<small>Run <code>khinetic update</code> in Terminal.</small>`);
   const btn = $("#updateNow", box);
   if (btn) btn.onclick = () => applyUpdate(u);
@@ -4910,6 +4910,9 @@ function appUpdateReply(action) {
   window.__TAURI_INTERNALS__?.invoke("update_reply", { action }).catch(() => {});
 }
 
+const RELEASE_PAGE = "https://github.com/yethusoe91/Khinetic/releases/tag/v";
+const whatsNew = version => `<a href="${RELEASE_PAGE}${encodeURIComponent(String(version || "").replace(/^v/, ""))}" target="_blank" rel="noopener">What's new</a>`;
+
 function drawAppUpdate() {
   const s = state.appUpdate, box = $("#updateBox");
   box.classList.remove("app-up");
@@ -4922,8 +4925,8 @@ function drawAppUpdate() {
     downloading: () => `<b>Downloading Khinetic ${v}…</b>${bar.html}`,
     installing: () => `<b>Installing Khinetic ${v}…</b><progress max="100" value="100"></progress><small>Khinetic restarts by itself when it's done.</small>`,
     waiting: () => `<b>Khinetic ${v} is ready</b><small>Restarts when ${!s.working ? "Khinetic answers again" : s.working === 1 ? "the working agent finishes" : `the ${s.working} working agents finish`}.</small>`,
-    countdown: () => `<b>Restarting for Khinetic ${v}${held ? "" : ` in ${s.seconds}s`}</b><small>${held ? "Waiting while you have unsent text. Send or clear it, or restart now." : "Anything unsent is kept waiting first."}</small><span class="side-update-acts"><button type="button" class="primary" data-up="now">Restart now</button><button type="button" data-up="later">Later</button></span>`,
-    ready: () => `<b>Khinetic ${v} is ready</b><small>It starts the next time Khinetic opens.</small><span class="side-update-acts"><button type="button" class="primary" data-up="now">Restart now</button></span>`,
+    countdown: () => `<b>Restarting for Khinetic ${v}${held ? "" : ` in ${s.seconds}s`}</b><small>${held ? "Waiting while you have unsent text. Send or clear it, or restart now." : "Anything unsent is kept waiting first."}</small><span class="side-update-acts"><button type="button" class="primary" data-up="now">Restart now</button><button type="button" data-up="later">Later</button></span>${whatsNew(s.version)}`,
+    ready: () => `<b>Khinetic ${v} is ready</b><small>It starts the next time Khinetic opens.</small><span class="side-update-acts"><button type="button" class="primary" data-up="now">Restart now</button></span>${whatsNew(s.version)}`,
     restarting: () => `<b>Restarting to Khinetic ${v}…</b><small>Back in a few seconds.</small>`,
   }[s.state];
   if (!body) { box.hidden = true; return; }
