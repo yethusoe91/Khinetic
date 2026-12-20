@@ -28,6 +28,7 @@ type Project struct {
 	PermissionMode string `json:"permission_mode"`
 	Model          string `json:"model"`
 	Chrome         bool   `json:"chrome"`
+	ChromeMode     string `json:"chrome_mode"` // API-key runs: "" separate test browser, "mine" the user's Chrome
 	MySetup        bool   `json:"my_setup"`
 	DefaultAgent   string `json:"default_agent"`
 	CreatedAt      string `json:"created_at"`
@@ -242,6 +243,7 @@ BEGIN UPDATE cards SET done_at=CASE WHEN NEW.col='done' THEN strftime('%Y-%m-%dT
 		`ALTER TABLE sticky ADD COLUMN color TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE sticky ADD COLUMN size_w INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE sticky ADD COLUMN size_h INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE projects ADD COLUMN chrome_mode TEXT NOT NULL DEFAULT ''`,
 		`UPDATE projects SET emoji='' WHERE emoji IN ('📁','🌱','🌷','🌿','🌙','💧','☁️') AND NOT EXISTS (SELECT 1 FROM counters WHERE name='default_icons')`,
 		`INSERT OR IGNORE INTO counters(name, value) VALUES ('default_icons', 1)`,
 	} {
@@ -275,7 +277,7 @@ func now() string { return time.Now().UTC().Format(time.RFC3339) }
 var ErrNotFound = errors.New("not found")
 
 func (s *Store) Projects() ([]Project, error) {
-	rows, err := s.db.Query(`SELECT id,name,dir,emoji,permission_mode,model,chrome,my_setup,default_agent,created_at FROM projects ORDER BY id`)
+	rows, err := s.db.Query(`SELECT id,name,dir,emoji,permission_mode,model,chrome,chrome_mode,my_setup,default_agent,created_at FROM projects ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +285,7 @@ func (s *Store) Projects() ([]Project, error) {
 	out := []Project{}
 	for rows.Next() {
 		var p Project
-		if err := rows.Scan(&p.ID, &p.Name, &p.Dir, &p.Emoji, &p.PermissionMode, &p.Model, &p.Chrome, &p.MySetup, &p.DefaultAgent, &p.CreatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Dir, &p.Emoji, &p.PermissionMode, &p.Model, &p.Chrome, &p.ChromeMode, &p.MySetup, &p.DefaultAgent, &p.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -293,8 +295,8 @@ func (s *Store) Projects() ([]Project, error) {
 
 func (s *Store) Project(id int64) (Project, error) {
 	var p Project
-	err := s.db.QueryRow(`SELECT id,name,dir,emoji,permission_mode,model,chrome,my_setup,default_agent,created_at FROM projects WHERE id=?`, id).
-		Scan(&p.ID, &p.Name, &p.Dir, &p.Emoji, &p.PermissionMode, &p.Model, &p.Chrome, &p.MySetup, &p.DefaultAgent, &p.CreatedAt)
+	err := s.db.QueryRow(`SELECT id,name,dir,emoji,permission_mode,model,chrome,chrome_mode,my_setup,default_agent,created_at FROM projects WHERE id=?`, id).
+		Scan(&p.ID, &p.Name, &p.Dir, &p.Emoji, &p.PermissionMode, &p.Model, &p.Chrome, &p.ChromeMode, &p.MySetup, &p.DefaultAgent, &p.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
 	}
@@ -307,16 +309,16 @@ func (s *Store) SaveProject(p Project) (Project, error) {
 	}
 	if p.ID == 0 {
 		p.CreatedAt = now()
-		res, err := s.db.Exec(`INSERT INTO projects(name,dir,emoji,permission_mode,model,chrome,my_setup,default_agent,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,
-			p.Name, p.Dir, p.Emoji, p.PermissionMode, p.Model, p.Chrome, p.MySetup, p.DefaultAgent, p.CreatedAt)
+		res, err := s.db.Exec(`INSERT INTO projects(name,dir,emoji,permission_mode,model,chrome,chrome_mode,my_setup,default_agent,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			p.Name, p.Dir, p.Emoji, p.PermissionMode, p.Model, p.Chrome, p.ChromeMode, p.MySetup, p.DefaultAgent, p.CreatedAt)
 		if err != nil {
 			return p, err
 		}
 		p.ID, _ = res.LastInsertId()
 		return p, nil
 	}
-	_, err := s.db.Exec(`UPDATE projects SET name=?,dir=?,emoji=?,permission_mode=?,model=?,chrome=?,my_setup=?,default_agent=? WHERE id=?`,
-		p.Name, p.Dir, p.Emoji, p.PermissionMode, p.Model, p.Chrome, p.MySetup, p.DefaultAgent, p.ID)
+	_, err := s.db.Exec(`UPDATE projects SET name=?,dir=?,emoji=?,permission_mode=?,model=?,chrome=?,chrome_mode=?,my_setup=?,default_agent=? WHERE id=?`,
+		p.Name, p.Dir, p.Emoji, p.PermissionMode, p.Model, p.Chrome, p.ChromeMode, p.MySetup, p.DefaultAgent, p.ID)
 	if err != nil {
 		return p, err
 	}

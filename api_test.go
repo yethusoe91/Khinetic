@@ -128,6 +128,8 @@ func TestAPIErrors(t *testing.T) {
 		{"empty project name", "POST", "/api/projects", map[string]any{"name": " "}, 400, nil},
 		{"bad json", "POST", "/api/projects", "{", 400, nil},
 		{"bad permission", "POST", "/api/projects", map[string]any{"name": "x", "permission_mode": "yolo"}, 400, nil},
+		{"bad chrome mode", "POST", "/api/projects", map[string]any{"name": "x", "chrome_mode": "other"}, 400, nil},
+		{"chrome mode mine", "POST", "/api/projects", map[string]any{"name": "x", "chrome": true, "chrome_mode": "mine"}, 200, nil},
 		{"bad folder", "POST", "/api/projects", map[string]any{"name": "x", "dir": "/no/such/folder"}, 400, nil},
 		{"empty card title", "POST", fmt.Sprintf("/api/projects/%d/cards", p.ID), map[string]any{"title": ""}, 400, nil},
 		{"bad card kind", "POST", fmt.Sprintf("/api/projects/%d/cards", p.ID), map[string]any{"title": "x", "kind": "epic"}, 400, nil},

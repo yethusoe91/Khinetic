@@ -307,15 +307,44 @@ var findDevtools = func() string {
 	return ""
 }
 
-// devtoolsServer is the MCP config for chrome-devtools-mcp in auto-connect
-// mode. Its folder goes first on PATH so `env node` finds the node it was
-// installed with, even when the app starts with a short PATH.
-func devtoolsServer(bin string) map[string]any {
+// chromeMine is the project Chrome mode that drives the user's own Chrome
+// (logins kept). Anything else starts a separate test browser.
+const chromeMine = "mine"
+
+// chromeAccessHint says how to let Khinetic reach the user's Chrome.
+const chromeAccessHint = "turn on Full Disk Access for Khinetic in System Settings → Privacy & Security, and turn on remote debugging in Chrome at chrome://inspect/#remote-debugging"
+
+// chromeFallbackNote goes in the chat when "Use my Chrome" can't be used.
+const chromeFallbackNote = "Can't reach your Chrome, using a separate test browser. To use your Chrome, " + chromeAccessHint + "."
+
+// devtoolsPortFile is where Chrome writes its remote-debugging port. macOS
+// blocks reading it without Full Disk Access. A var so tests can stub it.
+var devtoolsPortFile = func() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, "Library/Application Support/Google/Chrome/DevToolsActivePort")
+}
+
+// chromeRun is how an API-key run drives Chrome: bin is chrome-devtools-mcp
+// ("" for none), mine attaches to the user's Chrome, note is said in the chat.
+type chromeRun struct {
+	bin, note string
+	mine      bool
+}
+
+// devtoolsServer is the MCP config for chrome-devtools-mcp: auto-connect to
+// the user's Chrome, or with no flags its own Chrome and profile. Its folder
+// goes first on PATH so `env node` finds the node it was installed with, even
+// when the app starts with a short PATH.
+func devtoolsServer(c chromeRun) map[string]any {
+	args := []string{}
+	if c.mine {
+		args = append(args, "--autoConnect")
+	}
 	return map[string]any{
 		"type":    "stdio",
-		"command": bin,
-		"args":    []string{"--autoConnect"},
-		"env":     map[string]string{"PATH": filepath.Dir(bin) + string(os.PathListSeparator) + agentPATH()},
+		"command": c.bin,
+		"args":    args,
+		"env":     map[string]string{"PATH": filepath.Dir(c.bin) + string(os.PathListSeparator) + agentPATH()},
 	}
 }
 
@@ -505,6 +534,7 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 	}
 
 	claudeID := s.ClaudeID
+	r.chromeNote(s, devtools, emit)
 	runID, err := r.attempt(ctx, s, p, in, bin, dir, apiKey, devtools, emit)
 	if err != nil && isUsageLimit(err.Error()) && apiKey == "" && savedKey != "" && mode == keyOnLimit && ctx.Err() == nil {
 		// One re-run on the key, from where the chat was before this message.
@@ -516,6 +546,7 @@ func (r *Runner) RunInput(ctx context.Context, s Session, in RunInput, emit Emit
 		_, _ = r.store.AddMessage(s.ID, "system", limitNote)
 		emit("turn", map[string]bool{"more": true})
 		emit("system", map[string]string{"text": limitNote})
+		r.chromeNote(s, devtools, emit)
 		s.ClaudeID = claudeID
 		runID, err = r.attempt(ctx, s, p, in, bin, dir, savedKey, devtools, emit)
 	}
@@ -529,26 +560,45 @@ func (r *Runner) finished(runID int64) {
 	}
 }
 
-// chromeDevtools returns chrome-devtools-mcp's path when a Chrome project
-// runs on an API key (--chrome needs a subscription), else "".
-func chromeDevtools(p Project, apiKey string) (string, error) {
+// chromeDevtools picks chrome-devtools-mcp when a Chrome project runs on an
+// API key (--chrome needs a subscription); zero otherwise. "Use my Chrome"
+// falls back to a separate test browser, with a note, when Chrome's port file
+// can't be read (no Full Disk Access, or remote debugging off).
+func chromeDevtools(p Project, apiKey string) (chromeRun, error) {
 	if !p.Chrome || apiKey == "" {
-		return "", nil
+		return chromeRun{}, nil
 	}
-	if d := findDevtools(); d != "" {
-		return d, nil
+	c := chromeRun{bin: findDevtools()}
+	if c.bin == "" {
+		return chromeRun{}, errors.New("Chrome with an API key needs chrome-devtools-mcp: install it with `npm i -g chrome-devtools-mcp`")
 	}
-	return "", errors.New("Chrome with an API key needs chrome-devtools-mcp: install it with `npm i -g chrome-devtools-mcp`, then turn on remote debugging in Chrome at chrome://inspect/#remote-debugging")
+	if p.ChromeMode == chromeMine {
+		if _, err := os.ReadFile(devtoolsPortFile()); err == nil {
+			c.mine = true
+		} else {
+			c.note = chromeFallbackNote
+		}
+	}
+	return c, nil
+}
+
+// chromeNote tells the chat when a run uses a different browser than asked.
+func (r *Runner) chromeNote(s Session, c chromeRun, emit Emit) {
+	if c.note == "" {
+		return
+	}
+	_, _ = r.store.AddMessage(s.ID, "system", c.note)
+	emit("system", map[string]string{"text": c.note})
 }
 
 // attempt runs claude once for in and records it as one run. It returns the
 // run id (0 if none was started) so the caller can report it when done.
-func (r *Runner) attempt(ctx context.Context, s Session, p Project, in RunInput, bin, dir, apiKey, devtools string, emit Emit) (int64, error) {
+func (r *Runner) attempt(ctx context.Context, s Session, p Project, in RunInput, bin, dir, apiKey string, devtools chromeRun, emit Emit) (int64, error) {
 	prompt := in.Prompt
 	servers := map[string]any{
 		"khinetic": map[string]any{"type": "http", "url": fmt.Sprintf("%s/mcp/%d/%d", r.baseURL, p.ID, s.ID)},
 	}
-	if devtools != "" {
+	if devtools.bin != "" {
 		servers["chrome-devtools"] = devtoolsServer(devtools)
 	}
 	mcp, _ := json.Marshal(map[string]any{"mcpServers": servers})
@@ -570,7 +620,7 @@ func (r *Runner) attempt(ctx context.Context, s Session, p Project, in RunInput,
 	if pp := projectPluginDir(r.dataDir, p.ID); hasSkills(filepath.Join(pp, "skills")) {
 		args = append(args, "--plugin-dir", pp)
 	}
-	if devtools != "" {
+	if devtools.bin != "" {
 		args = append(args, "--allowedTools", "mcp__chrome-devtools")
 	} else if p.Chrome {
 		args = append(args, "--chrome", "--allowedTools", "mcp__claude-in-chrome")

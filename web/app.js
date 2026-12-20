@@ -4460,6 +4460,8 @@ function projectForm(p) {
       <label>Agent permissions<select name="permission_mode">${Object.entries(perms).map(([k, v]) => `<option value="${k}" ${(p.permission_mode || "acceptEdits") === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
       <label class="switch-row"><span><b>Use Chrome</b><small>Agents can open and test web pages in your Chrome with Claude in Chrome. Needs the Claude in Chrome extension.</small></span>
         <span class="switch"><input type="checkbox" role="switch" name="chrome" aria-label="Use Chrome" ${p.chrome ? "checked" : ""}><span class="slider"></span></span></label>
+      <label>Chrome with an API key<select name="chrome_mode"><option value="" ${p.chrome_mode !== "mine" ? "selected" : ""}>Separate test browser</option><option value="mine" ${p.chrome_mode === "mine" ? "selected" : ""}>Use my Chrome (keeps logins)</option></select>
+        <small class="muted">For runs on your API key. "Use my Chrome" needs Full Disk Access for Khinetic in System Settings → Privacy & Security, and remote debugging on at chrome://inspect/#remote-debugging. Without them, agents use a separate test browser.</small></label>
       <label class="switch-row"><span><b>Use my Claude Code setup</b><small>Also load your own MCP servers, plugins, hooks and user settings. Off keeps agents lean: fewer tokens per turn, and your other tools stay out of this project.</small></span>
         <span class="switch"><input type="checkbox" role="switch" name="my_setup" aria-label="Use my Claude Code setup" ${p.my_setup ? "checked" : ""}><span class="slider"></span></span></label>
     </section>

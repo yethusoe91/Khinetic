@@ -556,6 +556,10 @@ func (a *App) saveProject(w http.ResponseWriter, r *http.Request) {
 		bad(w, "unknown permission mode")
 		return
 	}
+	if p.ChromeMode != "" && p.ChromeMode != chromeMine {
+		bad(w, "unknown Chrome mode")
+		return
+	}
 	if p.DefaultAgent != "" && persona(p.DefaultAgent).Key != p.DefaultAgent {
 		bad(w, "unknown default agent")
 		return

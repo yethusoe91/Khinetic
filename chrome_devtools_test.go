@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,7 +48,33 @@ func TestDevtoolsToolMeta(t *testing.T) {
 	}
 }
 
+// stubPortFile points the DevToolsActivePort check at a temp path: "ok" is a
+// readable file, "missing" is no file, "denied" is a file that can't be read.
+func stubPortFile(t *testing.T, state string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "DevToolsActivePort")
+	switch state {
+	case "ok":
+		os.WriteFile(path, []byte("9222\n/devtools/browser/x\n"), 0o600)
+	case "denied":
+		os.WriteFile(path, []byte("9222\n"), 0o000)
+		if _, err := os.ReadFile(path); err == nil {
+			t.Skip("running as a user that can read mode 000 files")
+		}
+	}
+	old := devtoolsPortFile
+	devtoolsPortFile = func() string { return path }
+	t.Cleanup(func() { devtoolsPortFile = old })
+}
+
 func chromeRunArgs(t *testing.T, key, devtools string) (string, error) {
+	got, _, err := chromeRunMode(t, key, devtools, "")
+	return got, err
+}
+
+// chromeRunMode runs one message in a Chrome project with the given Chrome
+// mode and returns claude's args and the chat's system messages.
+func chromeRunMode(t *testing.T, key, devtools, mode string) (string, []string, error) {
 	t.Helper()
 	argsFile := filepath.Join(t.TempDir(), "args")
 	fakeClaude(t, `head -n 1 >/dev/null
@@ -66,20 +93,44 @@ echo '{"type":"result","session_id":"x","result":"ok"}'
 			t.Fatal(err)
 		}
 	}
-	p, err := a.store.SaveProject(Project{Name: "Web", Chrome: true})
+	p, err := a.store.SaveProject(Project{Name: "Web", Chrome: true, ChromeMode: mode})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s, _ := a.store.CreateSession(p.ID, "New chat", "qa", nil)
-	if err := a.runner.Run(context.Background(), s, "hi", func(string, any) {}); err != nil {
-		return "", err
+	var events []string
+	if err := a.runner.Run(context.Background(), s, "hi", func(ev string, d any) {
+		if ev == "system" {
+			events = append(events, fmt.Sprint(d))
+		}
+	}); err != nil {
+		return "", nil, err
 	}
 	raw, _ := os.ReadFile(argsFile)
-	return string(raw), nil
+	return string(raw), systemMessages(t, a, s.ID, events), nil
 }
 
+// systemMessages returns the chat's saved system messages, checking each was
+// also sent live.
+func systemMessages(t *testing.T, a *App, sid int64, events []string) []string {
+	t.Helper()
+	ms, _ := a.store.Messages(sid)
+	var out []string
+	for _, m := range ms {
+		if m.Role == "system" {
+			out = append(out, m.Content)
+		}
+	}
+	if len(out) != len(events) {
+		t.Fatalf("saved notes %q, sent %q", out, events)
+	}
+	return out
+}
+
+const devtoolsBin = "/opt/bin/chrome-devtools-mcp"
+
 func TestChromeRunWithAPIKeyUsesDevtools(t *testing.T) {
-	got, err := chromeRunArgs(t, "sk-ant-api03-"+strings.Repeat("x", 40), "/opt/bin/chrome-devtools-mcp")
+	got, err := chromeRunArgs(t, testKey, devtoolsBin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,13 +140,133 @@ func TestChromeRunWithAPIKeyUsesDevtools(t *testing.T) {
 	if !strings.Contains(got, "mcp__chrome-devtools\n") {
 		t.Fatalf("devtools tools not allowed:\n%s", got)
 	}
-	if !strings.Contains(got, `"chrome-devtools":{"args":["--autoConnect"],"command":"/opt/bin/chrome-devtools-mcp"`) {
+	// Default is a separate test browser: no --autoConnect.
+	if !strings.Contains(got, `"chrome-devtools":{"args":[],"command":"/opt/bin/chrome-devtools-mcp"`) {
 		t.Fatalf("devtools server not in mcp config:\n%s", got)
 	}
 }
 
+func TestChromeModeMineAutoConnects(t *testing.T) {
+	stubPortFile(t, "ok")
+	got, notes, err := chromeRunMode(t, testKey, devtoolsBin, chromeMine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, `"chrome-devtools":{"args":["--autoConnect"],"command":"/opt/bin/chrome-devtools-mcp"`) {
+		t.Fatalf("use my Chrome did not auto-connect:\n%s", got)
+	}
+	if len(notes) != 0 {
+		t.Fatalf("unexpected notes %q", notes)
+	}
+}
+
+func TestChromeModeSeparateIgnoresPortFile(t *testing.T) {
+	stubPortFile(t, "ok")
+	got, notes, err := chromeRunMode(t, testKey, devtoolsBin, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(got, "--autoConnect") || len(notes) != 0 {
+		t.Fatalf("separate browser auto-connected or noted %q:\n%s", notes, got)
+	}
+}
+
+func TestChromeModeMineFallsBack(t *testing.T) {
+	for _, state := range []string{"missing", "denied"} {
+		t.Run(state, func(t *testing.T) {
+			stubPortFile(t, state)
+			got, notes, err := chromeRunMode(t, testKey, devtoolsBin, chromeMine)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(got, "--autoConnect") || !strings.Contains(got, `"chrome-devtools":{"args":[]`) {
+				t.Fatalf("no fallback to a separate browser:\n%s", got)
+			}
+			if len(notes) != 1 || notes[0] != chromeFallbackNote {
+				t.Fatalf("notes %q", notes)
+			}
+			for _, w := range []string{"Full Disk Access", "Privacy & Security", "chrome://inspect/#remote-debugging"} {
+				if !strings.Contains(notes[0], w) {
+					t.Fatalf("note lacks %q: %s", w, notes[0])
+				}
+			}
+		})
+	}
+}
+
+func TestChromeModeIgnoredOnSubscription(t *testing.T) {
+	stubPortFile(t, "missing")
+	got, notes, err := chromeRunMode(t, "", devtoolsBin, chromeMine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "--chrome\n") || strings.Contains(got, "chrome-devtools") || len(notes) != 0 {
+		t.Fatalf("subscription run changed by Chrome mode, notes %q:\n%s", notes, got)
+	}
+}
+
+// The limit retry on the key uses the project's Chrome choice too.
+func TestLimitRetryUsesChromeMode(t *testing.T) {
+	for _, state := range []string{"ok", "missing"} {
+		t.Run(state, func(t *testing.T) {
+			stubPortFile(t, state)
+			argsFile := filepath.Join(t.TempDir(), "args")
+			fakeClaude(t, `head -n 1 >/dev/null
+if [ -n "$ANTHROPIC_API_KEY" ]; then
+  printf '%s\n' "$@" > "`+argsFile+`"
+  echo '{"type":"result","session_id":"k1","result":"done on key"}'
+else
+  echo '{"type":"result","session_id":"s1","is_error":true,"result":"You'"'"'ve hit your limit"}'
+  exit 1
+fi
+`)
+			old := findDevtools
+			findDevtools = func() string { return devtoolsBin }
+			t.Cleanup(func() { findDevtools = old })
+			a := newTestApp(t)
+			if err := saveAPIKey(a.runner.dataDir, testKey); err != nil {
+				t.Fatal(err)
+			}
+			p, _ := a.store.SaveProject(Project{Name: "Web", Chrome: true, ChromeMode: chromeMine})
+			s, _ := a.store.CreateSession(p.ID, "New chat", "qa", nil)
+			var events []string
+			if err := a.runner.Run(context.Background(), s, "hi", func(ev string, d any) {
+				if ev == "system" {
+					events = append(events, fmt.Sprint(d))
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			got, _ := os.ReadFile(argsFile)
+			notes := systemMessages(t, a, s.ID, events)
+			if state == "ok" {
+				if !strings.Contains(string(got), `"args":["--autoConnect"]`) || len(notes) != 1 || notes[0] != limitNote {
+					t.Fatalf("retry did not use my Chrome, notes %q:\n%s", notes, got)
+				}
+				return
+			}
+			if strings.Contains(string(got), "--autoConnect") || !strings.Contains(string(got), `"chrome-devtools":{"args":[]`) {
+				t.Fatalf("retry did not fall back:\n%s", got)
+			}
+			if strings.Join(notes, "|") != limitNote+"|"+chromeFallbackNote {
+				t.Fatalf("notes %q", notes)
+			}
+		})
+	}
+}
+
+func TestProjectChromeModeSaved(t *testing.T) {
+	a := newTestApp(t)
+	p, err := a.store.SaveProject(Project{Name: "Web", Chrome: true, ChromeMode: chromeMine})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := a.store.Project(p.ID); got.ChromeMode != chromeMine {
+		t.Fatalf("chrome_mode %q", got.ChromeMode)
+	}
+}
 func TestChromeRunWithSubscriptionKeepsChromeFlag(t *testing.T) {
-	got, err := chromeRunArgs(t, "", "/opt/bin/chrome-devtools-mcp")
+	got, err := chromeRunArgs(t, "", devtoolsBin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +279,7 @@ func TestChromeRunWithSubscriptionKeepsChromeFlag(t *testing.T) {
 }
 
 func TestChromeRunWithAPIKeyNeedsDevtools(t *testing.T) {
-	_, err := chromeRunArgs(t, "sk-ant-api03-"+strings.Repeat("x", 40), "")
+	_, err := chromeRunArgs(t, testKey, "")
 	if err == nil || !strings.Contains(err.Error(), "npm i -g chrome-devtools-mcp") {
 		t.Fatalf("want install hint, got %v", err)
 	}
