@@ -235,6 +235,13 @@ func (a *App) personalChat(pid, sid int64) error {
 	return nil
 }
 
+func chatRef(sid int64) *int64 {
+	if sid == 0 {
+		return nil
+	}
+	return &sid
+}
+
 func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string, error) {
 	switch name {
 	case "board_propose":
@@ -353,7 +360,7 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 		}
 		c, err := a.store.SaveCard(Card{ProjectID: pid, Title: title, Body: argStr(args, "body"),
 			Kind: argStr(args, "kind"), Priority: argStr(args, "priority"), Column: argStr(args, "column"),
-			WaitsFor: argInts(args, "waits_for"), RunAgent: argStr(args, "agent"), By: a.mcpActor(sid)})
+			WaitsFor: argInts(args, "waits_for"), RunAgent: argStr(args, "agent"), By: a.mcpActor(sid), FromChat: chatRef(sid)})
 		if err != nil {
 			return "", err
 		}
@@ -430,7 +437,7 @@ func (a *App) callTool(pid, sid int64, name string, args map[string]any) (string
 		if c.Blocked {
 			return "", fmt.Errorf("card #%d%s that are not done yet. Set agent on it with board_update and it starts by itself when they are done", c.ID, depsText(c))
 		}
-		sess, err := a.startTask(c, agent)
+		sess, err := a.startTaskFrom(c, agent, sid)
 		if err != nil {
 			return "", err
 		}

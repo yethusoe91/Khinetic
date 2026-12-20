@@ -315,11 +315,13 @@ async function loadRecent() {
 
 function drawRecent() {
   const live = new Set(state.floor.flatMap(r => r.agents.filter(a => a.state === "working").map(a => a.session_id)));
-  const cur = location.hash.match(/^#\/p\/\d+\/chat\/(\d+)/)?.[1];
+  const open = location.hash.match(/^#\/p\/\d+\/chat\/(\d+)/)?.[1];
+  const cur = mainChatOf(state.chats || [], +open) || open;
+  (state.chats || []).forEach(s => { if (s.parent_id && live.has(s.id)) live.add(s.parent_id); });
   const here = location.hash.match(/^#\/p\/(\d+)\/chat/)?.[1];
   const chats = state.chats || [];
   state.pinned = chats.filter(s => s.pinned);
-  state.recent = chats.filter(s => !s.pinned && (!here || s.project_id != here) && (!s.card_id || live.has(s.id) || s.id == cur)).slice(0, 8);
+  state.recent = chats.filter(s => !s.pinned && (!here || s.project_id != here) && !s.card_id).slice(0, 8);
   const draw = (box, head, list) => {
     $(head).hidden = box.hidden = !list.length;
     setHTML(box, list.map(s => recentRow(s, live, cur)).join(""));
@@ -365,7 +367,7 @@ function fillFlyList() {
   let body;
   if (q) {
     const hits = (state.chats || []).filter(s => `${s.title} ${s.pname} ${persona(s.agent).name}`.toLowerCase().includes(q)).slice(0, 30);
-    body = sec("Results", hits) || `<p class="fly-empty">No chats match “${esc(fly.q.trim())}”.</p>`;
+    body = sec("Chats", hits.filter(s => !s.card_id)) + sec("Tasks", hits.filter(s => s.card_id)) || `<p class="fly-empty">No chats match “${esc(fly.q.trim())}”.</p>`;
   } else {
     body = sec("Pinned", state.pinned || []) + sec("Recent", state.recent || []) || `<p class="fly-empty">No chats yet. Open a project to start one.</p>`;
   }
@@ -2576,8 +2578,97 @@ addEventListener("hashchange", () => hideTip?.());
 
 const chatTipSub = a => [agentName(a.dataset.agent), $(".meta, .rc-p", a)?.textContent || "", a.closest(".sess-group")?.getAttribute("aria-label") === "Pinned" || a.closest("#pinnedList") ? "pinned" : ""].filter(Boolean).join(" · ");
 
+const mainChatOf = (chats, id) => {
+  const s = chats.find(x => x.id === id);
+  return s?.card_id && !s.pinned ? s.parent_id : s?.id;
+};
+
+const tasksOf = sid => (state.tasks?.sessions || []).filter(s => s.card_id && s.parent_id === sid);
+
+function taskState(s) {
+  const c = state.tasks?.cards.find(x => x.id === s.card_id);
+  if (s.running) return ["working", "Working"];
+  if (!c) return ["old", "Card deleted"];
+  if (c.session_id !== s.id) return ["old", "Earlier run"];
+  if (c.column === "done") return ["done", "Done"];
+  if (s.last_status === "error") return ["needs", "Failed"];
+  if (c.column === "qa") return ["needs", "To check"];
+  if (c.column === "doing") return ["needs", s.last_status === "stopped" ? "Stopped" : "Needs you"];
+  return ["old", CARD_COL[c.column] || c.column];
+}
+
+function taskCounts(sid) {
+  const n = { working: 0, needs: 0, total: 0 };
+  for (const s of tasksOf(sid)) { n.total++; const [k] = taskState(s); if (k in n) n[k]++; }
+  return n;
+}
+
+const taskNote = n => n.working ? `${n.working} working` : n.needs ? `${n.needs} need${n.needs === 1 ? "s" : ""} you` : "";
+
+function taskInner(s) {
+  const [k, label] = taskState(s);
+  return `<span class="task-t">${esc(s.title)}</span><small>${esc(persona(s.agent).name)}</small><i class="task-st ${k}">${esc(label)}</i>`;
+}
+
+function taskForCard(sid, card) {
+  const all = (state.tasks?.sessions || []).filter(s => s.card_id === card);
+  return all.find(s => s.parent_id === sid) || all[0];
+}
+
+function fillTasks(p, sid) {
+  const n = taskCounts(sid), dd = $("#tasksDD");
+  if (dd) {
+    dd.hidden = !n.total;
+    const note = taskNote(n);
+    setHTML($("summary", dd), `${svg(ICON.lines, 15)}<span>Tasks ${n.total}</span>${note ? `<i class="task-st ${n.working ? "working" : "needs"}">${note}</i>` : ""}`);
+    setHTML($(".menu", dd), tasksOf(sid).map(s => `<a class="task-row" role="menuitem" href="#/p/${p.id}/chat/${s.id}">${taskInner(s)}</a>`).join(""));
+  }
+  $$("#msgs .task-row[data-card]").forEach(a => {
+    const s = taskForCard(sid, +a.dataset.card);
+    if (!s) return;
+    a.href = `#/p/${p.id}/chat/${s.id}`;
+    setHTML(a, taskInner(s));
+  });
+  $$("#sessionList .sess").forEach(a => {
+    const s = state.tasks.sessions.find(x => x.id === +a.dataset.sid), m = $(".meta", a);
+    if (s && m) m.outerHTML = sessMeta(s);
+  });
+}
+
+async function loadTasks(pid) {
+  const [sessions, cards] = await Promise.all([api("GET", `/api/projects/${pid}/sessions`), api("GET", `/api/projects/${pid}/cards`)]);
+  sessions.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  return { pid, sessions, cards };
+}
+
+let tasksTimer;
+function refreshTasks() {
+  clearTimeout(tasksTimer);
+  tasksTimer = setTimeout(async () => {
+    const at = () => location.hash.match(/^#\/p\/(\d+)\/chat\/(\d+)/);
+    const m = at();
+    if (!m || !state.tasks || state.tasks.pid !== +m[1]) return;
+    const t = await loadTasks(+m[1]).catch(() => null);
+    if (!t || at()?.[0] !== m[0]) return;
+    state.tasks = t;
+    fillTasks({ id: t.pid }, +m[2]);
+  }, 300);
+}
+
+function nameOldTasks(sid, list) {
+  const free = tasksOf(sid).map(s => ({ card: s.card_id, at: Date.parse(s.created_at) }));
+  for (const m of list) {
+    if (m.role !== "tool" || m.content !== "task run") continue;
+    const at = Date.parse(m.created_at);
+    const i = free.findIndex(t => Math.abs(t.at - at) <= 3000);
+    if (i >= 0) m.content = `task run · #${free.splice(i, 1)[0].card}`;
+  }
+}
+
 function sessMeta(s) {
   if (s.running) return `<span class="meta live">working</span>`;
+  const n = s.card_id ? null : taskCounts(s.id), note = n && taskNote(n);
+  if (note) return `<span class="meta ${n.working ? "live" : "needs"}">${note} · ${ago(s.updated_at)}</span>`;
   return `<span class="meta">${s.card_id ? "task · " : ""}${ago(s.updated_at)}</span>`;
 }
 
@@ -2757,33 +2848,27 @@ async function chatView(p, pane, sid) {
     localStorage.setItem("chatList", on ? "mini" : "open");
     setMini(on);
   };
-  const sessions = await api("GET", `/api/projects/${p.id}/sessions`);
-  const live = new Set((state.floor.find(r => r.id === p.id)?.agents || []).filter(a => a.state === "working").map(a => a.session_id));
-  sessions.forEach(s => { s.running = live.has(s.id); });
+  state.tasks = await loadTasks(p.id);
+  const sessions = state.tasks.sessions;
+  const current = mainChatOf(sessions, sid);
   const list = $("#sessionList");
-  sessions.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  const row = s => `<a href="#/p/${p.id}/chat/${s.id}" class="sess ${s.id === sid ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" data-agent="${esc(s.agent)}" ${chatData(s)} data-title="${esc(s.title.toLowerCase())}" title="${esc(s.title)}">
+  const row = s => `<a href="#/p/${p.id}/chat/${s.id}" class="sess ${s.id === sid || s.id === current ? "on" : ""} ${unseenChat(s.id) ? "unseen" : ""} ${pc(s.agent)}" data-agent="${esc(s.agent)}" ${chatData(s)} data-title="${esc(s.title.toLowerCase())}" title="${esc(s.title)}">
       ${chatIcon(s.id, s.agent, "", s.icon)}<span class="txt"><span class="t">${esc(s.title)}</span>${sessMeta(s)}<span class="snip" hidden></span></span>
       <button type="button" class="icon pin" data-pin="${s.id}" data-on="${s.pinned ? 1 : ""}" title="${s.pinned ? "Unpin chat" : "Pin chat"}" aria-label="${s.pinned ? "Unpin" : "Pin"} chat ${esc(s.title)}">${svg(ICON.pin, 14)}</button>
       <button type="button" class="icon del" data-del="${s.id}" title="Delete chat" aria-label="Delete chat ${esc(s.title)}">${svg(ICON.x, 14)}</button></a>`;
   const pinned = sessions.filter(s => s.pinned);
   const tasks = sessions.filter(s => !s.pinned && s.card_id);
-  const busy = tasks.filter(s => s.running).length;
   const groups = pinned.length ? [["Pinned", pinned]] : [];
   for (const s of sessions.filter(s => !s.pinned && !s.card_id)) {
     const g = dayGroup(s.updated_at), last = groups[groups.length - 1];
     if (last && last[0] === g) last[1].push(s); else groups.push([g, [s]]);
   }
-  const tasksOpen = () => localStorage.getItem("taskChats") === "open" || tasks.some(s => s.id === sid);
-  const tasksHTML = tasks.length ? `<details class="sess-group sess-tasks" aria-label="Task chats" ${tasksOpen() ? "open" : ""}><summary title="Each card an agent works on gets its own chat">${svg(ICON.chevron, 12)}<span class="sess-label">Task chats</span>${busy ? `<span class="meta live sess-label">${busy} working</span>` : ""}<span class="count">${tasks.length}</span></summary>${tasks.map(row).join("")}</details>` : "";
-  list.innerHTML = sessions.length ? tasksHTML + groups.map(([g, ss]) => `<div class="sess-group" role="group" aria-label="${g}"><div class="sess-day">${g}</div>${ss.map(row).join("")}</div>`).join("")
-    : `<div class="empty small sess-empty"><p>No chats yet. Press <b>New</b> to start one.</p></div>`;
-  const taskBox = $(".sess-tasks", list);
-  if (taskBox) $("summary", taskBox).onclick = () => { if (!$("#sessSearch").value.trim()) localStorage.setItem("taskChats", taskBox.open ? "closed" : "open"); };
+  const tasksHTML = tasks.length ? `<div class="sess-group sess-tasks" role="group" aria-label="Tasks" hidden><div class="sess-day">Tasks</div>${tasks.map(row).join("")}</div>` : "";
+  list.innerHTML = sessions.length > tasks.length ? groups.map(([g, ss]) => `<div class="sess-group" role="group" aria-label="${g}"><div class="sess-day">${g}</div>${ss.map(row).join("")}</div>`).join("") + tasksHTML
+    : `<div class="empty small sess-empty"><p>No chats yet. Press <b>New</b> to start one.</p></div>${tasksHTML}`;
   let searchTimer, searchSeq = 0;
   $("#sessSearch").oninput = e => {
     const q = e.target.value.trim(), lq = q.toLowerCase();
-    if (taskBox) taskBox.open = !!q || tasksOpen();
     const show = hits => {
       $$(".sess", list).forEach(a => {
         const inTitle = a.dataset.title.includes(lq), hit = hits && hits.get(+a.dataset.sid);
@@ -2792,7 +2877,7 @@ async function chatView(p, pane, sid) {
         sn.hidden = !hit || inTitle;
         sn.textContent = hit && !inTitle ? hit : "";
       });
-      $$(".sess-group", list).forEach(g => { g.hidden = !$$(".sess", g).some(a => !a.hidden); });
+      $$(".sess-group", list).forEach(g => { g.hidden = (!q && g.classList.contains("sess-tasks")) || !$$(".sess", g).some(a => !a.hidden); });
     };
     clearTimeout(searchTimer);
     const my = ++searchSeq;
@@ -2838,10 +2923,13 @@ async function renderChat(p, session) {
   let draft = old && old.dataset.sid == session.id ? old.value : "";
   if (!draft) try { draft = localStorage.getItem(draftKey) || ""; } catch {}
   chat.className = "chat " + pc(session.agent);
+  const parent = session.card_id && state.tasks.sessions.find(s => s.id === session.parent_id);
+  const back = !session.card_id ? "" : parent ? `<a class="chat-back" href="#/p/${p.id}/chat/${parent.id}" title="Back to ${esc(parent.title)}">‹ <span>${esc(parent.title)}</span></a>`
+    : `<a class="chat-back" href="#/p/${p.id}/board">‹ <span>Board</span></a>`;
   try { localStorage.setItem("lastChat", `#/p/${p.id}/chat/${session.id}`); localStorage.setItem(`lastChat:${p.id}`, session.id); } catch {}
   chat.innerHTML = `<div class="chat-head" ${chatData(session)}><button type="button" class="head-icon" data-act="icon" title="Change icon" aria-label="Change chat icon">${chatIcon(session.id, session.agent, "lg", session.icon)}</button>
-      <div class="who"><b class="title">${esc(session.title)}</b><span class="sub">${esc(per.name)} agent${p.chrome ? " · Chrome on" : ""}<span id="chatCost"></span></span></div>
-      <div class="right">${session.card_id ? `<button type="button" class="card-chip" data-act="card" title="Open card #${session.card_id}">#${session.card_id}<span id="cardTitle"></span></button>` : ""}<span id="pageSlot"></span><button type="button" data-act="artifacts" title="Artifacts" aria-label="Artifacts">${svg(ICON.doc, 15)}Artifacts</button><span class="pill live" id="livePill" hidden><span class="live-dot"></span>Working</span><button type="button" class="icon focus-btn" data-focus></button>
+      <div class="who">${back}<b class="title">${esc(session.title)}</b><span class="sub">${esc(per.name)} agent${p.chrome ? " · Chrome on" : ""}<span id="chatCost"></span></span></div>
+      <div class="right">${session.card_id ? "" : `<div class="split dd" id="tasksDD" hidden><details><summary title="Tasks started from this chat"></summary><div class="menu tasks-menu" role="menu" aria-label="Tasks started from this chat"></div></details></div>`}<span id="pageSlot"></span><button type="button" data-act="artifacts" title="Artifacts" aria-label="Artifacts">${svg(ICON.doc, 15)}Artifacts</button><span class="pill live" id="livePill" hidden><span class="live-dot"></span>Working</span><button type="button" class="icon focus-btn" data-focus></button>
         <div class="split dd chat-more"><details><summary title="Chat options" aria-label="Chat options">${svg(ICON.dots, 18)}</summary>
           <div class="menu" role="menu">
             <button type="button" role="menuitem" data-act="rename">${svg(ICON.edit, 15)}Rename</button>
@@ -2912,7 +3000,6 @@ async function renderChat(p, session) {
   try { focusOn = localStorage.getItem(`focus:${session.id}`) === "1"; } catch {}
   setFocus(session.id, focusOn);
   $(".focus-btn", chat).onclick = () => setFocus(session.id, !document.body.classList.contains("focus"));
-  if (session.card_id) loadCards().then(cs => { const c = cs.find(x => x.id === session.card_id), el = $("#cardTitle", chat); if (c && el) el.textContent = c.title; });
   const msgs = $("#msgs");
   const jump = $("#jumpBtn", chat);
   msgs.onscroll = () => { jump.hidden = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 240; };
@@ -2927,7 +3014,9 @@ async function renderChat(p, session) {
   }
   const page = lastPage(data.messages);
   if (page) $("#pageSlot", chat).innerHTML = pageLinkHTML(page);
+  nameOldTasks(session.id, data.messages);
   msgs.innerHTML = renderMsgs(data.messages) || startersHTML(per);
+  fillTasks(p, session.id);
   msgs.scrollTop = msgs.scrollHeight;
   bindProposals(msgs, p, session);
   loadCards().then(cs => linkCards(msgs, cs));
@@ -3031,7 +3120,9 @@ async function renderChat(p, session) {
       if (d.messages.length !== shown) {
         shown = d.messages.length;
         const stick = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
+        nameOldTasks(session.id, d.messages);
         msgs.innerHTML = renderMsgs(d.messages);
+        fillTasks(p, session.id);
         bindProposals(msgs, p, session);
         cards = null;
         loadCards().then(cs => linkCards(msgs, cs));
@@ -3127,7 +3218,7 @@ async function renderChat(p, session) {
         }
         else if (ev === "note") { liveSteps(msgs, bubble).insertAdjacentHTML("beforeend", `<div class="note">${md(d.text)}</div>`); acc = ""; body.innerHTML = ""; bubble.classList.add("typing"); bubble.classList.remove("streaming"); }
         else if (ev === "tool_done") { toolDone(liveSteps(msgs, bubble), d); const u = d.meta?.url && safeURL(d.meta.url); if (u) $("#pageSlot", chat).innerHTML = pageLinkHTML(u); }
-        else if (ev === "tool") { addTool(liveSteps(msgs, bubble), d); const u = pageURL(d.text); if (u) $("#pageSlot", chat).innerHTML = pageLinkHTML(u); }
+        else if (ev === "tool") { addTool(liveSteps(msgs, bubble), d); if (/^task run/.test(d.text)) refreshTasks(); const u = pageURL(d.text); if (u) $("#pageSlot", chat).innerHTML = pageLinkHTML(u); }
         else if (ev === "user") { msgs.insertBefore(htmlEl(msgHTML({ role: "user", content: d.text, attachments: d.attachments, created_at: new Date().toISOString() })), bubble); refreshPending(); }
         else if (ev === "turn") { bubble.classList.remove("typing", "streaming"); if (!acc) bubble.remove(); acc = ""; bubble = newBubble(); }
         else if (ev === "system") msgs.insertBefore(htmlEl(msgHTML({ role: "system", content: d.text })), bubble);
@@ -3291,6 +3382,8 @@ function chipHTML(text, n = 1) {
     const label = text.slice(0, text.lastIndexOf(" · ")).replace(/^in Chrome: /, "");
     return `<a class="chip chrome page" href="${esc(page.href)}" target="_blank" rel="noopener noreferrer" title="Open ${esc(page.href)} in a new tab" data-text="${esc(text)}" data-n="${n}">${svg(ICON.globe, 13)}<span>${esc(label)} · <u>${esc(shortURL(page))}</u></span>${svg(ICON.out, 12)}${n > 1 ? `<i class="times">×${n}</i>` : ""}</a>`;
   }
+  const task = text.match(/^task run · #(\d+)$/);
+  if (task) return `<a class="chip task-row" data-card="${task[1]}" data-text="${esc(text)}" data-n="${n}"><span class="task-t">#${task[1]}</span><small>Starting…</small></a>`;
   const art = text.startsWith("artifact save");
   const icon = chrome ? ICON.globe : art ? ICON.doc : /^board/.test(text) ? ICON.plusbox : /^(remember|recall|forget)/.test(text) ? ICON.brain : /^skill/.test(text) ? ICON.puzzle : ICON.lines;
   const count = n > 1 ? `<i class="times">×${n}</i>` : "";
@@ -3507,6 +3600,8 @@ function redrawRun(run, list) {
   run.dataset.acts = JSON.stringify(list);
   run.innerHTML = actsHTML(list, ctx);
   $$("details.pg", run).forEach(d => { if (open.has(d.dataset.seg)) d.open = open.get(d.dataset.seg); });
+  const at = location.hash.match(/^#\/p\/(\d+)\/chat\/(\d+)/);
+  if (at && state.tasks && list.some(x => /^task run/.test(x?.text))) fillTasks({ id: +at[1] }, +at[2]);
 }
 
 function runList(run) {
@@ -5013,9 +5108,10 @@ function listen() {
   es.addEventListener("notes", () => window.padReload?.());
   es.addEventListener("update", () => loadUpdate());
   es.addEventListener("open", () => { loadUnseen(); loadStatus(); });
-  es.addEventListener("status", () => loadStatus());
+  es.addEventListener("status", () => { loadStatus(); refreshTasks(); });
   es.addEventListener("changed", e => {
     const { project } = JSON.parse(e.data);
+    if (project === state.tasks?.pid) refreshTasks();
     const drawer = $(".art-drawer");
     if (drawer && +drawer.dataset.pid === project) drawer._refresh();
     const m = location.hash.match(/^#\/p\/(\d+)\/(board|memory|artifacts|schedules)/);

@@ -452,7 +452,7 @@ await uc("18 Chats flyout in the collapsed sidebar", async () => {
   await esc();
   await waitFor("document.querySelector('#chatFly a.rc') && !document.querySelector('#chatFly input').value", "esc clears search");
   await send("Input.insertText", { text: "QA" });
-  await waitFor("document.querySelector('#chatFly .fly-label')?.textContent === 'Results'", "search results");
+  await waitFor("document.querySelector('#chatFly .fly-label')?.textContent.match(/^(Chats|Tasks)$/)", "search results");
   await esc();
   await esc();
   await waitFor("!document.querySelector('#chatFly') && document.activeElement.id === 'chatsDock'", "esc closes flyout");
@@ -647,20 +647,36 @@ await uc("22b Schedule posts its result as a card; keyboard shortcuts", async ()
   return `card #${run.card_id} posted, tagged and filtered; ? sheet, ⌥3 board`;
 });
 
-await uc("24 Task chats are grouped, settings sections fit", async () => {
+await uc("24 Main chats only in the list, tasks inside, settings sections fit", async () => {
+  const lead = await api(`/api/projects/${ctx.pid}/sessions`, { method: "POST", body: JSON.stringify({ agent: "lead" }) });
+  await ev("localStorage.setItem('chatList', 'open')");
+  const card = await api(`/api/projects/${ctx.pid}/cards`, { method: "POST", body: JSON.stringify({ title: "Check the logout button" }) });
+  await go(`#/p/${ctx.pid}/chat/${lead.id}`);
+  await waitFor(`document.querySelector('.sess.on[data-sid="${lead.id}"]')`, "lead chat");
+  check(await ev("document.querySelector('#tasksDD').hidden"), "Tasks button shown with no tasks");
+  await type("#input", `Please start card #${card.id} now`);
+  await enter();
+  await waitFor(`document.querySelector('#msgs .task-row[data-card="${card.id}"] .task-st')?.textContent === 'To check'`, "live task row", 15000);
+  await waitFor("document.querySelector('#tasksDD summary')?.textContent.includes('Tasks 1')", "Tasks button");
+  await waitFor(`document.querySelector('.sess[data-sid="${lead.id}"] .meta')?.textContent.includes('1 needs you')`, "needs you in the list");
   const all = await api(`/api/projects/${ctx.pid}/sessions`);
-  const tasks = all.filter(s => s.card_id && !s.pinned), plain = all.find(s => !s.card_id);
-  check(tasks.length > 0 && plain, "needs task and normal chats");
-  await ev("localStorage.removeItem('taskChats')");
-  await go(`#/p/${ctx.pid}/chat/${plain.id}`);
-  await waitFor(`document.querySelector('.sess.on[data-sid="${plain.id}"]')`, "normal chat");
-  check(await ev("document.querySelector('.sess-tasks') && !document.querySelector('.sess-tasks').open"), "task chats not folded");
-  check(await ev("document.querySelectorAll('.sess-tasks .sess').length") === tasks.length, "task chats missing from the group");
-  await ev("document.querySelector('.sess-tasks summary').click()");
-  check(await ev("document.querySelector('.sess-tasks').open"), "group did not open");
-  await ev("document.querySelector('.sess-tasks summary').click()");
-  await go(`#/p/${ctx.pid}/chat/${tasks[0].id}`);
-  await waitFor(`document.querySelector('.sess-tasks[open] .sess.on[data-sid="${tasks[0].id}"]')`, "group opens for the current task chat");
+  const task = all.find(s => s.card_id === card.id);
+  check(task.parent_id === lead.id, "parent " + task.parent_id);
+  const listed = await ev("[...document.querySelectorAll('#sessionList .sess')].filter(a => a.offsetParent).map(a => +a.dataset.sid)");
+  check(all.every(s => listed.includes(s.id) === (s.pinned || !s.card_id)), "list shows " + listed);
+  await ev("document.querySelector('#tasksDD summary').click()");
+  await sleep(200); await shot("24-tasks");
+  await ev("document.querySelector('#tasksDD .task-row').click()");
+  await waitFor("document.querySelector('.chat-back')?.textContent.length > 2 && document.querySelector('.chat-head .title').textContent.includes('logout')", "task chat with a back link");
+  check(await ev(`document.querySelector('.sess.on')?.dataset.sid === '${lead.id}'`), "main chat not highlighted");
+  check(!(await ev("document.querySelector('.sess-tasks').offsetParent")), "tasks visible in the list");
+  await shot("24-task-chat");
+  await ev("const q = document.querySelector('#sessSearch'); q.value = 'logout'; q.dispatchEvent(new Event('input'))");
+  await waitFor(`document.querySelector('.sess-tasks .sess[data-sid="${task.id}"]')?.offsetParent`, "task found by search");
+  await ev("const q2 = document.querySelector('#sessSearch'); q2.value = ''; q2.dispatchEvent(new Event('input'))");
+  check(!(await ev("document.querySelector('.sess-tasks').offsetParent")), "tasks stay after search");
+  await ev("document.querySelector('.chat-back').click()");
+  await waitFor(`location.hash.endsWith('/chat/${lead.id}')`, "back to the main chat");
   await api("/api/api-key", { method: "PUT", body: JSON.stringify({ key: "sk-ant-api03-" + "x".repeat(80) }) });
   for (const panel of ["appearance", "reminders", "claude", "backups", "about"]) {
     await go(`#/settings/${panel}`);
@@ -674,7 +690,7 @@ await uc("24 Task chats are grouped, settings sections fit", async () => {
   await waitFor("fetch('/api/api-key').then(r => r.json()).then(k => k.mode === 'always')", "mode saved");
   await ev("document.querySelector('#keyRemove').click()");
   await waitFor("fetch('/api/api-key').then(r => r.json()).then(k => !k.set)", "key removed");
-  return `${tasks.length} task chats folded; 5 settings sections`;
+  return `task #${card.id} shown live in chat ${lead.id}, hidden from the list; 5 settings sections`;
 });
 
 await uc("23 Delete the project", async () => {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 	"sync"
@@ -35,16 +36,26 @@ type Project struct {
 }
 
 type Session struct {
-	ID        int64  `json:"id"`
-	ProjectID int64  `json:"project_id"`
-	Title     string `json:"title"`
-	Agent     string `json:"agent"`
-	ClaudeID  string `json:"claude_id"`
-	CardID    *int64 `json:"card_id"`
-	Pinned    bool   `json:"pinned"`
-	Icon      string `json:"icon"`
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
+	ID         int64  `json:"id"`
+	ProjectID  int64  `json:"project_id"`
+	Title      string `json:"title"`
+	Agent      string `json:"agent"`
+	ClaudeID   string `json:"claude_id"`
+	CardID     *int64 `json:"card_id"`
+	Pinned     bool   `json:"pinned"`
+	Icon       string `json:"icon"`
+	CreatedAt  string `json:"created_at"`
+	UpdatedAt  string `json:"updated_at"`
+	ParentID   *int64 `json:"parent_id"`
+	LastStatus string `json:"last_status"`
+	Running    bool   `json:"running"`
+}
+
+const sessionCols = `id,project_id,title,agent,claude_id,card_id,pinned,icon,created_at,updated_at,parent_id,
+	COALESCE((SELECT r.status FROM runs r WHERE r.session_id=sessions.id AND r.side=0 ORDER BY r.id DESC LIMIT 1),'')`
+
+func (x *Session) fields() []any {
+	return []any{&x.ID, &x.ProjectID, &x.Title, &x.Agent, &x.ClaudeID, &x.CardID, &x.Pinned, &x.Icon, &x.CreatedAt, &x.UpdatedAt, &x.ParentID, &x.LastStatus}
 }
 
 type Message struct {
@@ -75,6 +86,7 @@ type Card struct {
 	Agent     string  `json:"agent,omitempty"`
 	Running   bool    `json:"running,omitempty"`
 	Origin    string  `json:"origin,omitempty"`
+	FromChat  *int64  `json:"from_chat,omitempty"`
 	By        string  `json:"-"`
 }
 
@@ -201,6 +213,9 @@ func OpenStore(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := st.linkOldTasks(); err != nil {
+		log.Printf("link old task chats: %v", err)
+	}
 	return st, nil
 }
 
@@ -276,6 +291,8 @@ BEGIN UPDATE cards SET done_at=CASE WHEN NEW.col='done' THEN strftime('%Y-%m-%dT
 	`ALTER TABLE projects ADD COLUMN chrome_mode TEXT NOT NULL DEFAULT ''`,
 	`UPDATE projects SET emoji='' WHERE emoji IN ('📁','🌱','🌷','🌿','🌙','💧','☁️') AND NOT EXISTS (SELECT 1 FROM counters WHERE name='default_icons')`,
 	`INSERT OR IGNORE INTO counters(name, value) VALUES ('default_icons', 1)`,
+	`ALTER TABLE sessions ADD COLUMN parent_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL`,
+	`ALTER TABLE cards ADD COLUMN from_chat INTEGER REFERENCES sessions(id) ON DELETE SET NULL`,
 }
 
 func (s *Store) MemSeen(sessionID int64) int64 {
@@ -351,7 +368,7 @@ func (s *Store) DeleteProject(id int64) error {
 }
 
 func (s *Store) Sessions(projectID int64) ([]Session, error) {
-	rows, err := s.db.Query(`SELECT id,project_id,title,agent,claude_id,card_id,pinned,icon,created_at,updated_at FROM sessions WHERE project_id=? ORDER BY updated_at DESC`, projectID)
+	rows, err := s.db.Query(`SELECT `+sessionCols+` FROM sessions WHERE project_id=? ORDER BY updated_at DESC`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -359,7 +376,7 @@ func (s *Store) Sessions(projectID int64) ([]Session, error) {
 	out := []Session{}
 	for rows.Next() {
 		var x Session
-		if err := rows.Scan(&x.ID, &x.ProjectID, &x.Title, &x.Agent, &x.ClaudeID, &x.CardID, &x.Pinned, &x.Icon, &x.CreatedAt, &x.UpdatedAt); err != nil {
+		if err := rows.Scan(x.fields()...); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -368,7 +385,7 @@ func (s *Store) Sessions(projectID int64) ([]Session, error) {
 }
 
 func (s *Store) RecentSessions(projectID int64, since string, limit int) ([]Session, error) {
-	rows, err := s.db.Query(`SELECT id,project_id,title,agent,claude_id,card_id,pinned,icon,created_at,updated_at FROM sessions WHERE project_id=? AND updated_at>=? ORDER BY updated_at DESC LIMIT ?`, projectID, since, limit)
+	rows, err := s.db.Query(`SELECT `+sessionCols+` FROM sessions WHERE project_id=? AND updated_at>=? ORDER BY updated_at DESC LIMIT ?`, projectID, since, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -376,7 +393,7 @@ func (s *Store) RecentSessions(projectID int64, since string, limit int) ([]Sess
 	out := []Session{}
 	for rows.Next() {
 		var x Session
-		if err := rows.Scan(&x.ID, &x.ProjectID, &x.Title, &x.Agent, &x.ClaudeID, &x.CardID, &x.Pinned, &x.Icon, &x.CreatedAt, &x.UpdatedAt); err != nil {
+		if err := rows.Scan(x.fields()...); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -408,8 +425,8 @@ func (s *Store) CardCounts(projectID int64) (map[string]int, error) {
 
 func (s *Store) Session(id int64) (Session, error) {
 	var x Session
-	err := s.db.QueryRow(`SELECT id,project_id,title,agent,claude_id,card_id,pinned,icon,created_at,updated_at FROM sessions WHERE id=?`, id).
-		Scan(&x.ID, &x.ProjectID, &x.Title, &x.Agent, &x.ClaudeID, &x.CardID, &x.Pinned, &x.Icon, &x.CreatedAt, &x.UpdatedAt)
+	err := s.db.QueryRow(`SELECT `+sessionCols+` FROM sessions WHERE id=?`, id).
+		Scan(x.fields()...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return x, ErrNotFound
 	}
@@ -536,7 +553,7 @@ func (s *Store) UpdateMessage(id int64, content string) error {
 }
 
 func (s *Store) Cards(projectID int64) ([]Card, error) {
-	rows, err := s.db.Query(`SELECT id,project_id,title,body,col,kind,priority,position,created_at,updated_at,run_agent,origin FROM cards WHERE project_id=? ORDER BY col, position, id`, projectID)
+	rows, err := s.db.Query(`SELECT id,project_id,title,body,col,kind,priority,position,created_at,updated_at,run_agent,origin,from_chat FROM cards WHERE project_id=? ORDER BY col, position, id`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -544,7 +561,7 @@ func (s *Store) Cards(projectID int64) ([]Card, error) {
 	out := []Card{}
 	for rows.Next() {
 		var c Card
-		if err := rows.Scan(&c.ID, &c.ProjectID, &c.Title, &c.Body, &c.Column, &c.Kind, &c.Priority, &c.Position, &c.CreatedAt, &c.UpdatedAt, &c.RunAgent, &c.Origin); err != nil {
+		if err := rows.Scan(&c.ID, &c.ProjectID, &c.Title, &c.Body, &c.Column, &c.Kind, &c.Priority, &c.Position, &c.CreatedAt, &c.UpdatedAt, &c.RunAgent, &c.Origin, &c.FromChat); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -558,8 +575,8 @@ func (s *Store) Cards(projectID int64) ([]Card, error) {
 
 func (s *Store) Card(id int64) (Card, error) {
 	var c Card
-	err := s.db.QueryRow(`SELECT id,project_id,title,body,col,kind,priority,position,created_at,updated_at,run_agent,origin FROM cards WHERE id=?`, id).
-		Scan(&c.ID, &c.ProjectID, &c.Title, &c.Body, &c.Column, &c.Kind, &c.Priority, &c.Position, &c.CreatedAt, &c.UpdatedAt, &c.RunAgent, &c.Origin)
+	err := s.db.QueryRow(`SELECT id,project_id,title,body,col,kind,priority,position,created_at,updated_at,run_agent,origin,from_chat FROM cards WHERE id=?`, id).
+		Scan(&c.ID, &c.ProjectID, &c.Title, &c.Body, &c.Column, &c.Kind, &c.Priority, &c.Position, &c.CreatedAt, &c.UpdatedAt, &c.RunAgent, &c.Origin, &c.FromChat)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrNotFound
 	}
@@ -640,8 +657,8 @@ func (s *Store) writeCard(c Card, t string, deps []int64) (int64, error) {
 	id := c.ID
 	if id == 0 {
 		_ = tx.QueryRow(`SELECT COALESCE(MAX(position),0)+1 FROM cards WHERE project_id=? AND col=?`, c.ProjectID, c.Column).Scan(&c.Position)
-		res, err := tx.Exec(`INSERT INTO cards(project_id,title,body,col,kind,priority,position,created_at,updated_at,run_agent,origin) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-			c.ProjectID, c.Title, c.Body, c.Column, c.Kind, c.Priority, c.Position, t, t, c.RunAgent, c.Origin)
+		res, err := tx.Exec(`INSERT INTO cards(project_id,title,body,col,kind,priority,position,created_at,updated_at,run_agent,origin,from_chat) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+			c.ProjectID, c.Title, c.Body, c.Column, c.Kind, c.Priority, c.Position, t, t, c.RunAgent, c.Origin, c.FromChat)
 		if err != nil {
 			return 0, err
 		}

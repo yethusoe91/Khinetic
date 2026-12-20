@@ -949,6 +949,9 @@ func toolSummary(name string, input json.RawMessage) string {
 	if u, ok := m["url"].(string); ok && webURL(u) {
 		return label + " · " + clip(u, 2000)
 	}
+	if id := argInt(m, "id"); id > 0 && strings.HasSuffix(name, "__task_run") {
+		return fmt.Sprintf("%s · #%d", label, id)
+	}
 	for _, k := range []string{"title", "skill", "content", "query", "file_path", "command", "pattern", "url", "description", "action"} {
 		if v, ok := m[k].(string); ok && v != "" {
 			return label + " · " + clip(v, 90)

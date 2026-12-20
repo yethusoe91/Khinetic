@@ -118,6 +118,9 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 			fail(w, err)
 			return
 		}
+		for i := range ss {
+			ss[i].Running = a.runner.Running(ss[i].ID)
+		}
 		writeJSON(w, ss)
 	})
 	mux.HandleFunc("POST /api/projects/{id}/sessions", func(w http.ResponseWriter, r *http.Request) {
@@ -261,7 +264,7 @@ func (a *App) apiRoutes(mux *http.ServeMux) {
 			fail(w, err)
 			return
 		}
-		c.ID, c.ProjectID, c.By = 0, id, "you"
+		c.ID, c.ProjectID, c.By, c.FromChat = 0, id, "you", nil
 		c, err := a.store.SaveCard(c)
 		if err != nil {
 			fail(w, err)
@@ -730,6 +733,10 @@ func (a *App) chat(w http.ResponseWriter, r *http.Request) {
 func detach(r *http.Request) context.Context { return context.WithoutCancel(r.Context()) }
 
 func (a *App) startTask(c Card, agent string) (Session, error) {
+	return a.startTaskFrom(c, agent, 0)
+}
+
+func (a *App) startTaskFrom(c Card, agent string, chat int64) (Session, error) {
 	if len(a.runner.Active()) >= maxRuns {
 		return Session{}, ErrTooMany
 	}
@@ -743,6 +750,16 @@ func (a *App) startTask(c Card, agent string) (Session, error) {
 	s, err := a.store.CreateSession(c.ProjectID, title, agent, &cardID)
 	if err != nil {
 		return s, err
+	}
+	if chat == 0 && c.FromChat != nil {
+		chat = *c.FromChat
+	}
+	if parent := a.store.mainChat(c.ProjectID, chat); parent != 0 {
+		if err := a.store.SetSessionParent(s.ID, parent); err != nil {
+			_ = a.store.DeleteSession(s.ID)
+			return s, err
+		}
+		s.ParentID = &parent
 	}
 	if c.Column == "todo" {
 		_, _ = a.store.MoveCard(c.ID, "doing", 0)
