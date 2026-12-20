@@ -19,7 +19,7 @@ CREATE INDEX IF NOT EXISTS card_deps_on ON card_deps(depends_on);
 
 const maxDeps = 10
 
-var runAgents = []string{"pm", "qa", "qapm", "helper"}
+var runAgents = []string{"pm", "qa", "qapm", "dev", "helper"}
 
 func (s *Store) fillDeps(cs []Card) error {
 	if len(cs) == 0 {
