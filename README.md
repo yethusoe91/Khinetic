@@ -9,7 +9,7 @@ A small, local workspace for PM and QA work, with Claude agents.
 **[⬇ Download Khinetic for Mac](https://github.com/yethusoe91/Khinetic/releases/latest/download/Khinetic.dmg)** — open the `.dmg` and drag Khinetic to Applications. Older versions are on the [releases page](https://github.com/yethusoe91/Khinetic/releases).
 
 - macOS, Apple Silicon or Intel. Signed and notarized by Apple.
-- Needs [Claude Code](https://claude.com/claude-code): install it, then run `claude` once and log in, or add a Claude API key in Settings → General. By default the key is only used to re-run a message once when your subscription hits its usage limit; you can also choose subscription only or API key always.
+- Needs [Claude Code](https://claude.com/claude-code): install it, then run `claude` once and log in, or add a Claude API key in Settings → General → Claude. By default the key is only used to re-run a message once when your subscription hits its usage limit; you can also choose subscription only or API key always.
 - Updates itself in the background.
 
 Prefer the terminal? Install the server with one line; it runs at login and opens http://khinetic.localhost:7790:

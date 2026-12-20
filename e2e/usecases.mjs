@@ -647,6 +647,36 @@ await uc("22b Schedule posts its result as a card; keyboard shortcuts", async ()
   return `card #${run.card_id} posted, tagged and filtered; ? sheet, ⌥3 board`;
 });
 
+await uc("24 Task chats are grouped, settings sections fit", async () => {
+  const all = await api(`/api/projects/${ctx.pid}/sessions`);
+  const tasks = all.filter(s => s.card_id && !s.pinned), plain = all.find(s => !s.card_id);
+  check(tasks.length > 0 && plain, "needs task and normal chats");
+  await ev("localStorage.removeItem('taskChats')");
+  await go(`#/p/${ctx.pid}/chat/${plain.id}`);
+  await waitFor(`document.querySelector('.sess.on[data-sid="${plain.id}"]')`, "normal chat");
+  check(await ev("document.querySelector('.sess-tasks') && !document.querySelector('.sess-tasks').open"), "task chats not folded");
+  check(await ev("document.querySelectorAll('.sess-tasks .sess').length") === tasks.length, "task chats missing from the group");
+  await ev("document.querySelector('.sess-tasks summary').click()");
+  check(await ev("document.querySelector('.sess-tasks').open"), "group did not open");
+  await ev("document.querySelector('.sess-tasks summary').click()");
+  await go(`#/p/${ctx.pid}/chat/${tasks[0].id}`);
+  await waitFor(`document.querySelector('.sess-tasks[open] .sess.on[data-sid="${tasks[0].id}"]')`, "group opens for the current task chat");
+  await api("/api/api-key", { method: "PUT", body: JSON.stringify({ key: "sk-ant-api03-" + "x".repeat(80) }) });
+  for (const panel of ["appearance", "reminders", "claude", "backups", "about"]) {
+    await go(`#/settings/${panel}`);
+    await waitFor(`document.querySelector('.set-nav a.on')?.dataset.panel === '${panel}' && document.querySelector('.set-page:not([hidden]) .set-row')`, panel);
+    const bad = await ev("[...document.querySelectorAll('.set-page:not([hidden]) .set-row > span:first-child')].filter(s => s.offsetParent && s.offsetWidth < 150).length");
+    check(bad === 0, `${panel}: ${bad} squeezed labels`);
+  }
+  await go("#/settings/claude");
+  await waitFor("document.querySelector('[name=keyMode][value=always]')", "key modes");
+  await ev("document.querySelector('[name=keyMode][value=always]').click()");
+  await waitFor("fetch('/api/api-key').then(r => r.json()).then(k => k.mode === 'always')", "mode saved");
+  await ev("document.querySelector('#keyRemove').click()");
+  await waitFor("fetch('/api/api-key').then(r => r.json()).then(k => !k.set)", "key removed");
+  return `${tasks.length} task chats folded; 5 settings sections`;
+});
+
 await uc("23 Delete the project", async () => {
   await go(`#/p/${ctx.pid}/settings`);
   await ev("document.querySelector('#delProj').click()");

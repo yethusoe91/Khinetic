@@ -6,6 +6,7 @@ const state = { meta: null, projects: [], floor: [], floorTimer: null, boardFilt
 
 const svg = (d, size = 18, w = 2, fill = "none") => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="${fill === "none" ? "currentColor" : "none"}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICON = {
+  chevron: '<path d="M9 6l6 6-6 6"/>',
   bell: '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
   shrink: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
@@ -318,7 +319,7 @@ function drawRecent() {
   const here = location.hash.match(/^#\/p\/(\d+)\/chat/)?.[1];
   const chats = state.chats || [];
   state.pinned = chats.filter(s => s.pinned);
-  state.recent = chats.filter(s => !s.pinned && (!here || s.project_id != here)).slice(0, 8);
+  state.recent = chats.filter(s => !s.pinned && (!here || s.project_id != here) && (!s.card_id || live.has(s.id) || s.id == cur)).slice(0, 8);
   const draw = (box, head, list) => {
     $(head).hidden = box.hidden = !list.length;
     setHTML(box, list.map(s => recentRow(s, live, cur)).join(""));
@@ -453,7 +454,7 @@ async function route() {
     if ((m = h.match(/^#\/p\/(\d+)\/(\w+)(?:\/([^/]+))?/))) return await projectView(+m[1], m[2], m[2] === "skills" ? decodeURIComponent(m[3] || "") : m[3] ? +m[3] : null);
     if (h.startsWith("#/summary")) return await summaryView(h.split("/")[2] || "");
     if (h.startsWith("#/metrics")) return await metricsView();
-    if (h.startsWith("#/settings")) return generalView();
+    if (h.startsWith("#/settings")) return generalView(h.split("/")[2]);
     if (h.startsWith("#/templates")) return await templatesView(+(h.split("/")[2] || 0));
     if (h.startsWith("#/agents")) return await agentsView(h.split("/")[2] || "", +(h.split("/")[3] || 0));
     if (h.startsWith("#/skills")) return await skillsView(decodeURIComponent(h.split("/")[2] || ""));
@@ -1237,10 +1238,11 @@ function welcomeLook() {
     <div class="actions"><span class="grow"></span><button type="button" class="primary" data-close>Done</button></div></div>`, el => { draw(el); $("[data-close]", el).focus(); }, { cls: "wide look-card", done: mark });
 }
 
+const setRow = (title, sub, control = "", cls = "") => `<div class="set-row ${cls}"><span><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</span>${control}</div>`;
+
 function appearanceHTML() {
   const cur = document.documentElement.dataset.theme, mode = document.documentElement.dataset.mode;
-  const breaksOn = localStorage.getItem("breaks") !== "off";
-  const row = (title, sub, control) => `<div class="set-row"><span><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</span>${control}</div>`;
+  const row = setRow;
   return `<section class="set-sec"><h3>Appearance</h3>
       ${themeGridHTML(cur)}
       <div class="set-list">${row("Paper texture", "A faint grain behind the page.", `<span class="switch"><input type="checkbox" role="switch" id="textureOn" aria-label="Paper texture" ${document.documentElement.dataset.texture !== "off" ? "checked" : ""}><span class="slider"></span></span>`)}${row("Mode", "Follow your Mac, or always light or dark.", modeSegHTML(mode))}</div>
@@ -1248,13 +1250,26 @@ function appearanceHTML() {
     <section class="set-sec"><h3>Text</h3>
       ${fontGridHTML(document.documentElement.dataset.font)}
       <div class="set-list">${row("Text size", "Makes everything bigger or smaller, like zooming in.", textSizeHTML(Number(document.documentElement.dataset.textSize) || 1))}${row("Preview", "", fontPreviewHTML())}</div>
-    </section>
-    <section class="set-sec"><h3>Reminders</h3><div class="set-list">
-      ${notifyRowHTML(row)}
-      ${row("Break reminders", "Drink water every 30 minutes, take a break every 2 hours.", `<span class="switch"><input type="checkbox" role="switch" id="breaksOn" aria-label="Break reminders" ${breaksOn ? "checked" : ""}><span class="slider"></span></span>`)}
-    </div></section>
-    <section class="set-sec"><h3>About</h3><div class="set-list">
-      ${row(`Khinetic ${esc(state.meta?.version || "")}`, state.update?.available ? `Version ${esc(state.update.latest)} is available.` : "", state.update?.can_check ? `<button type="button" id="checkUpdate">Check for updates</button>` : "")}
+    </section>`;
+}
+
+function remindersHTML() {
+  const breaksOn = localStorage.getItem("breaks") !== "off";
+  return `<section class="set-sec"><h3>Reminders</h3><div class="set-list">
+      ${notifyRowHTML(setRow)}
+      ${setRow("Break reminders", "Drink water every 30 minutes, take a break every 2 hours.", `<span class="switch"><input type="checkbox" role="switch" id="breaksOn" aria-label="Break reminders" ${breaksOn ? "checked" : ""}><span class="slider"></span></span>`)}
+    </div></section>`;
+}
+
+const isLocalBuild = v => /-\d+-g[0-9a-f]+|-dirty$/.test(v || "");
+
+function aboutHTML() {
+  const v = state.meta?.version || "", u = state.update;
+  const sub = isLocalBuild(v) ? "Local build. The Mac app won't replace it with a release unless you choose Check for Updates in the menu bar."
+    : u?.available ? `Version ${esc(u.latest)} is available.` : "";
+  return `<section class="set-sec"><h3>About</h3><div class="set-list">
+      ${setRow(`Khinetic ${esc(v)}`, sub, u?.can_check ? `<button type="button" id="checkUpdate">Check for updates</button>` : "")}
+      ${setRow("Before an update", "Khinetic saves a copy of your data before a new version opens it.", `<a class="set-link" href="#/settings/backups">See backups</a>`)}
     </div></section>`;
 }
 
@@ -1295,33 +1310,45 @@ function bindAppearance(el, redraw) {
   };
 }
 
-function generalView() {
-  $("#main").innerHTML = `${settingsHead("settings")}<div class="set-page" id="genGrid"></div><div class="set-page" id="keySec"></div><div class="set-page" id="dataSec"></div>`;
-  const grid = $("#genGrid");
-  const draw = () => { grid.innerHTML = appearanceHTML(); bindAppearance(grid, draw); };
-  draw();
+const SET_PANELS = [["appearance", "Appearance"], ["reminders", "Reminders"], ["claude", "Claude"], ["backups", "Backups"], ["about", "About"]];
+
+function generalView(panel) {
+  const cur = SET_PANELS.some(([k]) => k === panel) ? panel : "appearance";
+  const box = { appearance: "genGrid", reminders: "remSec", claude: "keySec", backups: "dataSec", about: "aboutSec" };
+  $("#main").innerHTML = `${settingsHead("settings")}<div class="set-layout">
+    <nav class="set-nav" aria-label="General settings">${SET_PANELS.map(([k, l]) => `<a href="#/settings/${k}" data-panel="${k}" class="${k === cur ? "on" : ""}" ${k === cur ? 'aria-current="page"' : ""}>${l}</a>`).join("")}</nav>
+    <div class="set-panels">${SET_PANELS.map(([k]) => `<div class="set-page" id="${box[k]}" ${k === cur ? "" : "hidden"}></div>`).join("")}</div></div>`;
+  for (const [id, html] of [["genGrid", appearanceHTML], ["remSec", remindersHTML], ["aboutSec", aboutHTML]]) {
+    const el = $("#" + id);
+    const draw = () => { el.innerHTML = html(); bindAppearance(el, draw); };
+    draw();
+  }
   apiKeySection($("#keySec"));
   dataSection($("#dataSec"));
 }
 
-const KEY_MODES = [["subscription", "Subscription only"], ["on_limit", "Switch to API key when the limit is hit"], ["always", "API key always"]];
+const KEY_MODES = [
+  ["subscription", "Subscription only", "Agents use your Claude Code login. The key is kept but not used."],
+  ["on_limit", "Switch when the limit is hit", "When your subscription hits its limit, the message runs again once on the key. The next message tries your subscription again."],
+  ["always", "API key always", "Every message runs on the key and is billed to it."],
+];
 
 async function apiKeySection(box) {
   const k = await api("GET", "/api/api-key").catch(() => null);
   if (!box.isConnected) return;
-  if (!k) { box.innerHTML = ""; return; }
-  box.innerHTML = `<section class="set-sec"><h3>Claude</h3>
-    <p class="muted">${k.set ? `API key <code>${esc(k.hint)}</code> is saved. Usage on it is billed to that key.` : "Agents use your Claude Code login. To bill an API key from the Claude Console instead, add it here."} The key stays on this Mac in <code>~/.khinetic</code> and is not included in backups.</p>
-    <form class="set-list" id="keyForm"><div class="set-row"><span><b>API key</b><small>${k.set ? "Paste a new key to replace it." : "Starts with sk-ant-."}</small></span>
-      <span class="row"><input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="${k.set ? esc(k.hint) : "sk-ant-…"}" aria-label="Claude API key">
-      <button class="primary">Save</button>${k.set ? `<button type="button" id="keyRemove">Remove</button>` : ""}</span></div></form>
-    ${k.set ? `<div class="set-list"><div class="set-row"><span><b>When to use it</b><small>Switching re-runs the message once on the key; the next message tries your subscription again.</small></span>
-      <select id="keyMode" aria-label="When to use the API key">${KEY_MODES.map(([v, l]) => `<option value="${v}"${v === k.mode ? " selected" : ""}>${l}</option>`).join("")}</select></div></div>` : ""}
-  </section>`;
-  const mode = $("#keyMode", box);
-  if (mode) mode.onchange = async () => {
-    try { await api("PUT", "/api/api-key/mode", { mode: mode.value }); toast("Saved", "ok"); apiKeySection(box); } catch (err) { toast(err.message); }
-  };
+  if (!k) { box.innerHTML = `<p class="muted">Couldn't load the API key settings. Open this page again to retry.</p>`; return; }
+  box.innerHTML = `<section class="set-sec"><h3>API key</h3>
+    <p class="set-intro">Agents use your Claude Code login. Add an API key from the Claude Console to keep working when you hit your limit.</p>
+    <div class="set-list">
+      ${k.set ? setRow(`Saved key <code>${esc(k.hint)}</code>`, "Stays on this Mac in <code>~/.khinetic</code>. Not included in backups.", `<button type="button" id="keyRemove">Remove</button>`) : ""}
+      <form class="set-row" id="keyForm"><span><b>${k.set ? "Replace the key" : "Add a key"}</b><small>${k.set ? "The new key is used from the next message." : "Starts with sk-ant-. Stays on this Mac, not included in backups."}</small></span>
+        <span class="set-field"><input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" aria-label="Claude API key"><button class="primary">Save</button></span></form>
+    </div></section>
+    ${k.set ? `<section class="set-sec"><h3 id="keyModeLabel">When to use the key</h3>
+      <div class="set-list" role="radiogroup" aria-labelledby="keyModeLabel">${KEY_MODES.map(([v, l, d]) => `<label class="set-row set-pick"><input type="radio" name="keyMode" value="${v}" ${v === k.mode ? "checked" : ""}><span><b>${l}</b><small>${d}</small></span></label>`).join("")}</div></section>` : ""}`;
+  $$("[name=keyMode]", box).forEach(r => r.onchange = async () => {
+    try { await api("PUT", "/api/api-key/mode", { mode: r.value }); toast("Saved", "ok"); } catch (err) { toast(err.message); apiKeySection(box); }
+  });
   $("#keyForm", box).onsubmit = async e => {
     e.preventDefault();
     const key = $("#apiKey", box).value.trim();
@@ -1334,7 +1361,8 @@ async function apiKeySection(box) {
   };
 }
 
-const BACKUP_KIND = { auto: "Automatic", manual: "Made by you", safety: "Before a restore", imported: "From a file" };
+const BACKUP_KIND = { auto: "Automatic", manual: "Made by you", safety: "Before a restore", imported: "From a file", upgrade: "Before an update" };
+const BACKUPS_SHOWN = 5;
 
 function contentsText(sum) {
   if (!sum) return "";
@@ -1355,22 +1383,26 @@ async function dataSection(box) {
   const latest = d.items[0];
   const pending = d.pending_restore;
   const when = x => new Date(x.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-  box.innerHTML = `<section class="set-sec data-sec"><h3>Data</h3>
-    <p class="muted">Khinetic copies your projects, chats, cards and settings when it starts and once a day. It keeps up to ${d.keep.recent} copies from the last day, one for each of the last ${d.keep.daily} days and ${d.keep.weekly} weeks, and your last ${d.keep.manual} manual copies. If your data shrinks during a day, the fullest copy of that day is kept too. Files you attached to chats are kept with them.</p>
+  const native = document.documentElement.classList.contains("native-mac") || navigator.platform.startsWith("Mac");
+  $(".set-nav [data-panel=backups]")?.classList.toggle("flag", !!(d.error || pending || d.copy.error));
+  const showAll = box.dataset.all === "1";
+  box.innerHTML = `<section class="set-sec data-sec"><h3>Backups</h3>
     ${d.error ? `<p class="data-err">${svg(ICON.warn, 14)}The last backup failed: ${esc(d.error)}</p>` : ""}
     ${pending ? `<div class="data-pending">${svg(ICON.retry, 15)}<span><b>Restore waiting.</b> Restart Khinetic to restore the copy from ${esc(when(d.items.find(x => x.name === pending) || { at: "" }))}. Your current data is saved first.</span><button type="button" id="restoreCancel">Cancel</button><button type="button" class="primary" id="restoreRestart">Restart now</button></div>` : ""}
-    <div class="data-head"><span>${latest ? `Last copy <b>${esc(ago(latest.at))}</b> · ${d.items.length} kept` : "No copies yet"}</span>
-      <span class="grow"></span>
-      ${document.documentElement.classList.contains("native-mac") || navigator.platform.startsWith("Mac") ? `<button type="button" id="backupReveal">Show in Finder</button>` : ""}
-      <button type="button" id="backupImport">Restore from a file…</button><input type="file" id="backupFile" accept=".db,.zip" hidden>
-      <button type="button" class="primary" id="backupNow">Back up now</button></div>
-    ${d.current ? `<p class="muted data-now">Now: ${esc(contentsText(d.current))}</p>` : ""}
-    ${d.items.length ? `<ol class="backup-list">${d.items.map(x => `<li class="${x.name === pending ? "bk-pending" : ""}">
+    <div class="set-list">
+      ${setRow(latest ? `Last copy ${esc(ago(latest.at))}` : "No copies yet", d.current ? `<span class="data-now">Now: ${esc(contentsText(d.current))}</span>` : "", `<button type="button" class="primary" id="backupNow">Back up now</button>`)}
+      ${setRow("Backup folder", `<code>${esc(d.dir.replace(/^\/Users\/[^/]+/, "~"))}</code>`, native ? `<button type="button" id="backupReveal">Show in Finder</button>` : "")}
+      ${copyRowHTML(d)}
+      ${setRow("Restore from a file", "Use a backup from another Mac or folder.", `<button type="button" id="backupImport">Choose file…</button><input type="file" id="backupFile" accept=".db,.zip" hidden>`)}
+    </div>
+    <details class="set-more"><summary>What is copied, and how long it is kept</summary><p>Khinetic copies your projects, chats, cards, settings and attached files when it starts and once a day. It keeps up to ${d.keep.recent} copies from the last day, one for each of the last ${d.keep.daily} days and ${d.keep.weekly} weeks, your last ${d.keep.manual} manual copies, and the copies made before the last ${d.keep.update} updates. If your data shrinks during a day, the fullest copy of that day is kept too.</p></details>
+    </section>
+    ${d.items.length ? `<section class="set-sec data-sec"><h3>Copies (${d.items.length})</h3><ol class="set-list backup-list">${d.items.map((x, i) => `<li class="set-row ${x.name === pending ? "bk-pending" : ""}" ${i >= BACKUPS_SHOWN && !showAll && x.name !== pending ? "hidden" : ""}>
       <span class="bk-when"><b>${esc(when(x))}</b><small>${esc(BACKUP_KIND[x.kind] || x.kind)} · ${esc(sizeText(x.size))}</small>${x.summary ? `<small class="bk-has">${esc(contentsText(x.summary))}${muchLess(x.summary, d.current) ? ` <em class="bk-less">${svg(ICON.warn, 12)}Much less than now</em>` : ""}</small>` : ""}</span>
-      <button type="button" data-restore="${esc(x.name)}" ${x.name === pending ? "disabled" : ""}>${x.name === pending ? "Waiting" : "Restore"}</button></li>`).join("")}</ol>` : ""}
-    <p class="muted data-dir">Saved in <code>${esc(d.dir)}</code></p>
-    ${copyRowHTML(d)}
-  </section>`;
+      <button type="button" data-restore="${esc(x.name)}" ${x.name === pending ? "disabled" : ""}>${x.name === pending ? "Waiting" : "Restore"}</button></li>`).join("")}</ol>
+      ${d.items.length > BACKUPS_SHOWN && !showAll ? `<button type="button" class="set-all" id="backupAll">Show all ${d.items.length}</button>` : ""}</section>` : ""}`;
+  const all = $("#backupAll", box);
+  if (all) all.onclick = () => { box.dataset.all = "1"; $$(".backup-list li", box).forEach(li => { li.hidden = false; }); all.remove(); };
   $("#backupNow", box).onclick = async e => {
     e.currentTarget.disabled = true;
     if (await attempt(() => api("POST", "/api/backups"))) toast("Backup saved", "ok");
@@ -1443,17 +1475,12 @@ async function restartToRestore(box, btn) {
 }
 
 function copyRowHTML(d) {
-  if (!d.copy_to) return `<div class="copy-row">
-      <span>${svg(ICON.folder, 16)}<span><b>Extra copy</b><small>Keep a second set somewhere else, like iCloud Drive, in case this Mac is lost or its disk fails.</small></span></span>
-      <span class="copy-acts">${d.icloud ? `<button type="button" id="copyICloud">Use iCloud Drive</button>` : ""}<button type="button" id="copyPick">Choose folder…</button></span>
-    </div>`;
+  if (!d.copy_to) return setRow("Extra copy", "Keep a second set somewhere else, like iCloud Drive, in case this Mac is lost or its disk fails.",
+    `<span class="copy-acts">${d.icloud ? `<button type="button" id="copyICloud">Use iCloud Drive</button>` : ""}<button type="button" id="copyPick">Choose folder…</button></span>`, "copy-row");
   const where = `${d.copy_to.replace(/^\/Users\/[^/]+/, "~")}/${d.copy_folder}`;
   const pretty = d.icloud && d.copy_to === d.icloud ? `iCloud Drive/${d.copy_folder}` : where;
   const st = d.copy.error ? `<span class="copy-err">${svg(ICON.warn, 13)}The last copy failed: ${esc(d.copy.error)}</span>` : d.copy.at ? `Copied ${esc(ago(d.copy.at))}` : "Copied with each new backup";
-  return `<div class="copy-row on">
-      <span>${svg(ICON.folder, 16)}<span><b>Extra copy in <code>${esc(pretty)}</code></b><small>${st}</small></span></span>
-      <span class="copy-acts"><button type="button" id="copyPick">Change…</button><button type="button" id="copyOff">Turn off</button></span>
-    </div>`;
+  return setRow(`Extra copy in <code>${esc(pretty)}</code>`, st, `<span class="copy-acts"><button type="button" id="copyPick">Change…</button><button type="button" id="copyOff">Turn off</button></span>`, "copy-row on");
 }
 
 const TINTS = ["var(--accent-soft)", "var(--lead-soft)", "var(--qa-soft)", "var(--pm-soft)", "var(--helper-soft)", "var(--qapm-soft)"];
@@ -2740,16 +2767,23 @@ async function chatView(p, pane, sid) {
       <button type="button" class="icon pin" data-pin="${s.id}" data-on="${s.pinned ? 1 : ""}" title="${s.pinned ? "Unpin chat" : "Pin chat"}" aria-label="${s.pinned ? "Unpin" : "Pin"} chat ${esc(s.title)}">${svg(ICON.pin, 14)}</button>
       <button type="button" class="icon del" data-del="${s.id}" title="Delete chat" aria-label="Delete chat ${esc(s.title)}">${svg(ICON.x, 14)}</button></a>`;
   const pinned = sessions.filter(s => s.pinned);
+  const tasks = sessions.filter(s => !s.pinned && s.card_id);
+  const busy = tasks.filter(s => s.running).length;
   const groups = pinned.length ? [["Pinned", pinned]] : [];
-  for (const s of sessions.filter(s => !s.pinned)) {
+  for (const s of sessions.filter(s => !s.pinned && !s.card_id)) {
     const g = dayGroup(s.updated_at), last = groups[groups.length - 1];
     if (last && last[0] === g) last[1].push(s); else groups.push([g, [s]]);
   }
-  list.innerHTML = sessions.length ? groups.map(([g, ss]) => `<div class="sess-group" role="group" aria-label="${g}"><div class="sess-day">${g}</div>${ss.map(row).join("")}</div>`).join("")
+  const tasksOpen = () => localStorage.getItem("taskChats") === "open" || tasks.some(s => s.id === sid);
+  const tasksHTML = tasks.length ? `<details class="sess-group sess-tasks" aria-label="Task chats" ${tasksOpen() ? "open" : ""}><summary title="Each card an agent works on gets its own chat">${svg(ICON.chevron, 12)}<span class="sess-label">Task chats</span>${busy ? `<span class="meta live sess-label">${busy} working</span>` : ""}<span class="count">${tasks.length}</span></summary>${tasks.map(row).join("")}</details>` : "";
+  list.innerHTML = sessions.length ? tasksHTML + groups.map(([g, ss]) => `<div class="sess-group" role="group" aria-label="${g}"><div class="sess-day">${g}</div>${ss.map(row).join("")}</div>`).join("")
     : `<div class="empty small sess-empty"><p>No chats yet. Press <b>New</b> to start one.</p></div>`;
+  const taskBox = $(".sess-tasks", list);
+  if (taskBox) $("summary", taskBox).onclick = () => { if (!$("#sessSearch").value.trim()) localStorage.setItem("taskChats", taskBox.open ? "closed" : "open"); };
   let searchTimer, searchSeq = 0;
   $("#sessSearch").oninput = e => {
     const q = e.target.value.trim(), lq = q.toLowerCase();
+    if (taskBox) taskBox.open = !!q || tasksOpen();
     const show = hits => {
       $$(".sess", list).forEach(a => {
         const inTitle = a.dataset.title.includes(lq), hit = hits && hits.get(+a.dataset.sid);
@@ -2784,7 +2818,7 @@ async function chatView(p, pane, sid) {
   if (!sid && sessions.length) {
     let keep = 0;
     try { keep = +localStorage.getItem(`lastChat:${p.id}`); } catch {}
-    location.replace(`#/p/${p.id}/chat/${(sessions.find(s => s.id === keep) || sessions[0]).id}`);
+    location.replace(`#/p/${p.id}/chat/${(sessions.find(s => s.id === keep) || sessions.find(s => !s.card_id) || sessions[0]).id}`);
     return;
   }
   if (!sid) {
@@ -4792,7 +4826,7 @@ function drawAppUpdate() {
   const body = {
     downloading: () => `<b>Downloading Khinetic ${v}…</b>${bar.html}`,
     installing: () => `<b>Installing Khinetic ${v}…</b><progress max="100" value="100"></progress><small>Khinetic restarts by itself when it's done.</small>`,
-    waiting: () => `<b>Khinetic ${v} is ready</b><small>Restarts when ${s.working === 1 ? "the working agent finishes" : `the ${s.working} working agents finish`}.</small>`,
+    waiting: () => `<b>Khinetic ${v} is ready</b><small>Restarts when ${!s.working ? "Khinetic answers again" : s.working === 1 ? "the working agent finishes" : `the ${s.working} working agents finish`}.</small>`,
     countdown: () => `<b>Restarting for Khinetic ${v}${held ? "" : ` in ${s.seconds}s`}</b><small>${held ? "Waiting while you have unsent text. Send or clear it, or restart now." : "Anything unsent is kept waiting first."}</small><span class="side-update-acts"><button type="button" class="primary" data-up="now">Restart now</button><button type="button" data-up="later">Later</button></span>`,
     ready: () => `<b>Khinetic ${v} is ready</b><small>It starts the next time Khinetic opens.</small><span class="side-update-acts"><button type="button" class="primary" data-up="now">Restart now</button></span>`,
     restarting: () => `<b>Restarting to Khinetic ${v}…</b><small>Back in a few seconds.</small>`,
