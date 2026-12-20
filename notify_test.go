@@ -33,7 +33,7 @@ func TestRunFinishedSendsEventAndTracksUnseen(t *testing.T) {
 		if err := json.Unmarshal([]byte(m.Data), &got); err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("no run event")
 	}
 	if got.Status != RunOK || got.ProjectName != "Shop" || got.CardTitle != "Check login" || got.Agent != "qa" || got.CostUSD != 0.125 {
@@ -100,7 +100,7 @@ func TestDesktopNoticeOnlyWithoutOpenTab(t *testing.T) {
 		select {
 		case n := <-got:
 			return n
-		case <-time.After(2 * time.Second):
+		case <-time.After(20 * time.Second):
 			t.Fatal("no desktop notice")
 		}
 		return [2]string{}

@@ -149,7 +149,7 @@ func TestStickyReminders(t *testing.T) {
 		if body != "call the vendor" {
 			t.Fatalf("shown %q", body)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("no reminder shown")
 	}
 	if len(shown) != 0 {

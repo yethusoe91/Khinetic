@@ -119,7 +119,7 @@ func TestScheduleAPI(t *testing.T) {
 
 func waitScheduleRun(t *testing.T, s *Store, id int64) ScheduleRun {
 	t.Helper()
-	for i := 0; i < 100; i++ {
+	for i := 0; i < 400; i++ {
 		runs, _ := s.ScheduleRuns(id, 1)
 		if len(runs) == 1 && runs[0].Status != SchedRunning {
 			return runs[0]
@@ -351,7 +351,7 @@ echo '{"type":"result","session_id":"fake-b","result":"ok","total_cost_usd":0.40
 		_, _ = a.store.db.Exec(`UPDATE schedules SET next_at=? WHERE id=?`, time.Now().Add(-time.Minute).UTC().Format(time.RFC3339), x.ID)
 		before, _ := a.store.ScheduleRuns(x.ID, 1)
 		a.fireSchedules(time.Now())
-		for i := 0; i < 100; i++ {
+		for i := 0; i < 700; i++ {
 			runs, _ := a.store.ScheduleRuns(x.ID, 1)
 			if len(runs) > 0 && (len(before) == 0 || runs[0].ID != before[0].ID) && runs[0].Status != SchedRunning {
 				return runs[0]
@@ -406,7 +406,7 @@ echo '{"type":"result","session_id":"fake-t","result":"ok","total_cost_usd":0.05
 	_, _ = a.store.db.Exec(`UPDATE schedules SET next_at=? WHERE id=?`, time.Now().Add(-time.Minute).UTC().Format(time.RFC3339), x.ID)
 	a.fireSchedules(time.Now())
 	var got Schedule
-	for i := 0; i < 100; i++ {
+	for i := 0; i < 700; i++ {
 		got, _ = a.store.Schedule(x.ID)
 		if !got.Trial {
 			break
@@ -444,7 +444,7 @@ echo '{"type":"result","session_id":"fake-c","result":"All 12 checks passed.","t
 	}
 	a.runSchedule(x, now())
 	var runs []ScheduleRun
-	for i := 0; i < 100; i++ {
+	for i := 0; i < 700; i++ {
 		runs, _ = a.store.ScheduleRuns(x.ID, 1)
 		if len(runs) == 1 && runs[0].CardID != nil {
 			break

@@ -40,10 +40,7 @@ echo '{"type":"result","session_id":"x","result":"fixed"}'
 	if res.Card.Column != "doing" || res.SessionID == nil || *res.SessionID != s.ID {
 		t.Fatalf("back with run: %d %s", r.Code, r.Body)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for a.runner.Running(s.ID) && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitFor(t, "run finished", func() bool { return !a.runner.Running(s.ID) })
 	raw, _ := os.ReadFile(promptFile)
 	got := promptOf(t, raw)
 	if !strings.Contains(got, "also check lockout") || !strings.Contains(got, `"qa" again`) {

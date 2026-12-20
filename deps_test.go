@@ -162,10 +162,7 @@ echo '{"type":"result","session_id":"x","result":"ok"}'
 	if n != 1 {
 		t.Fatalf("card started %d times", n)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for len(a.runner.Active()) > 0 && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitFor(t, "run finished", func() bool { return len(a.runner.Active()) == 0 })
 }
 
 func TestLeadPlansAChain(t *testing.T) {

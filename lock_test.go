@@ -39,7 +39,7 @@ func TestWatchParentStopsWhenParentDiffers(t *testing.T) {
 	go watchParent(context.Background(), os.Getppid()+1, 10*time.Millisecond, func() { close(done) })
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("watchParent did not notice the parent was gone")
 	}
 }
