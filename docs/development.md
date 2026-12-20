@@ -54,6 +54,8 @@ The app checks GitHub releases 90 seconds after launch and then every 6 hours. I
 
 Before a new version opens your data, Khinetic saves a copy of it (**Before an update** in Settings → General → Backups) and keeps the last 3. Database changes are applied all together or not at all. The app waits if the server doesn't say whether agents are working, for up to about 5 minutes, and checks again after the restart countdown.
 
+Before installing an update, the app keeps a copy of itself in `~/.khinetic/app-update`. If the new version's server stops or doesn't answer within 2 minutes, the app puts that copy back, reopens and says so. It doesn't install the failed version again unless you choose **Check for Updates…** and confirm. Your data is never rolled back by itself: if the older version can't open it either, Khinetic offers the copy made before the update. This can't help if the new app crashes before its window opens; reinstall from the `.dmg` then. The version you update *from* does the saving, so it needs to have this feature.
+
 A build that isn't exactly a release tag is a local build: it doesn't look for updates by itself, and **Check for Updates…** asks before a release replaces it.
 
 Updates are signed with the key in `~/.tauri/khinetic-updater.key`. `npm run build` and `npm run dmg` sign with it when it exists, and take the app version from the latest git tag. The release workflow needs the key and its password as the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. It publishes `Khinetic.app.tar.gz`, the versioned `.dmg`, a copy named `Khinetic.dmg` (so `releases/latest/download/Khinetic.dmg` always gets the newest) and `latest.json` next to the server archives.

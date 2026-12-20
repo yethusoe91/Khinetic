@@ -1,9 +1,11 @@
 mod bar;
 mod notice;
+mod rollback;
 mod update;
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -205,14 +207,29 @@ enum Start {
     Spawned(u16, Child),
 }
 
+enum StartError {
+    Blocked(String),
+    Broken(String),
+}
+
+const SIGHUP: i32 = 1;
+const SIGINT: i32 = 2;
+const SIGTERM: i32 = 15;
+
+fn asked_to_stop(st: std::process::ExitStatus) -> bool {
+    st.success() || matches!(st.signal(), Some(SIGHUP | SIGINT | SIGTERM))
+}
+
 const START_LIMIT: Duration = Duration::from_secs(120);
 
-fn start_server(dir: &Path) -> Result<Start, String> {
+fn start_server(dir: &Path) -> Result<Start, StartError> {
+    use StartError::{Blocked, Broken};
     if let Some(p) = running_port(dir) {
         return Ok(Start::Running(p));
     }
-    let bin = sidecar().ok_or("The Khinetic server is missing from the app bundle.")?;
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let bin = sidecar()
+        .ok_or_else(|| Broken("The Khinetic server is missing from the app bundle.".into()))?;
+    std::fs::create_dir_all(dir).map_err(|e| Blocked(e.to_string()))?;
     let port = free_port();
     let log_path = dir.join("desktop.log");
     if std::fs::metadata(&log_path).is_ok_and(|m| m.len() > 8 << 20) {
@@ -222,7 +239,7 @@ fn start_server(dir: &Path) -> Result<Start, String> {
         .create(true)
         .append(true)
         .open(&log_path)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Blocked(e.to_string()))?;
     let mut cmd = Command::new(bin);
     cmd.args(["-addr", &format!("127.0.0.1:{port}"), "-data"])
         .arg(dir)
@@ -233,14 +250,14 @@ fn start_server(dir: &Path) -> Result<Start, String> {
             &std::process::id().to_string(),
         ])
         .stdin(Stdio::null())
-        .stdout(log.try_clone().map_err(|e| e.to_string())?)
+        .stdout(log.try_clone().map_err(|e| Blocked(e.to_string()))?)
         .stderr(log);
     if let Some(path) = login_path() {
         cmd.env("PATH", path);
     }
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("Couldn't start the server: {e}"))?;
+        .map_err(|e| Broken(format!("Couldn't start the server: {e}")))?;
     let end = Instant::now() + START_LIMIT;
     while Instant::now() < end {
         if let Ok(Some(st)) = child.try_wait() {
@@ -252,24 +269,26 @@ fn start_server(dir: &Path) -> Result<Start, String> {
                     }
                     std::thread::sleep(Duration::from_millis(300));
                 }
-                return Err("Another Khinetic is using this data folder but isn't answering. Quit it and try again.".into());
+                return Err(Blocked("Another Khinetic is using this data folder but isn't answering. Quit it and try again.".into()));
             }
-            return Err(format!(
+            let msg = format!(
                 "The server stopped ({st}). See {}",
                 dir.join("desktop.log").display()
-            ));
+            );
+            return Err(if asked_to_stop(st) { Blocked(msg) } else { Broken(msg) });
         }
         if alive(port) {
             std::thread::sleep(Duration::from_millis(200));
             if matches!(child.try_wait(), Ok(None)) {
                 return Ok(Start::Spawned(port, child));
             }
-            return Err("Another program took Khinetic's port. Open Khinetic again.".into());
+            return Err(Blocked("Another program took Khinetic's port. Open Khinetic again.".into()));
         }
         std::thread::sleep(Duration::from_millis(150));
     }
     let _ = child.kill();
-    Err("The server took too long to start.".into())
+    let _ = child.wait();
+    Err(Broken("The server took too long to start.".into()))
 }
 
 fn stop_server(app: &AppHandle) {
@@ -535,7 +554,9 @@ fn boot(app: AppHandle) {
     std::thread::spawn(move || {
         let started = match data_dir() {
             Some(dir) => start_server(&dir),
-            None => Err("HOME is not set, so Khinetic can't find its data folder.".into()),
+            None => Err(StartError::Blocked(
+                "HOME is not set, so Khinetic can't find its data folder.".into(),
+            )),
         };
         match started {
             Ok(start) => {
@@ -561,8 +582,14 @@ fn boot(app: AppHandle) {
                 if let Some(w) = app.get_webview_window(MAIN) {
                     let _ = w.navigate(url);
                 }
+                update::started(&app);
             }
-            Err(e) => report(&app, &e),
+            Err(StartError::Blocked(e)) => report(&app, &e),
+            Err(StartError::Broken(e)) => {
+                if !app.state::<Server>().exiting.load(Ordering::SeqCst) {
+                    update::recover(&app, &e);
+                }
+            }
         }
     });
 }
@@ -763,6 +790,15 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_crash_counts_as_broken() {
+        use std::process::ExitStatus;
+        assert!(asked_to_stop(ExitStatus::from_raw(0)));
+        assert!(asked_to_stop(ExitStatus::from_raw(SIGTERM)));
+        assert!(!asked_to_stop(ExitStatus::from_raw(9)));
+        assert!(!asked_to_stop(ExitStatus::from_raw(1 << 8)));
+    }
 
     #[test]
     fn download_names_stay_in_the_folder() {

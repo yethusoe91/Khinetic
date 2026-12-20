@@ -1,3 +1,5 @@
+use std::io::Write;
+use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -6,10 +8,12 @@ use serde_json::json;
 
 use tauri::menu::MenuItem;
 use tauri::{AppHandle, Manager, Wry};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
 use tauri_plugin_updater::UpdaterExt;
 
-use crate::{MAIN, Server, get, lock, notice, origin, same_origin, stop_server};
+use crate::{
+    MAIN, Server, data_dir, get, lock, notice, origin, report, rollback, same_origin, stop_server,
+};
 
 const FIRST_CHECK: Duration = Duration::from_secs(90);
 const EVERY: Duration = Duration::from_secs(6 * 3600);
@@ -22,6 +26,8 @@ const COUNTDOWN: Duration = Duration::from_secs(10);
 const HOLD_FOR: Duration = Duration::from_secs(3);
 const TICK: Duration = Duration::from_millis(250);
 const NOTES_SHOWN: usize = 8;
+const RESTORE: &str = "Restore";
+const NOT_NOW: &str = "Not Now";
 
 pub const MENU_ID: &str = "update";
 const CHECK_LABEL: &str = "Check for Updates…";
@@ -139,6 +145,15 @@ fn check(app: &AppHandle, manual: bool) {
             return Ok::<_, String>(None);
         };
         let version = update.version.clone();
+        let data = data_dir();
+        if data
+            .as_deref()
+            .and_then(rollback::failed)
+            .is_some_and(|f| f.version == version)
+            && !(manual && try_again(app, &version))
+        {
+            return Err(String::new());
+        }
         if let Some(local) = LOCAL_BUILD
             && !replace_local(app, local, &version, update.body.as_deref())
         {
@@ -147,6 +162,11 @@ fn check(app: &AppHandle, manual: bool) {
         let mut p = Progress { got: 0, total: None, shown: None };
         show_in_app(app, json!({"state": "downloading", "version": version, "got": 0}));
         set_item(app, "Downloading Update…", false);
+        if let (Some(bundle), Some(data)) = (rollback::bundle(), data.as_deref())
+            && let Err(e) = rollback::keep(&bundle, data, &running(app), &version)
+        {
+            note(data, &format!("couldn't keep a copy of this version before updating: {e}"));
+        }
         let res = update
             .download_and_install(
                 |chunk, total| {
@@ -165,6 +185,9 @@ fn check(app: &AppHandle, manual: bool) {
             )
             .await;
         if let Err(e) = res {
+            if let Some(data) = data.as_deref() {
+                rollback::cancel(data);
+            }
             show_in_app(app, json!({"state": "idle"}));
             return Err(e.to_string());
         }
@@ -203,6 +226,107 @@ fn check(app: &AppHandle, manual: bool) {
             }
         }
     }
+}
+
+fn running(app: &AppHandle) -> String {
+    LOCAL_BUILD.map_or_else(|| app.package_info().version.to_string(), str::to_string)
+}
+
+fn note(data: &Path, line: &str) {
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(data.join("desktop.log"))
+    {
+        let _ = writeln!(f, "update: {line}");
+    }
+}
+
+fn try_again(app: &AppHandle, version: &str) -> bool {
+    dialog(
+        app,
+        &format!("Khinetic {version} didn't start on this Mac last time, so the version before it was put back."),
+    )
+    .title(format!("Try Khinetic {version} again?"))
+    .kind(MessageDialogKind::Warning)
+    .buttons(MessageDialogButtons::OkCancelCustom(
+        "Try Again".into(),
+        "Not Now".into(),
+    ))
+    .blocking_show()
+}
+
+pub fn started(app: &AppHandle) {
+    let Some(data) = data_dir() else { return };
+    let Some(f) = rollback::started(&data, &app.package_info().version.to_string()) else {
+        return;
+    };
+    let data_line = if f.restored {
+        "Your data is back to the copy made just before the update. What was there before that is saved as a safety copy in Settings → Backups."
+    } else {
+        "Your projects and chats are still here."
+    };
+    tell(
+        app,
+        &format!("Khinetic {} didn't start", f.version),
+        &format!(
+            "Khinetic {} was put back. {data_line}\n\nKhinetic won't install {} by itself again. Details are in desktop.log in your data folder.",
+            f.from, f.version
+        ),
+        MessageDialogKind::Warning,
+    );
+}
+
+pub fn recover(app: &AppHandle, problem: &str) {
+    let Some(data) = data_dir() else {
+        report(app, problem);
+        return;
+    };
+    if let Some(t) = rollback::trial(&data, &app.package_info().version.to_string()) {
+        note(&data, &format!("{} didn't start: {problem}", t.version));
+        let done = rollback::bundle()
+            .ok_or_else(|| "Khinetic isn't running from an app".to_string())
+            .and_then(|b| rollback::put_back(&b, &data, &t));
+        match done {
+            Ok(()) => {
+                note(&data, &format!("put {} back", t.from));
+                app.restart();
+            }
+            Err(e) => {
+                note(&data, &format!("couldn't put {} back: {e}", t.from));
+                report(
+                    app,
+                    &format!("{problem}\n\nKhinetic {} couldn't be put back: {e}", t.from),
+                );
+            }
+        }
+        return;
+    }
+    if let Some(f) = rollback::failed(&data).filter(|f| !f.told && !f.restored)
+        && let Some(backup) = rollback::backup_before(&data, &f)
+        && offer_backup(app, &f.version)
+    {
+        match rollback::restore_on_start(&data, &f, &backup) {
+            Ok(()) => app.restart(),
+            Err(e) => note(&data, &format!("couldn't restore {backup}: {e}")),
+        }
+    }
+    report(app, problem);
+}
+
+fn offer_backup(app: &AppHandle, version: &str) -> bool {
+    dialog(
+        app,
+        &format!("Khinetic {version} didn't start, and the version before it can't open your data now. You can go back to the copy made just before the update. Your current data is saved as a safety copy first."),
+    )
+    .title("Restore your data from before the update?")
+    .kind(MessageDialogKind::Warning)
+    .buttons(MessageDialogButtons::OkCancelCustom(
+        NOT_NOW.into(),
+        RESTORE.into(),
+    ))
+    .blocking_show_with_result()
+        == MessageDialogResult::Custom(RESTORE.into())
 }
 
 fn whats_new(notes: Option<&str>) -> String {
