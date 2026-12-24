@@ -1,10 +1,10 @@
 (() => {
   const root = document.documentElement;
   const LEDGES = "#homeNeeds, #homeNow, #pad";
-  const COL = 3, INSET = 18, MAX_H = 11, GROUND_H = 22, GROUND_GAIN = 4, GRAVITY = 1500, MAX_THROW = 2400;
+  const COL = 3, INSET = 18, MAX_H = 11, GROUND_H = 22, GROUND_GAIN = 4, SWEEP = 4, GRAB = 6, GRAVITY = 1500, MAX_THROW = 2400;
   let armed = false, cv = null, ctx = null, raf = 0, last = 0;
   let w = 0, h = 0, left = 0, clock = 0, sinceScan = 1;
-  let flakes = [], bits = [], piles = [], ground = null, ball = null, drag = null;
+  let flakes = [], bits = [], piles = [], ground = null, ball = null, drag = null, hover = null;
 
   const available = () => root.dataset.season === "xmas";
   const wanted = () => {
@@ -73,13 +73,36 @@
 
   function surfaceAt(x, y) {
     for (const p of piles) {
-      if (!p.live) continue;
-      const i = colAt(p, x);
-      if (i < 0 || i >= p.hs.length) continue;
-      const height = p.hs[i] * edge(p, i);
-      if (height > 1.2 && y >= p.top - height - 7 && y <= p.top + 5) return p;
+      if (!p.live || y > p.top + 5) continue;
+      const mid = colAt(p, x);
+      for (let i = Math.max(0, mid - GRAB); i <= Math.min(p.hs.length - 1, mid + GRAB); i++) {
+        const height = p.hs[i] * edge(p, i);
+        if (height > 1.2 && y >= p.top - height - 7) return p;
+      }
     }
     return null;
+  }
+
+  function brushAt(x, y) {
+    for (const p of piles) {
+      if (!p.live || y > p.top + 6) continue;
+      const mid = colAt(p, x);
+      let taken = 0;
+      for (let i = Math.max(0, mid - SWEEP); i <= Math.min(p.hs.length - 1, mid + SWEEP); i++) {
+        const height = p.hs[i] * edge(p, i);
+        if (height < 0.3 || y < p.top - height - 4) continue;
+        const cut = p.hs[i] * (1 - Math.abs(i - mid) / (SWEEP + 1));
+        p.hs[i] -= cut;
+        taken += cut;
+      }
+      if (taken > 0.5) puff(x, Math.min(y, p.top - 1), Math.min(7, Math.ceil(taken / 5)), 150, true);
+    }
+  }
+
+  function brush(x, y) {
+    const from = hover || { x, y }, steps = Math.min(40, Math.max(1, Math.ceil(Math.hypot(x - from.x, y - from.y) / 5)));
+    for (let s = 1; s <= steps; s++) brushAt(from.x + (x - from.x) * s / steps, from.y + (y - from.y) * s / steps);
+    hover = { x, y };
   }
 
   function scoop(x, y) {
@@ -243,6 +266,7 @@
     if (e.button !== 0 || e.pointerType === "touch" || drag || !surfaceAt(e.clientX, e.clientY)) return;
     e.preventDefault();
     drag = { x: e.clientX, y: e.clientY, id: e.pointerId, trail: [] };
+    hover = null;
     ball = { x: e.clientX, y: e.clientY, vx: 0, vy: 0, r: 4, mass: 0, held: true };
     root.classList.remove("snow-grab");
     root.classList.add("snow-grabbing");
@@ -250,7 +274,11 @@
   }
 
   function onMove(e) {
-    if (!drag) return root.classList.toggle("snow-grab", e.pointerType !== "touch" && !!surfaceAt(e.clientX, e.clientY));
+    if (!drag) {
+      if (e.pointerType === "touch") return;
+      brush(e.clientX, e.clientY);
+      return root.classList.toggle("snow-grab", !!surfaceAt(e.clientX, e.clientY));
+    }
     if (e.pointerId !== drag.id) return;
     drag.x = e.clientX; drag.y = e.clientY;
     drag.trail.push({ x: e.clientX, y: e.clientY, t: performance.now() });
@@ -284,7 +312,7 @@
     cv.setAttribute("aria-hidden", "true");
     document.body.append(cv);
     ctx = cv.getContext("2d");
-    flakes = []; bits = []; piles = []; ground = newPile(null); ball = null; drag = null; sinceScan = 1;
+    flakes = []; bits = []; piles = []; ground = newPile(null); ball = null; drag = null; hover = null; sinceScan = 1;
     resize();
     addEventListener("resize", resize);
     addEventListener("pointerdown", onDown, true);

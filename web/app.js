@@ -1249,7 +1249,7 @@ function appearanceHTML() {
   const row = setRow;
   return `<section class="set-sec"><h3>Appearance</h3>
       ${themeGridHTML(cur)}
-      <div class="set-list">${row("Paper texture", "A faint grain behind the page.", `<span class="switch"><input type="checkbox" role="switch" id="textureOn" aria-label="Paper texture" ${document.documentElement.dataset.texture !== "off" ? "checked" : ""}><span class="slider"></span></span>`)}${window.snow?.available() ? row("Snow", "Falls on the home page and settles on the cards and the bottom of the window. Drag a drift to roll a snowball, then throw it.", `<span class="switch"><input type="checkbox" role="switch" id="snowOn" aria-label="Snow" ${window.snow.on() ? "checked" : ""}><span class="slider"></span></span>`) : ""}${row("Mode", "Follow your Mac, or always light or dark.", modeSegHTML(mode))}</div>
+      <div class="set-list">${row("Paper texture", "A faint grain behind the page.", `<span class="switch"><input type="checkbox" role="switch" id="textureOn" aria-label="Paper texture" ${document.documentElement.dataset.texture !== "off" ? "checked" : ""}><span class="slider"></span></span>`)}${window.snow?.available() ? row("Snow", "Falls on the home page and settles on the cards and the bottom of the window. Move the pointer through a drift to brush it away, or drag along it to roll a snowball and throw it.", `<span class="switch"><input type="checkbox" role="switch" id="snowOn" aria-label="Snow" ${window.snow.on() ? "checked" : ""}><span class="slider"></span></span>`) : ""}${row("Mode", "Follow your Mac, or always light or dark.", modeSegHTML(mode))}</div>
     </section>
     <section class="set-sec"><h3>Text</h3>
       ${fontGridHTML(document.documentElement.dataset.font)}
@@ -1968,7 +1968,7 @@ async function homeView() {
       snowBtn.innerHTML = svg(ICON.snow, 18, 1.8);
       snowBtn.setAttribute("aria-pressed", String(on));
       snowBtn.setAttribute("aria-label", label);
-      snowBtn.title = on ? "Turn snow off. Drag a drift to roll a snowball." : label;
+      snowBtn.title = on ? "Turn snow off. Brush a drift with the pointer, or drag it into a snowball." : label;
     };
     snowBtn.onclick = () => { window.snow.set(!window.snow.on()); drawSnowBtn(); };
     drawSnowBtn();

@@ -2,6 +2,7 @@
 
 ## Next
 
+- Move the pointer through a snow drift to brush the snow away. No click needed.
 - Snow now starts when you press the snowflake button on the home page, and it also settles along the bottom of the window.
 - With several browsers connected to Claude in Chrome, the agent asks which to use once. Khinetic remembers it for that Mac and uses it in every project. Forget it in a project's settings, under Use Chrome.
 
