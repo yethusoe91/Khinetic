@@ -6,6 +6,7 @@ const state = { meta: null, projects: [], floor: [], floorTimer: null, boardFilt
 
 const svg = (d, size = 18, w = 2, fill = "none") => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${fill}" stroke="${fill === "none" ? "currentColor" : "none"}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICON = {
+  snow: '<path d="M12 2v20M3.3 7l17.4 10M20.7 7L3.3 17"/><path d="M9.5 3.5L12 6l2.5-2.5M9.5 20.5L12 18l2.5 2.5M3.2 10.4l3.4-.9-.9-3.4M20.8 13.6l-3.4.9.9 3.4M20.8 10.4l-3.4-.9.9-3.4M3.2 13.6l3.4.9-.9 3.4"/>',
   chevron: '<path d="M9 6l6 6-6 6"/>',
   bell: '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
@@ -444,6 +445,7 @@ function setNav() {
 async function route() {
   const token = state.routeToken = {};
   stopFloor();
+  window.snow?.stop();
   document.body.classList.remove("focus");
   closeModal();
   setSide(false);
@@ -1247,7 +1249,7 @@ function appearanceHTML() {
   const row = setRow;
   return `<section class="set-sec"><h3>Appearance</h3>
       ${themeGridHTML(cur)}
-      <div class="set-list">${row("Paper texture", "A faint grain behind the page.", `<span class="switch"><input type="checkbox" role="switch" id="textureOn" aria-label="Paper texture" ${document.documentElement.dataset.texture !== "off" ? "checked" : ""}><span class="slider"></span></span>`)}${row("Mode", "Follow your Mac, or always light or dark.", modeSegHTML(mode))}</div>
+      <div class="set-list">${row("Paper texture", "A faint grain behind the page.", `<span class="switch"><input type="checkbox" role="switch" id="textureOn" aria-label="Paper texture" ${document.documentElement.dataset.texture !== "off" ? "checked" : ""}><span class="slider"></span></span>`)}${window.snow?.available() ? row("Snow", "Falls on the home page in December. Drag a drift to roll a snowball, then throw it.", `<span class="switch"><input type="checkbox" role="switch" id="snowOn" aria-label="Snow" ${window.snow.on() ? "checked" : ""}><span class="slider"></span></span>`) : ""}${row("Mode", "Follow your Mac, or always light or dark.", modeSegHTML(mode))}</div>
     </section>
     <section class="set-sec"><h3>Text</h3>
       ${fontGridHTML(document.documentElement.dataset.font)}
@@ -1291,6 +1293,8 @@ function bindAppearance(el, redraw) {
   if ($("[data-size]", el)) addEventListener("zoom-off", redraw, { once: true });
   const texture = $("#textureOn", el);
   if (texture) texture.onchange = () => { save("texture", texture.checked ? "on" : "off"); window.applyTheme(); };
+  const snowOn = $("#snowOn", el);
+  if (snowOn) snowOn.onchange = () => window.snow.set(snowOn.checked);
   const breaks = $("#breaksOn", el);
   if (breaks) breaks.onchange = () => { save("breaks", breaks.checked ? "on" : "off"); window.drawBreaks(); };
   const notify = $("#notifyOn", el);
@@ -1950,12 +1954,26 @@ async function homeView() {
   main.innerHTML = `<div class="home-split"><div class="home-main">
     <header class="page-head hero home-head">
       <div><p class="kicker">${esc(today)}</p><h1>${greeting()}</h1><p class="sub" id="homeLine">&nbsp;</p><a class="home-week" id="homeWeek" aria-label="This week" title="See usage"></a></div>
+      ${window.snow?.available() ? `<button type="button" class="icon snow-btn" id="snowBtn"></button>` : ""}
     </header>
     <div class="home-grid"><section class="home-needs" id="homeNeeds"></section><section class="home-card" id="homeNow" aria-live="polite"></section></div>
     <section class="home-sec" aria-labelledby="projHead"><h2 id="projHead">Projects <a class="home-sec-link" href="#/floor">Garden</a></h2><div class="proj-grid" id="homeProjects"></div></section>
     </div><div class="pad-resize" id="padResize" role="separator" aria-orientation="vertical" aria-label="Resize notes. Arrow keys change the width, double-click resets it." tabindex="0" title="Drag to resize. Double-click to reset."></div><aside class="pad" id="pad" aria-labelledby="padHead"></aside></div>`;
   padResizer($(".home-split"), $("#padResize"), $("#pad"));
   stickyPad($("#pad"));
+  const snowBtn = $("#snowBtn");
+  if (snowBtn) {
+    const drawSnowBtn = () => {
+      const on = window.snow.on(), label = on ? "Turn snow off" : "Turn snow on";
+      snowBtn.innerHTML = svg(ICON.snow, 18, 1.8);
+      snowBtn.setAttribute("aria-pressed", String(on));
+      snowBtn.setAttribute("aria-label", label);
+      snowBtn.title = on ? "Turn snow off. Drag a drift to roll a snowball." : label;
+    };
+    snowBtn.onclick = () => { window.snow.set(!window.snow.on()); drawSnowBtn(); };
+    drawSnowBtn();
+  }
+  window.snow?.start();
   let needs = null, cardSig = "", lastNow = "", lastProj = "", week = null;
   const line = () => {
     const el = $("#homeLine");

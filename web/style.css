@@ -2040,3 +2040,9 @@ html[data-scheme="dark"]:not([data-theme="calm"]) .modal-card { border-color: co
 .shot-ic:hover { color: var(--accent-ink); background: var(--chip); }
 .steps > summary em.out-fail { color: var(--danger); }
 .steps > summary em.out-warn { color: #C98A1E; }
+#snow { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 24; pointer-events: none; }
+html.snow-grab, html.snow-grab * { cursor: grab !important; }
+html.snow-grabbing, html.snow-grabbing * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+.snow-btn { align-self: flex-start; color: var(--muted); }
+.snow-btn[aria-pressed="true"] { color: var(--accent-ink); }
+@media (forced-colors: active) { #snow { display: none; } }
