@@ -29,6 +29,7 @@ type ToolMeta struct {
 type toolCall struct {
 	msgID  int64
 	name   string
+	input  json.RawMessage
 	start  time.Time
 	meta   ToolMeta
 	chrome bool
@@ -146,6 +147,15 @@ func chromeSay(short string, input json.RawMessage) string {
 		return "Read the console"
 	case "read_network_requests":
 		return "Read network requests"
+	case "select_browser":
+		if id := str("deviceId"); id != "" {
+			return "Used browser " + clip(id, browserHintIDChars)
+		}
+		return "Chose a browser"
+	case "list_connected_browsers":
+		return "Checked the connected browsers"
+	case "switch_browser":
+		return "Asked you to pick a browser in Chrome"
 	}
 	if strings.HasPrefix(short, "tabs_") {
 		return ""
@@ -380,6 +390,7 @@ func (r *Runner) finishTool(s Session, c toolCall, res toolResult) (ToolMeta, []
 	if res.IsError {
 		meta.State, meta.Err = "err", res.errText()
 	}
+	r.noteBrowser(c, res)
 	if short, ok := chromeTool(c.name); ok {
 		text := res.text()
 		meta.URL = tabURL(text)

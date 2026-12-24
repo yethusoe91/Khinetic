@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- With several browsers connected to Claude in Chrome, the agent asks which to use once. Khinetic remembers it for that Mac and uses it in every project. Forget it in a project's settings, under Use Chrome.
+
 ## v0.8.25
 
 - In December, snow falls on the home page and settles on the cards and notes. Drag along a drift to roll a snowball, then let go to throw it.

@@ -4641,6 +4641,7 @@ function projectForm(p) {
       <label>Agent permissions<select name="permission_mode">${Object.entries(perms).map(([k, v]) => `<option value="${k}" ${(p.permission_mode || "acceptEdits") === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
       <label class="switch-row"><span><b>Use Chrome</b><small>Agents can open and test web pages in your Chrome with Claude in Chrome. Needs the Claude in Chrome extension.</small></span>
         <span class="switch"><input type="checkbox" role="switch" name="chrome" aria-label="Use Chrome" ${p.chrome ? "checked" : ""}><span class="slider"></span></span></label>
+      <div class="browser-pick small muted" aria-live="polite"></div>
       <label>Chrome with an API key<select name="chrome_mode"><option value="" ${!["mine", "test"].includes(p.chrome_mode) ? "selected" : ""}>Separate test browser</option><option value="test" ${p.chrome_mode === "test" ? "selected" : ""}>Separate test Chrome (keeps logins)</option><option value="mine" ${p.chrome_mode === "mine" ? "selected" : ""}>Use my Chrome (keeps logins)</option></select>
         <small class="muted">For runs on your API key. "Separate test Chrome" is a normal Chrome with its own data folder: sign in to test accounts once, they stay; your own Chrome is never touched. "Use my Chrome" needs Full Disk Access for Khinetic in System Settings → Privacy & Security, and remote debugging on at chrome://inspect/#remote-debugging. Without them, agents use a separate test browser.</small></label>
       <label class="switch-row"><span><b>Use my Claude Code setup</b><small>Also load your own MCP servers, plugins, hooks and user settings. Off keeps agents lean: fewer tokens per turn, and your other tools stay out of this project.</small></span>
@@ -4666,6 +4667,17 @@ function mountProjectForm(form, pid) {
   dir.addEventListener("input", () => { clearTimeout(t); t = setTimeout(refresh, 400); });
   $$("[name=skill_scope]", form).forEach(r => r.addEventListener("change", refresh));
   refresh();
+  savedBrowserRow($(".browser-pick", form));
+}
+
+async function savedBrowserRow(box) {
+  const b = await api("GET", "/api/chrome-browser").catch(() => null);
+  if (!box.isConnected || !b) return;
+  if (!b.set) { box.textContent = "With more than one browser connected, the agent asks once which to use, then Khinetic remembers it for this Mac."; return; }
+  box.innerHTML = `Browser on this Mac: <code>${esc(b.name ? `${b.name} · ${b.hint}` : b.hint)}</code>. Agents use it without asking. <button type="button" class="link">Forget</button>`;
+  $("button", box).onclick = async () => {
+    try { await api("DELETE", "/api/chrome-browser"); toast("Forgotten. The agent asks next time.", "ok"); savedBrowserRow(box); } catch (err) { toast(err.message); }
+  };
 }
 
 function folderPicker(btn, input, onPick, prompt = "Choose a folder") {

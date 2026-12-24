@@ -168,6 +168,8 @@ type Runner struct {
 	onIdle    func(sessionID int64)
 	closed    bool
 	wg        sync.WaitGroup
+
+	browserNames sync.Map
 }
 
 var ErrShuttingDown = errors.New("khinetic is shutting down")
@@ -608,6 +610,10 @@ func (r *Runner) chromeNote(s Session, c chromeRun, emit Emit) {
 // run id (0 if none was started) so the caller can report it when done.
 func (r *Runner) attempt(ctx context.Context, s Session, p Project, in RunInput, bin, dir, apiKey string, devtools chromeRun, emit Emit) (int64, error) {
 	prompt := in.Prompt
+	system := r.systemPrompt(p, s)
+	if p.Chrome && devtools.bin == "" {
+		system += browserHint(r.dataDir)
+	}
 	servers := map[string]any{
 		"khinetic": map[string]any{"type": "http", "url": fmt.Sprintf("%s/mcp/%d/%d", r.baseURL, p.ID, s.ID)},
 	}
@@ -621,7 +627,7 @@ func (r *Runner) attempt(ctx context.Context, s Session, p Project, in RunInput,
 		"--replay-user-messages",
 		"--include-partial-messages",
 		"--verbose",
-		"--append-system-prompt", r.systemPrompt(p, s),
+		"--append-system-prompt", system,
 		"--mcp-config", string(mcp),
 		"--plugin-dir", r.pluginDir,
 		"--allowedTools", "mcp__khinetic",
@@ -771,7 +777,7 @@ func (r *Runner) attempt(ctx context.Context, s Session, p Project, in RunInput,
 						}
 						if c.ID != "" {
 							_, chrome := chromeTool(c.Name)
-							calls[c.ID] = toolCall{msgID: m.ID, name: c.Name, start: time.Now(), meta: meta, chrome: chrome}
+							calls[c.ID] = toolCall{msgID: m.ID, name: c.Name, input: c.Input, start: time.Now(), meta: meta, chrome: chrome}
 						}
 					}
 					emit("tool", map[string]any{"text": summary, "id": m.ID, "meta": meta})
