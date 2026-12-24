@@ -1,18 +1,17 @@
 (() => {
   const root = document.documentElement;
   const LEDGES = "#homeNeeds, #homeNow, #pad";
-  const COL = 3, INSET = 18, MAX_H = 11, GRAVITY = 1500, MAX_THROW = 2400;
-  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  const COL = 3, INSET = 18, MAX_H = 11, GROUND_H = 22, GROUND_GAIN = 4, GRAVITY = 1500, MAX_THROW = 2400;
   let armed = false, cv = null, ctx = null, raf = 0, last = 0;
   let w = 0, h = 0, left = 0, clock = 0, sinceScan = 1;
-  let flakes = [], bits = [], piles = [], ball = null, drag = null;
+  let flakes = [], bits = [], piles = [], ground = null, ball = null, drag = null;
 
   const available = () => root.dataset.season === "xmas";
   const wanted = () => {
     if (!available()) return false;
     let v = null;
     try { v = localStorage.getItem("snow"); } catch {}
-    return v ? v === "on" : !still.matches;
+    return v === "on";
   };
   const rand = (a, b) => a + Math.random() * (b - a);
 
@@ -32,25 +31,30 @@
     flakes.length = want;
   }
 
+  const newPile = (el) => ({ el, hs: new Float32Array(0), x0: 0, top: 0, span: 0, box: null, fresh: true });
+  const cap = (p) => p.el ? MAX_H : GROUND_H;
+
   function scan() {
     const els = [...document.querySelectorAll(LEDGES)];
-    piles = els.map(el => piles.find(p => p.el === el) || { el, hs: new Float32Array(0), x0: 0, top: 0, span: 0, box: null, fresh: true });
+    piles = els.map(el => piles.find(p => p.el === el) || newPile(el));
+    piles.push(ground);
   }
 
   function measure() {
     for (const p of piles) {
-      const b = p.el.getBoundingClientRect();
+      const b = p.el ? p.el.getBoundingClientRect() : { left, right: w, top: h, bottom: h + 1, width: w - left, height: 1 };
+      const inset = p.el ? INSET : 0;
       p.box = b;
       p.top = b.top;
-      p.x0 = b.left + INSET;
-      p.span = Math.max(0, b.width - INSET * 2);
-      p.live = p.span > 30 && b.top > 4 && b.top < h && b.height > 0;
+      p.x0 = b.left + inset;
+      p.span = Math.max(0, b.width - inset * 2);
+      p.live = p.span > 30 && b.height > 0 && (!p.el || (b.top > 4 && b.top < h));
       const n = Math.floor(p.span / COL);
       if (n === p.hs.length) continue;
       const old = p.hs;
       p.hs = new Float32Array(n);
       for (let i = 0; i < n; i++) p.hs[i] = old.length ? old[Math.min(old.length - 1, Math.floor(i * old.length / n))] : 0;
-      if (p.fresh) drift(p);
+      if (p.fresh && p.el) drift(p);
       p.fresh = false;
     }
   }
@@ -63,7 +67,7 @@
     }
   }
 
-  const edge = (p, i) => Math.min(1, Math.min(i, p.hs.length - 1 - i) / 6);
+  const edge = (p, i) => p.el ? Math.min(1, Math.min(i, p.hs.length - 1 - i) / 6) : 1;
   const colAt = (p, x) => Math.floor((x - p.x0) / COL);
   const inside = (b, x, y) => x > b.left && x < b.right && y > b.top && y < b.bottom;
 
@@ -105,7 +109,7 @@
     for (let d = -reach; d <= reach; d++) {
       const i = mid + d;
       if (i < 0 || i >= p.hs.length) continue;
-      p.hs[i] = Math.min(MAX_H + 5, p.hs[i] + ball.mass / COL * Math.exp(-(d * d) / (2 * sigma * sigma)) / total);
+      p.hs[i] = Math.min(cap(p) + 5, p.hs[i] + ball.mass / COL * Math.exp(-(d * d) / (2 * sigma * sigma)) / total);
     }
     puff(x, p.top - 2, 8 + Math.round(ball.r), 260, true);
     ball = null;
@@ -147,9 +151,10 @@
         if (i < 0 || i >= p.hs.length) continue;
         const top = p.top - p.hs[i] * edge(p, i);
         if (py <= top && f.y >= top) {
+          const gain = p.el ? 1 : GROUND_GAIN;
           for (let d = -2; d <= 2; d++) {
             const k = i + d;
-            if (k >= 0 && k < p.hs.length) p.hs[k] = Math.min(MAX_H, p.hs[k] + (d ? 0.12 : 0.22) * f.r);
+            if (k >= 0 && k < p.hs.length) p.hs[k] = Math.min(cap(p), p.hs[k] + (d ? 0.12 : 0.22) * f.r * gain);
           }
           gone = true;
         }
@@ -194,7 +199,9 @@
       if (!p.live || !p.hs.length) continue;
       ctx.beginPath();
       ctx.moveTo(p.x0, p.top + 0.5);
+      if (!p.el) ctx.lineTo(p.x0, p.top + 0.5 - p.hs[0]);
       for (let i = 0; i < p.hs.length; i++) ctx.lineTo(p.x0 + (i + 0.5) * COL, p.top + 0.5 - p.hs[i] * edge(p, i));
+      if (!p.el) ctx.lineTo(p.x0 + p.hs.length * COL, p.top + 0.5 - p.hs[p.hs.length - 1]);
       ctx.lineTo(p.x0 + p.hs.length * COL, p.top + 0.5);
       ctx.closePath();
       ctx.fill();
@@ -277,7 +284,7 @@
     cv.setAttribute("aria-hidden", "true");
     document.body.append(cv);
     ctx = cv.getContext("2d");
-    flakes = []; bits = []; piles = []; ball = null; drag = null; sinceScan = 1;
+    flakes = []; bits = []; piles = []; ground = newPile(null); ball = null; drag = null; sinceScan = 1;
     resize();
     addEventListener("resize", resize);
     addEventListener("pointerdown", onDown, true);

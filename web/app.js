@@ -1249,7 +1249,7 @@ function appearanceHTML() {
   const row = setRow;
   return `<section class="set-sec"><h3>Appearance</h3>
       ${themeGridHTML(cur)}
-      <div class="set-list">${row("Paper texture", "A faint grain behind the page.", `<span class="switch"><input type="checkbox" role="switch" id="textureOn" aria-label="Paper texture" ${document.documentElement.dataset.texture !== "off" ? "checked" : ""}><span class="slider"></span></span>`)}${window.snow?.available() ? row("Snow", "Falls on the home page in December. Drag a drift to roll a snowball, then throw it.", `<span class="switch"><input type="checkbox" role="switch" id="snowOn" aria-label="Snow" ${window.snow.on() ? "checked" : ""}><span class="slider"></span></span>`) : ""}${row("Mode", "Follow your Mac, or always light or dark.", modeSegHTML(mode))}</div>
+      <div class="set-list">${row("Paper texture", "A faint grain behind the page.", `<span class="switch"><input type="checkbox" role="switch" id="textureOn" aria-label="Paper texture" ${document.documentElement.dataset.texture !== "off" ? "checked" : ""}><span class="slider"></span></span>`)}${window.snow?.available() ? row("Snow", "Falls on the home page and settles on the cards and the bottom of the window. Drag a drift to roll a snowball, then throw it.", `<span class="switch"><input type="checkbox" role="switch" id="snowOn" aria-label="Snow" ${window.snow.on() ? "checked" : ""}><span class="slider"></span></span>`) : ""}${row("Mode", "Follow your Mac, or always light or dark.", modeSegHTML(mode))}</div>
     </section>
     <section class="set-sec"><h3>Text</h3>
       ${fontGridHTML(document.documentElement.dataset.font)}
