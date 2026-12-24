@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.8.25
+
+- In December, snow falls on the home page and settles on the cards and notes. Drag along a drift to roll a snowball, then let go to throw it.
+- Turn snow off with the snowflake button on the home page or in Settings → Appearance. It stays off when your Mac is set to reduce motion, unless you turn it on.
+
 ## v0.8.24
 
 - A release appears only when every download is ready, so checking for updates no longer fails while one is being built.
