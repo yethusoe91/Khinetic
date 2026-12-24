@@ -1,6 +1,6 @@
 # Changelog
 
-## Next
+## v0.8.26
 
 - Move the pointer through a snow drift to brush the snow away. No click needed.
 - Snow now starts when you press the snowflake button on the home page, and it also settles along the bottom of the window.
